@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 hawktocomet
+
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <sys/stat.h>
+
+namespace KiddosApp {
+
+class CatalogRefreshController {
+public:
+    explicit CatalogRefreshController(
+        std::string slotsPath = "/storage/.config/kiddos/slots.conf",
+        std::uint32_t initialTick = 0);
+
+    // Returns true only when a changed catalog was successfully reloaded.
+    bool poll(std::uint32_t now);
+
+private:
+    std::string slotsPath_;
+    struct stat lastSlotsStat_ {};
+    bool haveSlotsStat_ = false;
+    std::uint32_t lastPoll_ = 0;
+};
+
+} // namespace KiddosApp

@@ -12,6 +12,14 @@
 
 class ParentCenterController {
 public:
+    enum class MenuAction { OpenLibrary, OpenWifi, ChangePin };
+
+    int menuSelection() const;
+    void setMenuSelection(int selection);
+    void moveMenuSelection(int delta);
+    MenuAction selectedMenuAction() const;
+    KiddosLibrary::Category selectedCategory() const;
+
     ParentCenterController();
 
     bool initialize();
@@ -43,6 +51,7 @@ private:
     const std::filesystem::path romRoot_ = "/storage/roms";
 
     bool ready_ = false;
+    int menuSelection_ = 0;
     KiddosLibrary::Category category_ = KiddosLibrary::Category::Games;
     int slotSelection_ = 0;
     int librarySelection_ = 0;

@@ -22,7 +22,12 @@ build_kiddos() {
     SOURCES=(
         "$SCRIPT_DIR/main.cpp"
         "$SCRIPT_DIR/app/Application.cpp"
+        "$SCRIPT_DIR/app/NavigationController.cpp"
+        "$SCRIPT_DIR/app/CatalogRefreshController.cpp"
         "$SCRIPT_DIR/app/ParentCenter.cpp"
+        "$SCRIPT_DIR/app/MusicBrowserController.cpp"
+        "$SCRIPT_DIR/app/MusicPlaybackController.cpp"
+        "$SCRIPT_DIR/app/PinScreenController.cpp"
         "$SCRIPT_DIR/security/pin_store.cpp"
         "$SCRIPT_DIR/security/PinWorkflow.cpp"
         "$SCRIPT_DIR/ui/UI.cpp"

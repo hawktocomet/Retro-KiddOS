@@ -97,6 +97,10 @@ void drawGameInfo(UI& ui);
 void drawSystemMenu(UI& ui, int selected);
 void drawShutdownConfirm(UI& ui);
 void drawPinEntry(UI& ui, const char* digits, int position, bool error);
+class ParentCenterController;
+
 void drawParentCenter(UI& ui, int selected);
+void drawParentSlots(UI& ui, const ParentCenterController& parentCenter);
+void drawParentLibrary(UI& ui, const ParentCenterController& parentCenter);
 void drawWifiSettings(UI& ui);
 void drawWifiPassword(UI& ui);

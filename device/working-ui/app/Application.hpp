@@ -34,7 +34,6 @@ private:
     std::unique_ptr<KiddosPin::PinWorkflow> pinWorkflow_;
     std::unique_ptr<KiddosServices::MusicWorkflow> musicWorkflow_;
     std::unique_ptr<KiddosServices::MediaPlaybackWorkflow> mediaPlaybackWorkflow_;
-    int parentSelected_ = 0;
     KiddosScreens::MediaBrowserState mediaBrowser_;
     bool running_ = true;
 };

@@ -8,6 +8,31 @@
 
 ParentCenterController::ParentCenterController() = default;
 
+int ParentCenterController::menuSelection() const {
+    return menuSelection_;
+}
+
+void ParentCenterController::setMenuSelection(int selection) {
+    menuSelection_ = std::clamp(selection, 0, 5);
+}
+
+void ParentCenterController::moveMenuSelection(int delta) {
+    menuSelection_ = (menuSelection_ + delta + 6) % 6;
+}
+
+ParentCenterController::MenuAction
+ParentCenterController::selectedMenuAction() const {
+    if (menuSelection_ <= 3)
+        return MenuAction::OpenLibrary;
+    if (menuSelection_ == 4)
+        return MenuAction::OpenWifi;
+    return MenuAction::ChangePin;
+}
+
+KiddosLibrary::Category ParentCenterController::selectedCategory() const {
+    return static_cast<KiddosLibrary::Category>(menuSelection_);
+}
+
 bool ParentCenterController::initialize() {
     std::error_code error;
     if (std::filesystem::exists(slotsPath_, error)) {

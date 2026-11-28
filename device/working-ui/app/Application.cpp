@@ -3,11 +3,15 @@
 
 #include "Application.hpp"
 #include "ParentCenter.hpp"
+#include "MusicBrowserController.hpp"
+#include "MusicPlaybackController.hpp"
+#include "PinScreenController.hpp"
+#include "NavigationController.hpp"
+#include "CatalogRefreshController.hpp"
 
 #include <SDL.h>
 #include <algorithm>
 #include <cstdio>
-#include <sys/stat.h>
 
 #include "../ui/UI.hpp"
 #include "../security/PinWorkflow.hpp"
@@ -43,14 +47,14 @@ int Application::run() {
     int& menuSelected = menuSelected_;
     Navigation& navigation = navigation_;
     Screen& screen = navigation.currentRef();
-    KiddosPin::PinWorkflow& pinWorkflow = *pinWorkflow_;
+    KiddosApp::PinScreenController pinScreenController(*pinWorkflow_);
     KiddosServices::MusicWorkflow& musicWorkflow = *musicWorkflow_;
+    KiddosApp::MusicPlaybackController musicPlaybackController(musicWorkflow);
     KiddosServices::MediaPlaybackWorkflow& mediaPlaybackWorkflow =
        *mediaPlaybackWorkflow_;
-    int& parentSelected = parentSelected_;
     ParentCenterController parentCenter;
+    KiddosApp::MusicBrowserController musicBrowserController;
     bool& running = running_;
-    Screen nowPlayingReturnScreen = Home;
 
     if (!parentCenter.initialize())
         std::fprintf(stderr, "KiddOS: native Parent Center slots unavailable or invalid.\n");
@@ -84,137 +88,34 @@ int Application::run() {
         updateSelectedGameText(ui, selected);
 
         // Restore Now Playing resources after UI recreation.
-       if (musicWorkflow.restoreCurrentTrack()) {
-           const auto* playlist = musicWorkflow.currentPlaylist();
-           const auto* track = musicWorkflow.currentTrack();
-           if (playlist && track) {
-               ui.musicNowPlayingPlaylist = makeText(
-                   ui.renderer, ui.footerFont, playlist->title.c_str(),
-                   {155, 177, 215, 255});
-               ui.musicNowPlayingTitle = makeText(
-                   ui.renderer, ui.labelFont, track->title.c_str(),
-                   {245, 248, 255, 255});
-               loadMusicArtwork(ui, playlist->artwork.empty()
-                   ? track->path : playlist->artwork);
-           }
-       }
+        musicPlaybackController.restoreUI(ui);
 
-       // Parent Center atomically replaces the native slot configuration.
+        // Parent Center atomically replaces the native slot configuration.
         constexpr const char* slotsPath =
             "/storage/.config/kiddos/slots.conf";
-        struct stat lastSlotsStat {};
-        bool haveSlotsStat = stat(slotsPath, &lastSlotsStat) == 0;
-        Uint32 lastCatalogPoll = SDL_GetTicks();
-
-        const SDL_Color pinWhite = {245, 248, 255, 255};
-        const SDL_Color pinRed = {255, 115, 115, 255};
-
-        auto setPinPrompt = [&](const char* prompt, const char* error) {
-            destroyText(ui.pinPrompt);
-            destroyText(ui.pinError);
-            ui.pinPrompt = makeText(ui.renderer, ui.labelFont,
-                                    prompt, pinWhite);
-            ui.pinError = makeText(ui.renderer, ui.footerFont,
-                                   error, pinRed);
-        };
-
-        auto refreshPinPrompt = [&]() {
-            setPinPrompt(pinWorkflow.prompt(), pinWorkflow.feedback());
-        };
-
-        auto moveMusicSelection = [&](int delta) {
-            const bool browsingTracks = screen == MusicPlaylist;
-            auto& selection = browsingTracks
-                ? ui.mediaBrowser->musicTracks
-                : ui.mediaBrowser->music;
-
-            int count = 0;
-            if (browsingTracks) {
-                const auto& playlists = KiddosServices::musicPlaylists();
-                const int slot = ui.mediaBrowser->musicPlaylistIndex;
-                if (slot >= 0 && slot < static_cast<int>(playlists.size()))
-                    count = static_cast<int>(
-                        playlists[static_cast<std::size_t>(slot)].tracks.size());
-            } else {
-                count = static_cast<int>(KiddosServices::musicPlaylists().size());
-            }
-
-            if (count == 0) {
-                selection.selectedRow = 0;
-                selection.scrollOffset = 0;
-                return;
-            }
-
-            selection.selectedRow = std::clamp(
-                selection.selectedRow + delta, 0, count - 1);
-            constexpr int visibleRows = 8;
-            if (selection.selectedRow < selection.scrollOffset)
-                selection.scrollOffset = selection.selectedRow;
-            if (selection.selectedRow >= selection.scrollOffset + visibleRows)
-                selection.scrollOffset = selection.selectedRow - visibleRows + 1;
-            selection.scrollOffset = std::clamp(
-                selection.scrollOffset, 0, std::max(0, count - visibleRows));
-        };
-
-        auto updateNowPlayingResources = [&](bool updateArtwork) {
-            const auto* playlist = musicWorkflow.currentPlaylist();
-            const auto* track = musicWorkflow.currentTrack();
-            if (!playlist || !track)
-                return false;
-
-            if (updateArtwork) loadMusicArtwork(ui, playlist->artwork.empty()
-                ? track->path : playlist->artwork);
-
-            destroyText(ui.musicNowPlayingPlaylist);
-            ui.musicNowPlayingPlaylist = makeText(
-                ui.renderer, ui.footerFont, playlist->title.c_str(),
-                {155, 177, 215, 255});
-            destroyText(ui.musicNowPlayingTitle);
-            ui.musicNowPlayingTitle = makeText(
-                ui.renderer, ui.labelFont, track->title.c_str(),
-                {245, 248, 255, 255});
-            return true;
-        };
-
-        auto playMusicTrack = [&](int playlistIndex, int trackIndex) {
-            const bool resuming =
-                playlistIndex == musicWorkflow.currentPlaylistIndex() &&
-                trackIndex == musicWorkflow.currentTrackIndex() &&
-                !musicWorkflow.currentPath().empty() &&
-                musicWorkflow.paused();
-
-            if (!musicWorkflow.playTrack(playlistIndex, trackIndex))
-                return false;
-
-            return updateNowPlayingResources(!resuming);
-        };
+        KiddosApp::CatalogRefreshController catalogRefreshController(
+            slotsPath, SDL_GetTicks());
 
         bool launchTVShow = false;
-        auto beginPinChange = [&]() {
-            pinWorkflow.beginChange();
-            refreshPinPrompt();
-            screen = PinEntry;
-        };
-
-        auto cancelPinChange = [&]() {
-            pinWorkflow.cancelChange();
-            screen = ParentCenter;
-        };
-
-        auto submitPin = [&]() {
-            const KiddosPin::WorkflowResult result = pinWorkflow.submit();
-            refreshPinPrompt();
-            if (result == KiddosPin::WorkflowResult::Unlocked) {
-                screen = ParentCenter;
-                parentSelected = 0;
-            } else if (result == KiddosPin::WorkflowResult::Changed) {
-                screen = ParentCenter;
-                parentSelected = 5;
-            }
-        };
-
         bool launch = false;
         bool launchMovie = false;
+
+        KiddosApp::NavigationController navigationController({
+            navigation,
+            ui,
+            homeGrid,
+            gameGrid,
+            homeSelected,
+            selected,
+            action,
+            menuSelected,
+            parentCenter,
+            pinScreenController,
+            musicBrowserController,
+            musicPlaybackController,
+            mediaPlaybackWorkflow
+        });
+
         while (running && !launch && !launchMovie && !launchTVShow) {
             SDL_Event event;
             while (SDL_PollEvent(&event)) {
@@ -224,377 +125,44 @@ int Application::run() {
                 }
 
                 if (event.type == SDL_JOYBUTTONDOWN) {
-                    const KiddosInput::Action inputAction =
-                        KiddosInput::fromJoystickButton(event.jbutton.button);
-
-                    if (inputAction == KiddosInput::Action::OpenNowPlaying) {
-                        if (musicWorkflow.playing()) {
-                            if (screen != NowPlaying) nowPlayingReturnScreen = screen;
-                            screen = NowPlaying;
-                        }
-                    } else if (inputAction == KiddosInput::Action::PreviousSection ||
-                               inputAction == KiddosInput::Action::NextSection) {
-                        const bool changed =
-                            inputAction == KiddosInput::Action::PreviousSection
-                                ? musicWorkflow.previousTrack()
-                                : musicWorkflow.nextTrack();
-                        if (changed)
-                            updateNowPlayingResources(true);
-                        else if (musicWorkflow.currentTrackIndex() >= 0)
-                            SDL_Delay(1200);
-                    } else if (inputAction == KiddosInput::Action::Back) {
-                        if (screen == WifiPassword) {
-                            if (!ui.wifi.password.empty())
-                                ui.wifi.password.pop_back();
-                            else {
-                                screen = WifiSettings;
-                                refreshWifiSettings(ui);
-                            }
-                            ui.wifi.passwordCursor =
-                                static_cast<int>(ui.wifi.password.size());
-                        } else if (screen == WifiSettings) {
-                            screen = ParentCenter;
-                        } else if (screen == PinEntry && pinWorkflow.isChanging())
-                            cancelPinChange();
-                        else if (screen == ParentLibrary)
-                            screen = ParentSlots;
-                        else if (screen == ParentSlots)
-                            screen = ParentCenter;
-                        else if (screen == ConfirmShutdown ||
-                                 screen == PinEntry || screen == ParentCenter)
-                            screen = SystemMenu;
-                        else if (screen == SystemMenu)
-                            navigation.closeSystemMenu();
-                        else if (screen == GameInfo)
-                            screen = SelectedGame;
-                        else if (screen == SelectedGame)
-                            screen = Games;
-                        else if (screen == NowPlaying)
-                            screen = nowPlayingReturnScreen;
-                        else if (screen == MusicPlaylist)
-                            screen = Music;
-                        else if (screen == TVShows)
-                            screen = Home;
-                        else if (screen == Movies || screen == Music || screen == Games)
-                            screen = Home;
-                    } else if (inputAction == KiddosInput::Action::Confirm) {
-                        if (screen == NowPlaying) {
-                            musicWorkflow.togglePause();
-                        } else if (screen == WifiPassword) {
-                            if (activateWifiKeyboardKey(ui)) {
-                                screen = WifiSettings;
-                                refreshWifiSettings(ui);
-                            }
-                        } else if (screen == Home) {
-                            if (homeSelected == 0) screen = Games;
-                            else if (homeSelected == 1) screen = Music;
-                            else if (homeSelected == 2) screen = Movies;
-                            else if (homeSelected == 3) {
-                                ui.mediaBrowser->tvShows.selectedRow = 0;
-                                ui.mediaBrowser->tvShows.scrollOffset = 0;
-                                screen = TVShows;
-                            }
-                        } else if (screen == Music) {
-                            const auto& playlists = KiddosServices::musicPlaylists();
-                            const int index = ui.mediaBrowser->music.selectedRow;
-                            if (index >= 0 && index < static_cast<int>(playlists.size()) &&
-                                !playlists[static_cast<std::size_t>(index)].tracks.empty()) {
-                                const bool changingPlaylist =
-                                    index != ui.mediaBrowser->musicPlaylistIndex;
-                                ui.mediaBrowser->musicPlaylistIndex = index;
-                                const int trackCount = static_cast<int>(
-                                    playlists[static_cast<std::size_t>(index)].tracks.size());
-                                if (changingPlaylist) {
-                                    ui.mediaBrowser->musicTracks.selectedRow = 0;
-                                    ui.mediaBrowser->musicTracks.scrollOffset = 0;
-                                } else {
-                                    ui.mediaBrowser->musicTracks.selectedRow = std::clamp(
-                                        ui.mediaBrowser->musicTracks.selectedRow,
-                                        0, std::max(0, trackCount - 1));
-                                    ui.mediaBrowser->musicTracks.scrollOffset = std::clamp(
-                                        ui.mediaBrowser->musicTracks.scrollOffset,
-                                        0, std::max(0, trackCount - 8));
-                                }
-                                screen = MusicPlaylist;
-                            }
-                        } else if (screen == MusicPlaylist) {
-                            nowPlayingReturnScreen = MusicPlaylist;
-                            if (playMusicTrack(
-                                    ui.mediaBrowser->musicPlaylistIndex,
-                                    ui.mediaBrowser->musicTracks.selectedRow))
-                                screen = NowPlaying;
-                            else
-                                SDL_Delay(1200);
-                        } else if (screen == Movies) {
-                            if (mediaPlaybackWorkflow.hasMovie(
-                                    ui.mediaBrowser->movies.selectedRow))
-                                launchMovie = true;
-                        } else if (screen == TVShows) {
-                            if (mediaPlaybackWorkflow.hasTVShow(
-                                    ui.mediaBrowser->tvShows.selectedRow))
-                                launchTVShow = true;
-                        } else if (screen == Games) {
-                            if (KiddosServices::games()[selected].available) {
-                                screen = SelectedGame;
-                                action = 0;
-                            }
-                        } else if (screen == SelectedGame) {
-                            if (!KiddosServices::games()[selected].available) {
-                                screen = Games;
-                            } else if (action == 0) {
-                                launch = true;
-                            } else if (action == 1) {
-                                screen = GameInfo;
-                            }
-                        } else if (screen == GameInfo) {
-                            screen = SelectedGame;
-                        } else if (screen == SystemMenu) {
-                            if (menuSelected == 1) {
-                                screen = ConfirmShutdown;
-                            } else {
-                                pinWorkflow.beginUnlock();
-                                refreshPinPrompt();
-                                screen = PinEntry;
-                            }
-                        } else if (screen == PinEntry) {
-                            submitPin();
-                        } else if (screen == ParentCenter) {
-                            if (parentSelected >= 0 && parentSelected <= 3) {
-                                parentCenter.openCategory(
-                                    static_cast<KiddosLibrary::Category>(parentSelected));
-                                screen = ParentSlots;
-                            } else if (parentSelected == 4) {
-                                updateWifiStatus(ui);
-                                ui.wifi.commandError = false;
-                                refreshWifiMenuText(ui);
-                                loadWifiNetworks(ui, true);
-                                screen = WifiSettings;
-                            } else {
-                                beginPinChange();
-                            }
-                        } else if (screen == ParentSlots) {
-                            parentCenter.openLibrary();
-                            screen = ParentLibrary;
-                        } else if (screen == ParentLibrary) {
-                            if (!parentCenter.ready()) {
-                                SDL_Delay(800);
-                            } else if (parentCenter.librarySelection() == 0) {
-                                if (parentCenter.clearSelectedSlot())
-                                    screen = ParentSlots;
-                            } else if (parentCenter.assignSelected()) {
-                                screen = ParentSlots;
-                            }
-                        } else if (screen == WifiSettings) {
-                            if (ui.wifi.selectedRow == 0) {
-                                toggleWifiPower(ui);
-                            } else if (ui.wifi.selectedRow == 1) {
-                                loadWifiNetworks(ui, true);
-                            } else {
-                                const auto& network =
-                                    ui.wifi.networks[ui.wifi.selectedRow - 2];
-                                startWifiConnection(ui, network, "");
-                            }
-                        } else if (screen == ConfirmShutdown &&
-                                   KiddosServices::requestShutdown()) {
+                    switch (navigationController.handleAction(
+                        KiddosInput::fromJoystickButton(event.jbutton.button))) {
+                        case KiddosApp::NavigationCommand::LaunchGame:
+                            launch = true;
+                            break;
+                        case KiddosApp::NavigationCommand::LaunchMovie:
+                            launchMovie = true;
+                            break;
+                        case KiddosApp::NavigationCommand::LaunchTVShow:
+                            launchTVShow = true;
+                            break;
+                        case KiddosApp::NavigationCommand::Shutdown:
                             running = false;
-                        }
-                    } else if (inputAction == KiddosInput::Action::Up) {
-                        if (screen == MusicPlaylist) {
-                            moveMusicSelection(-1);
-                        } else if (screen == Home) {
-                            homeGrid.moveUp();
-                        } else if (screen == Music) {
-                            moveMusicSelection(-2);
-                        } else if (screen == Movies) {
-                            ui.mediaBrowser->movies.selectedRow = mediaPlaybackWorkflow.moveMovieSelection(
-                                ui.mediaBrowser->movies.selectedRow, -2);
-                            ui.mediaBrowser->movies.scrollOffset = 0;
-                        } else if (screen == TVShows) {
-                            ui.mediaBrowser->tvShows.selectedRow = mediaPlaybackWorkflow.moveTVSelection(
-                                ui.mediaBrowser->tvShows.selectedRow, -2);
-                            ui.mediaBrowser->tvShows.scrollOffset = 0;
-                        } else if (screen == Games) {
-                            gameGrid.moveUp();
-                            updateSelectedGameText(ui, selected);
-                        } else if (screen == SelectedGame) {
-                            action = (action + 1) % 2;
-                        } else if (screen == SystemMenu) {
-                            menuSelected = (menuSelected + 1) % 2;
-                        } else if (screen == ParentCenter) {
-                            parentSelected = (parentSelected + 5) % 6;
-                        } else if (screen == ParentSlots) {
-                            parentCenter.moveSlot(-1);
-                        } else if (screen == ParentLibrary) {
-                            parentCenter.moveLibrary(-1);
-                        } else if (screen == WifiSettings) {
-                            moveWifiSelection(ui, -1);
-                        } else if (screen == WifiPassword) {
-                            moveWifiKeyboard(ui, 0, -1);
-                        } else if (screen == PinEntry) {
-                            pinWorkflow.adjustDigit(1);
-                        }
-                    } else if (inputAction == KiddosInput::Action::Down) {
-                        if (screen == MusicPlaylist) {
-                            moveMusicSelection(1);
-                        } else if (screen == Home) {
-                            homeGrid.moveDown();
-                        } else if (screen == Music) {
-                            moveMusicSelection(2);
-                        } else if (screen == Movies) {
-                            ui.mediaBrowser->movies.selectedRow = mediaPlaybackWorkflow.moveMovieSelection(
-                                ui.mediaBrowser->movies.selectedRow, 2);
-                            ui.mediaBrowser->movies.scrollOffset = 0;
-                        } else if (screen == TVShows) {
-                            ui.mediaBrowser->tvShows.selectedRow = mediaPlaybackWorkflow.moveTVSelection(
-                                ui.mediaBrowser->tvShows.selectedRow, 2);
-                            ui.mediaBrowser->tvShows.scrollOffset = 0;
-                        } else if (screen == Games) {
-                            gameGrid.moveDown();
-                            updateSelectedGameText(ui, selected);
-                        } else if (screen == SelectedGame) {
-                            action = (action + 1) % 2;
-                        } else if (screen == SystemMenu) {
-                            menuSelected = (menuSelected + 1) % 2;
-                        } else if (screen == ParentCenter) {
-                            parentSelected = (parentSelected + 1) % 6;
-                        } else if (screen == ParentSlots) {
-                            parentCenter.moveSlot(1);
-                        } else if (screen == ParentLibrary) {
-                            parentCenter.moveLibrary(1);
-                        } else if (screen == WifiSettings) {
-                            moveWifiSelection(ui, 1);
-                        } else if (screen == WifiPassword) {
-                            moveWifiKeyboard(ui, 0, 1);
-                        } else if (screen == PinEntry) {
-                            pinWorkflow.adjustDigit(-1);
-                        }
-                    } else if (inputAction == KiddosInput::Action::Left) {
-                        if (screen == MusicPlaylist) {
-                            moveMusicSelection(-1);
-                        } else if (screen == Home) {
-                            homeGrid.moveLeft();
-                        } else if (screen == Music) {
-                            moveMusicSelection(-1);
-                        } else if (screen == Movies) {
-                            ui.mediaBrowser->movies.selectedRow = mediaPlaybackWorkflow.moveMovieSelection(
-                                ui.mediaBrowser->movies.selectedRow, -1);
-                            ui.mediaBrowser->movies.scrollOffset = 0;
-                        } else if (screen == TVShows) {
-                            ui.mediaBrowser->tvShows.selectedRow = mediaPlaybackWorkflow.moveTVSelection(
-                                ui.mediaBrowser->tvShows.selectedRow, -1);
-                            ui.mediaBrowser->tvShows.scrollOffset = 0;
-                        } else if (screen == Games) {
-                            gameGrid.moveLeft();
-                            updateSelectedGameText(ui, selected);
-                        } else if (screen == WifiPassword) {
-                            moveWifiKeyboard(ui, -1, 0);
-                        } else if (screen == PinEntry) {
-                            pinWorkflow.moveCursor(-1);
-                        }
-                    } else if (inputAction == KiddosInput::Action::Right) {
-                        if (screen == MusicPlaylist) {
-                            moveMusicSelection(1);
-                        } else if (screen == Home) {
-                            homeGrid.moveRight();
-                        } else if (screen == Music) {
-                            moveMusicSelection(1);
-                        } else if (screen == Movies) {
-                            ui.mediaBrowser->movies.selectedRow = mediaPlaybackWorkflow.moveMovieSelection(
-                                ui.mediaBrowser->movies.selectedRow, 1);
-                            ui.mediaBrowser->movies.scrollOffset = 0;
-                        } else if (screen == TVShows) {
-                            ui.mediaBrowser->tvShows.selectedRow = mediaPlaybackWorkflow.moveTVSelection(
-                                ui.mediaBrowser->tvShows.selectedRow, 1);
-                            ui.mediaBrowser->tvShows.scrollOffset = 0;
-                        } else if (screen == Games) {
-                            gameGrid.moveRight();
-                            updateSelectedGameText(ui, selected);
-                        } else if (screen == WifiPassword) {
-                            moveWifiKeyboard(ui, 1, 0);
-                        } else if (screen == PinEntry) {
-                            pinWorkflow.moveCursor(1);
-                        }
-                    } else if (inputAction == KiddosInput::Action::Start && screen == WifiPassword) {
-                        ui.wifi.keyboardRow = 3;
-                        ui.wifi.keyboardCol = 5;
-                        if (activateWifiKeyboardKey(ui)) {
-                            screen = WifiSettings;
-                            refreshWifiSettings(ui);
-                        }
-                    } else if (inputAction == KiddosInput::Action::Start &&
-                               (screen == Home || screen == Games ||
-                                screen == Movies || screen == TVShows || screen == Music || screen == MusicPlaylist ||
-                                screen == NowPlaying || screen == SelectedGame || screen == GameInfo)) {
-                        navigation.openSystemMenu();
+                            break;
+                        case KiddosApp::NavigationCommand::None:
+                            break;
                     }
                 }
 
-                if (event.type == SDL_JOYHATMOTION &&
-                    screen == PinEntry) {
-                    const Uint8 hat = event.jhat.value;
-
-                    if (hat & SDL_HAT_UP) {
-                        pinWorkflow.adjustDigit(1);
-                    }
-                    if (hat & SDL_HAT_DOWN) {
-                        pinWorkflow.adjustDigit(-1);
-                    }
-                    if (hat & SDL_HAT_LEFT) {
-                        pinWorkflow.moveCursor(-1);
-                    }
-                    if (hat & SDL_HAT_RIGHT) {
-                        pinWorkflow.moveCursor(1);
-                    }
+                if (event.type == SDL_JOYHATMOTION) {
+                    navigationController.handleHat(event.jhat.value);
                 }
             }
 
-            // Refresh the live carousel when remote slot assignments change.
-            const Uint32 now = SDL_GetTicks();
+            // Apply presentation updates after a successful catalog reload.
+            if (catalogRefreshController.poll(SDL_GetTicks())) {
+                refreshGameArtwork(ui);
+                refreshMediaArtwork(ui);
+                updateSelectedGameText(ui, selected);
 
-            if (SDL_TICKS_PASSED(now, lastCatalogPoll + 1000)) {
-                lastCatalogPoll = now;
-
-                struct stat currentSlotsStat {};
-                if (stat(slotsPath, &currentSlotsStat) == 0) {
-                    const bool changed =
-                        !haveSlotsStat ||
-                        currentSlotsStat.st_ino != lastSlotsStat.st_ino ||
-                        currentSlotsStat.st_mtim.tv_sec !=
-                            lastSlotsStat.st_mtim.tv_sec ||
-                        currentSlotsStat.st_mtim.tv_nsec !=
-                            lastSlotsStat.st_mtim.tv_nsec;
-
-                    if (changed && KiddosServices::loadGameSlots() &&
-                        KiddosServices::loadMovies() &&
-                        KiddosServices::loadMusic() &&
-                        KiddosServices::loadTVShows()) {
-                        lastSlotsStat = currentSlotsStat;
-                        haveSlotsStat = true;
-
-                        refreshGameArtwork(ui);
-                        refreshMediaArtwork(ui);
-                        updateSelectedGameText(ui, selected);
-
-                        if ((screen == SelectedGame || screen == GameInfo) &&
-                            !KiddosServices::games()[selected].available) {
-                            screen = Games;
-                        }
-                    } else if (changed) {
-                        std::fprintf(stderr,
-                            "KiddOS: changed catalog could not be loaded; "
-                            "will retry.\n");
-                    }
+                if ((screen == SelectedGame || screen == GameInfo) &&
+                    !KiddosServices::games()[selected].available) {
+                    screen = Games;
                 }
             }
 
-            if (musicWorkflow.advanceIfFinished())
-                updateNowPlayingResources(true);
-
-            if (screen == NowPlaying &&
-                !musicWorkflow.playing() &&
-                !musicWorkflow.paused()) {
-                screen = nowPlayingReturnScreen;
-            }
+            musicPlaybackController.advanceIfFinished(ui);
+            screen = musicPlaybackController.closeIfPlaybackEnded(screen);
 
             if (running && !launch && !launchMovie && !launchTVShow) {
                 updateBattery(ui);
@@ -623,67 +191,14 @@ int Application::run() {
                 else if (screen == GameInfo) drawGameInfo(ui);
                 else if (screen == SystemMenu) drawSystemMenu(ui, menuSelected);
                 else if (screen == PinEntry)
-                    drawPinEntry(ui, pinWorkflow.digits(), pinWorkflow.position(),
-                                 pinWorkflow.hasError());
+                    drawPinEntry(ui, pinScreenController.digits(), pinScreenController.position(),
+                                 pinScreenController.hasError());
                 else if (screen == ParentCenter)
-                    drawParentCenter(ui, parentSelected);
-                else if (screen == ParentSlots || screen == ParentLibrary) {
-                    SDL_Renderer* r = ui.renderer;
-                    drawSimplePanel(r);
-                    drawText(r, ui.heading, 360, 90);
-                    drawWifiLine(r, ui.headingFont, parentCenter.categoryName(), 75, 145,
-                                 {245,248,255,255});
-                    if (!parentCenter.ready()) {
-                        drawWifiLine(r, ui.labelFont, "SLOT FILE UNAVAILABLE - NO CHANGES SAVED",
-                                     75, 240, {255,115,115,255});
-                    } else if (screen == ParentSlots) {
-                        for (int i = 0; i < 4; ++i) {
-                            const int x = (i % 2) ? 375 : 75;
-                            const int y = (i / 2) ? 375 : 220;
-                            SDL_Rect tile{x,y,270,125};
-                            SDL_SetRenderDrawColor(r,28,38,68,255);
-                            SDL_RenderFillRect(r,&tile);
-                            if (i == parentCenter.slotSelection()) {
-                                SDL_SetRenderDrawColor(r,80,190,255,255);
-                                SDL_Rect outline{x-3,y-3,276,131};
-                                SDL_RenderDrawRect(r,&outline);
-                            }
-                            const auto& ref = parentCenter.slots()[static_cast<std::size_t>(parentCenter.category())][static_cast<std::size_t>(i)];
-                            std::string label = "SLOT " + std::to_string(i+1) + " - EMPTY";
-                            if (!ref.empty()) {
-                                auto found = std::find_if(parentCenter.items().begin(),parentCenter.items().end(),
-                                    [&](const KiddosLibrary::Item& item) { return parentCenter.itemReference(item) == ref; });
-                                label = found == parentCenter.items().end() ? "SLOT " + std::to_string(i+1) + " - ITEM NOT FOUND" : "SLOT " + std::to_string(i+1) + " - " + found->title;
-                            }
-                            drawWifiLine(r,ui.labelFont,label,x+12,y+48,{245,248,255,255});
-                        }
-                        drawWifiLine(r,ui.footerFont,"A CHOOSE / REPLACE     B BACK",145,625,{190,195,210,255});
-                    } else {
-                        drawWifiLine(r,ui.footerFont,"0: CLEAR THIS SLOT",75,190,{255,190,110,255});
-                        const int total = static_cast<int>(parentCenter.items().size()) + 1;
-                        for (int row = 0; row < 8; ++row) {
-                            const int index = parentCenter.libraryScroll() + row;
-                            if (index >= total) break;
-                            const int y = 225 + row * 45;
-                            SDL_Rect line{65,y-5,590,38};
-                            if (index == parentCenter.librarySelection()) {
-                                SDL_SetRenderDrawColor(r,28,65,105,255);
-                                SDL_RenderFillRect(r,&line);
-                                SDL_SetRenderDrawColor(r,80,190,255,255);
-                                SDL_RenderDrawRect(r,&line);
-                            }
-                            const std::string label = index == 0 ? "CLEAR SLOT ASSIGNMENT" : parentCenter.items()[static_cast<std::size_t>(index-1)].title;
-                            drawWifiLine(r,ui.labelFont,label,82,y,
-                                index == 0 ? SDL_Color{255,190,110,255} : SDL_Color{245,248,255,255});
-                        }
-                        char count[64];
-                        std::snprintf(count,sizeof(count),"%zu ARTWORK-BACKED ITEMS",parentCenter.items().size());
-                        drawWifiLine(r,ui.footerFont,count,75,590,{190,195,210,255});
-                        drawWifiLine(r,ui.footerFont,"A SELECT     B BACK",440,625,{190,195,210,255});
-                    }
-                    drawBattery(ui);
-                    SDL_RenderPresent(r);
-                }
+                    drawParentCenter(ui, parentCenter.menuSelection());
+                else if (screen == ParentSlots)
+                    drawParentSlots(ui, parentCenter);
+                else if (screen == ParentLibrary)
+                    drawParentLibrary(ui, parentCenter);
                 else if (screen == WifiSettings)
                     drawWifiSettings(ui);
                 else if (screen == WifiPassword)
