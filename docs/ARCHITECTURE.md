@@ -33,12 +33,12 @@ place. This refactor does not replace the operating system or emulator stack.
 | Source | Responsibility |
 |---|---|
 | `main.cpp` | Process entry point only |
-| `Application.hpp/.cpp` | Application state, main loop, high-level event orchestration, game launch/return lifecycle |
+| `Application.hpp/.cpp` | Application lifecycle, SDL event polling/dispatch, screen coordination, shared application state, top-level error handling, external media handoff, and game launch/return lifecycle |
 | `Input.hpp` | Translate physical joystick button IDs into semantic actions |
 | `Navigation.hpp` | Current screen and System Menu return destination |
 | `LibraryGrid.hpp` | Two-column grid selection and bounds handling |
 | `LibraryNavigator.hpp` | Games/Music/Movies section order and selection reset; no shared media-item model |
-| `app/ParentCenter.hpp/.cpp` | Parent Center controller: category, slot and library selection, artwork-backed discovery, assignment, clearing, and slot persistence orchestration |
+| `app/ParentCenter.hpp/.cpp` | Parent Center menu and feature state: category, slot and library selection, artwork-backed discovery, assignment, clearing, and slot persistence orchestration |
 | `security/PinWorkflow.hpp/.cpp` | Parent PIN unlock/change state machine |
 | `security/pin_store.h/.cpp` | PIN persistence and hash verification |
 | `services/MusicWorkflow.hpp/.cpp` | Music playlist playback orchestration, track navigation, looping, pause/resume, and player handoff |
@@ -47,9 +47,14 @@ place. This refactor does not replace the operating system or emulator stack.
 | `screens/GameScreens.cpp` | Games carousel, selected-game screen, game information, and artwork refresh |
 | `services/GameCatalog.cpp/.hpp` | Loads the shared device-side Python catalog and maps its four slot assignments into frontend game models |
 | `screens/SystemScreens.cpp` | System Menu, shutdown confirmation, and PIN rendering |
-| `screens/ParentScreen.cpp` | Parent Center rendering |
+| `screens/ParentScreen.cpp` | Parent Center menu, slot, and library rendering |
 | `screens/WifiScreen.cpp` | Wi-Fi settings/password rendering and on-screen keyboard interaction |
-| `screens/ScreenState.hpp` | Wi-Fi screen state and shared status-bar state |
+| `screens/ScreenState.hpp` | Wi-Fi screen state, media browser selections, and shared status-bar state |
+| `app/NavigationController.hpp/.cpp` | Screen-specific semantic input handling and navigation decisions; returns commands for game/movie/TV launch and shutdown while leaving SDL event polling and application lifecycle in `Application` |
+| `app/PinScreenController.hpp/.cpp` | PIN screen interaction around `PinWorkflow`: unlock/change setup, digit and cursor input, submission, error state, and prompt resource refresh |
+| `app/MusicBrowserController.hpp/.cpp` | Music playlist and track selection movement, scrolling, playlist opening, and selection preservation/reset |
+| `app/MusicPlaybackController.hpp/.cpp` | Music playback UI coordination: selected-track playback, previous/next/automatic advancement, pause, Now Playing return-screen state, and playback text/artwork refresh |
+| `app/CatalogRefreshController.hpp/.cpp` | Polls the slots file for changes and reloads game, movie, music, and TV catalogs; presentation refresh remains in `Application` |
 | `services/*` | Device operations: game launch, battery, Wi-Fi, parent management, and power |
 
 ## Input contract
@@ -73,8 +78,11 @@ Right=11, and Start=13. No L/R shoulder IDs are assumed.
 ## Navigation and library boundaries
 
 `Navigation` owns the current screen and remembers the screen that opened
-the System Menu. `Application` owns screen-specific actions and decides when
-to call navigation transitions.
+the System Menu. `NavigationController` handles semantic screen-specific
+actions and navigation decisions. `Application` remains responsible for SDL
+event polling and dispatch, applying screen transitions, coordinating
+application-wide state, and acting on launch/shutdown commands returned by
+the controller.
 
 `LibraryGrid` owns selection behavior. `LibraryNavigator` owns the order
 Games → Music → Movies and resets the grid selection when changing sections.
@@ -123,29 +131,35 @@ shut down SDL independently.
 ## PIN workflow
 
 `PinWorkflow` owns the four-digit entry state, cursor, error state, and the
-Unlock → Current PIN → New PIN → Confirm PIN flow. It reports workflow outcomes
-to `Application`, which performs screen navigation and refreshes presentation.
-`pin_store.h` remains the persistence boundary and was not rewritten.
+Unlock → Current PIN → New PIN → Confirm PIN flow. `PinScreenController`
+coordinates PIN screen input, workflow submission, and prompt-resource
+refresh. `Application` retains screen transitions and application lifecycle
+decisions. `pin_store.h` remains the persistence boundary and was not rewritten.
 
 ## Extracted workflows and controller boundaries
 
 `ParentCenterController` in `app/ParentCenter.hpp/.cpp` owns Parent Center
-state and operations: loading and saving the four slot assignments,
-category selection, slot/library selection and scrolling, artwork-backed
-library discovery, assignment, and clearing. `Application` retains SDL
-rendering, input/event handling, screen transitions, PIN/Wi-Fi flows, and
-the application lifecycle.
+menu selection and feature state and operations: loading and saving the four
+slot assignments, category selection, slot/library selection and scrolling,
+artwork-backed library discovery, assignment, and clearing.
+`ParentScreen.cpp` renders the Parent Center menu, slots, and library.
+`Application` coordinates the screen and retains SDL event dispatch,
+application-wide state, Wi-Fi handling, and lifecycle responsibilities.
 
 `PinWorkflow` in `security/PinWorkflow.hpp/.cpp` owns PIN entry and change
-state transitions. `pin_store.h/.cpp` remains the persistence and
-verification boundary. `Application` handles presentation and navigation
-based on workflow outcomes.
+state transitions. `PinScreenController` coordinates screen input, workflow
+submission, and prompt-resource refresh. `pin_store.h/.cpp` remains the
+persistence and verification boundary. `Application` coordinates screen
+transitions based on workflow outcomes.
 
 `MusicWorkflow` in `services/MusicWorkflow.hpp/.cpp` owns music playback
 orchestration, including playlist/track state, launching, resume and
-navigation behavior, looping, pause, and player handoff. SDL resources,
-screen rendering, browsing presentation, and screen transitions remain in
-the application/UI layer.
+navigation behavior, looping, pause, and player handoff.
+`MusicBrowserController` owns playlist/track selection and playlist-opening
+behavior. `MusicPlaybackController` coordinates playback actions with Now
+Playing screen state and refreshes playback text/artwork resources.
+`Application` retains SDL resource lifecycle, rendering, screen transitions,
+and external media handoff orchestration.
 
 `MediaPlaybackWorkflow` in
 `services/MediaPlaybackWorkflow.hpp/.cpp` owns movie and TV selection
@@ -153,6 +167,17 @@ movement, selection validation, and launch dispatch. Catalog loading,
 SDL rendering, screen transitions, and music handoff remain with their
 existing owners. TV selection remains limited to the four Parent Center
 slots; movie selection retains the existing catalog validation behavior.
+
+`CatalogRefreshController` polls the slots file at a one-second interval,
+detects file replacement/modification, and reloads the four catalogs. A
+failed reload is retried; only a successful reload updates the remembered
+file version. `Application` performs the corresponding artwork/text refresh
+and selected-game screen correction after a successful poll.
+
+`NavigationController` handles screen-specific semantic actions, including
+Back/Confirm/directional/Start behavior and PIN hat input. It returns
+high-level launch/shutdown commands; `Application` performs external launch,
+shutdown, SDL event dispatch, and lifecycle work.
 
 These boundaries are deliberately focused. They do not introduce a generic
 media framework or move SDL/UI ownership into service classes.
@@ -164,7 +189,7 @@ external build workspace and the `aarch64-linux-gnu-g++` cross-compiler. The
 build output was an AArch64 ELF executable with the expected SDL2, SDL2_image,
 and SDL2_ttf runtime dependencies.
 
-The host-side test suite now includes five focused runners:
+The host-side test suite includes eleven focused runners:
 - `tests/run-architecture-tests.sh` — input mappings, navigation, grid
   behavior, and architecture boundaries.
 - `tests/run-library-data-tests.sh` — SD-card library discovery and data
@@ -173,12 +198,20 @@ The host-side test suite now includes five focused runners:
 - `tests/run-music-workflow-tests.sh` — music playback workflow behavior.
 - `tests/run-media-playback-workflow-tests.sh` — movie and TV playback
   selection, validation, and launch behavior.
+- `tests/run-music-browser-controller-tests.sh` — playlist and track selection.
+- `tests/run-parent-center-menu-tests.sh` — Parent Center menu selection.
+- `tests/run-pin-screen-controller-tests.sh` — PIN screen controller behavior.
+- `tests/run-music-playback-controller-tests.sh` — music playback controller behavior.
+- `tests/run-navigation-controller-tests.sh` — navigation command policy and navigation behavior.
+- `tests/run-catalog-refresh-controller-tests.sh` — catalog polling, reload, and retry behavior.
 
-All five suites passed during the November 28, 2026 media-workflow
-milestone, totaling 118 checks.
+All eleven runners passed during the November 28, 2026 controller extraction
+milestone. The NavigationController runner covers its static command policy
+and navigation behavior; the ARM64 build additionally verifies that the
+controller implementation compiles and links.
 
-The refactored executable was deployed to RPPBLUE on November 19, 2026. The
-device checksum matched the local ARM64 build:
+The earlier refactored executable was deployed to RPPBLUE on November 19,
+2026. The device checksum matched that milestone's local ARM64 build:
 
 `1238648b823a2f09342bb646d5aee6f135a8d426647ea2b7bd6c7b5825bb3508`
 
@@ -210,6 +243,21 @@ testing passed for startup and controls, Parent Center PIN entry, Movies
 and TV Shows navigation, movie and TV launch/return behavior, music
 playback, and game launching. This verification applies to RPPBLUE and the
 tested firmware/device configuration.
+
+### November 28, 2026 — application controller extraction
+
+Commit `2966380` (`Extract application feature controllers`) extracted
+navigation, PIN screen, music browser, music playback, and catalog refresh
+responsibilities into focused controllers. Parent Center menu behavior and
+Parent Slots/Library rendering were also moved out of `Application`.
+
+All eleven host test runners passed. The ARM64 build completed successfully
+using the existing build script. The executable was deployed to RPPBLUE
+using the existing deployment script; its SHA-256 was
+`b6a4f50cef5a21e4f48bb4b3e5667009210c76ac0603516e65e538a295b83e45`.
+The deployment script verified the staged and installed checksums, and
+on-device smoke testing was confirmed successful. This verification applies
+to RPPBLUE and the tested firmware/device configuration.
 
 ## Deployment boundaries and remaining work
 
