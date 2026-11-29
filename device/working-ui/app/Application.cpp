@@ -9,8 +9,13 @@
 #include "NavigationController.hpp"
 #include "CatalogRefreshController.hpp"
 
+#include "../input/GamepadChordMonitor.hpp"
+#include "../services/HardwareServiceClient.hpp"
+
 #include <SDL.h>
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <cstdio>
 
 #include "../ui/UI.hpp"
@@ -47,6 +52,16 @@ int Application::run() {
     int& menuSelected = menuSelected_;
     Navigation& navigation = navigation_;
     Screen& screen = navigation.currentRef();
+
+    const auto syncGameGrid = [&]() {
+        std::array<bool, 4> occupied{};
+        const auto& games = KiddosServices::games();
+
+        for (int i = 0; i < 4 && i < static_cast<int>(games.size()); ++i)
+            occupied[static_cast<std::size_t>(i)] = games[i].available;
+
+        gameGrid.setOccupied(occupied);
+    };
     KiddosApp::PinScreenController pinScreenController(*pinWorkflow_);
     KiddosServices::MusicWorkflow& musicWorkflow = *musicWorkflow_;
     KiddosApp::MusicPlaybackController musicPlaybackController(musicWorkflow);
@@ -55,6 +70,9 @@ int Application::run() {
     ParentCenterController parentCenter;
     KiddosApp::MusicBrowserController musicBrowserController;
     bool& running = running_;
+
+    KiddosInput::GamepadChordMonitor gamepadChordMonitor;
+    KiddosServices::HardwareServiceClient hardwareService;
 
     if (!parentCenter.initialize())
         std::fprintf(stderr, "KiddOS: native Parent Center slots unavailable or invalid.\n");
@@ -71,6 +89,7 @@ int Application::run() {
                          "KiddOS: game catalog load failed; refusing to open carousel.\n");
             return 1;
         }
+        syncGameGrid();
         if (!KiddosServices::loadMusic()) {
             std::fprintf(stderr, "KiddOS: music catalog unavailable; continuing without music.\\n");
         }
@@ -116,6 +135,9 @@ int Application::run() {
             mediaPlaybackWorkflow
         });
 
+        bool hardwareMusicActive = false;
+        auto lastMusicHeartbeat = std::chrono::steady_clock::now();
+
         while (running && !launch && !launchMovie && !launchTVShow) {
             SDL_Event event;
             while (SDL_PollEvent(&event)) {
@@ -149,8 +171,31 @@ int Application::run() {
                 }
             }
 
+            // Keep the hardware service informed while Now Playing is active.
+            const auto heartbeatNow = std::chrono::steady_clock::now();
+            if (running && screen == NowPlaying) {
+                if (!hardwareMusicActive ||
+                    heartbeatNow - lastMusicHeartbeat >=
+                        std::chrono::seconds(5)) {
+                    hardwareService.musicActive();
+                    hardwareMusicActive = true;
+                    lastMusicHeartbeat = heartbeatNow;
+                }
+            } else if (hardwareMusicActive) {
+                hardwareService.musicInactive();
+                hardwareMusicActive = false;
+            }
+
+            // The double Start+Select exit chord is only active in Now Playing.
+            if (gamepadChordMonitor.pollDoubleChord(
+                    running && screen == NowPlaying)) {
+                musicWorkflow.stop();
+                screen = Home;
+            }
+
             // Apply presentation updates after a successful catalog reload.
             if (catalogRefreshController.poll(SDL_GetTicks())) {
+                syncGameGrid();
                 refreshGameArtwork(ui);
                 refreshMediaArtwork(ui);
                 updateSelectedGameText(ui, selected);
@@ -208,21 +253,16 @@ int Application::run() {
             }
         }
 
+        if (hardwareMusicActive) {
+            hardwareService.musicInactive();
+            hardwareMusicActive = false;
+        }
+
         cancelWifiConnection(ui);
         std::fill(ui.wifi.password.begin(), ui.wifi.password.end(), '\0');
 
-        if (!running) {
+        if (!running)
             musicWorkflow.stop();
-        } else if (launch || launchMovie || launchTVShow) {
-            if (!musicWorkflow.pauseForHandoff()) {
-                std::fprintf(stderr,
-                    "KiddOS: could not pause music for media handoff\n");
-                launch = false;
-                launchMovie = false;
-                launchTVShow = false;
-                SDL_Delay(1000);
-            }
-        }
 
         closeUI(ui);
         if (running && launch && KiddosServices::games()[selected].available) {
@@ -242,9 +282,6 @@ int Application::run() {
                 SDL_Delay(1500);
             screen = Movies;
         }
-
-        if (running)
-            musicWorkflow.resumeAfterHandoff();
     }
 
     return 0;

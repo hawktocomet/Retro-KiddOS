@@ -83,10 +83,23 @@ int main() {
     check(workflow.moveTVSelection(3, 2) == 3,
           "TV selection clamps at fourth visible slot");
 
-    check(workflow.hasMovie(4),
-          "movie validation retains full catalog range");
+    check(!workflow.hasMovie(4),
+          "movie validation rejects entries beyond four visible slots");
     check(!workflow.hasMovie(-1) && !workflow.hasMovie(5),
           "movie validation rejects out-of-range indexes");
+
+    movieItems[1].path.clear();
+    showItems[1].directory.clear();
+    check(!workflow.hasMovie(1) && !workflow.hasTVShow(1),
+          "empty movie and TV slots are not selectable");
+    check(workflow.moveMovieSelection(0, 1) == 3 &&
+          workflow.moveTVSelection(0, 1) == 3,
+          "horizontal navigation reaches the nearest remaining occupied slot");
+    check(workflow.moveMovieSelection(0, 2) == 2 &&
+          workflow.moveTVSelection(0, 2) == 2,
+          "vertical navigation can move past an empty slot");
+    movieItems[1].path = "/movies/2.mp4";
+    showItems[1].directory = "/shows/2";
     check(workflow.hasTVShow(3),
           "TV validation accepts fourth visible slot");
     check(!workflow.hasTVShow(4) && !workflow.hasTVShow(-1),

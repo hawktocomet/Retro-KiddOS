@@ -17,8 +17,6 @@ public:
     bool advanceIfFinished();
 
     bool togglePause();
-    bool pauseForHandoff();
-    void resumeAfterHandoff();
     void stop();
 
     int currentPlaylistIndex() const { return currentPlaylist_; }
@@ -37,7 +35,6 @@ private:
     int currentPlaylist_ = -1;
     int currentTrack_ = -1;
     std::string currentPath_;
-    bool resumeAfterHandoff_ = false;
 };
 
 } // namespace KiddosServices

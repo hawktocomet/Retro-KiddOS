@@ -3,7 +3,10 @@
 
 #include "MusicBrowserController.hpp"
 
+#include "../navigation/LibraryGrid.hpp"
+
 #include <algorithm>
+#include <array>
 #include <cstddef>
 
 namespace KiddosApp {
@@ -39,7 +42,21 @@ void MusicBrowserController::movePlaylistSelection(
     KiddosScreens::MediaBrowserState& state,
     const std::vector<::KiddosMusicPlaylist>& playlists,
     int delta) const {
-    moveSelection(state.music, static_cast<int>(playlists.size()), delta);
+    std::array<bool, 4> occupied{};
+    for (int i = 0; i < 4 && i < static_cast<int>(playlists.size()); ++i) {
+        occupied[static_cast<std::size_t>(i)] =
+            !playlists[static_cast<std::size_t>(i)].tracks.empty();
+    }
+
+    const bool selectionWasOccupied =
+        state.music.selectedRow >= 0 &&
+        state.music.selectedRow < 4 &&
+        occupied[static_cast<std::size_t>(state.music.selectedRow)];
+
+    state.music.selectedRow = KiddosUI::LibraryGrid::movedSelection(
+        occupied, state.music.selectedRow,
+        selectionWasOccupied ? delta : 0);
+    state.music.scrollOffset = 0;
 }
 
 void MusicBrowserController::moveTrackSelection(
@@ -62,7 +79,8 @@ bool MusicBrowserController::openSelectedPlaylist(
     const std::vector<::KiddosMusicPlaylist>& playlists) const {
     const int index = state.music.selectedRow;
 
-    if (index < 0 || index >= static_cast<int>(playlists.size()))
+    if (index < 0 || index >= 4 ||
+        index >= static_cast<int>(playlists.size()))
         return false;
 
     const int trackCount = static_cast<int>(

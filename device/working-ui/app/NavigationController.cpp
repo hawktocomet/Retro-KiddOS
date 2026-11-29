@@ -27,23 +27,22 @@ NavigationController::NavigationController(NavigationContext context)
 
 NavigationCommand NavigationController::handleAction(KiddosInput::Action action) {
     switch (action) {
-        case KiddosInput::Action::OpenNowPlaying:
-            context_.navigation.currentRef() =
-                context_.musicPlayback.openNowPlaying(
-                    context_.navigation.current());
+        case KiddosInput::Action::PreviousSection:
+            if (context_.navigation.current() == Screen::NowPlaying) {
+                const bool changed =
+                    context_.musicPlayback.previousTrack(context_.ui);
+                if (!changed && context_.musicPlayback.currentTrackIndex() >= 0)
+                    SDL_Delay(1200);
+            }
             break;
-        case KiddosInput::Action::PreviousSection: {
-            const bool changed = context_.musicPlayback.previousTrack(context_.ui);
-            if (!changed && context_.musicPlayback.currentTrackIndex() >= 0)
-                SDL_Delay(1200);
+        case KiddosInput::Action::NextSection:
+            if (context_.navigation.current() == Screen::NowPlaying) {
+                const bool changed =
+                    context_.musicPlayback.nextTrack(context_.ui);
+                if (!changed && context_.musicPlayback.currentTrackIndex() >= 0)
+                    SDL_Delay(1200);
+            }
             break;
-        }
-        case KiddosInput::Action::NextSection: {
-            const bool changed = context_.musicPlayback.nextTrack(context_.ui);
-            if (!changed && context_.musicPlayback.currentTrackIndex() >= 0)
-                SDL_Delay(1200);
-            break;
-        }
         case KiddosInput::Action::Back: handleBack(); break;
         case KiddosInput::Action::Confirm: return handleConfirm();
         case KiddosInput::Action::Up: handleUp(); break;
@@ -87,8 +86,6 @@ void NavigationController::handleBack() {
         screen = Screen::SelectedGame;
     } else if (screen == Screen::SelectedGame) {
         screen = Screen::Games;
-    } else if (screen == Screen::NowPlaying) {
-        screen = context_.musicPlayback.closeNowPlaying();
     } else if (screen == Screen::MusicPlaylist) {
         screen = Screen::Music;
     } else if (screen == Screen::TVShows ||
@@ -130,7 +127,7 @@ NavigationCommand NavigationController::handleConfirm() {
         if (context_.musicPlayback.playSelectedTrack(
                 ui, ui.mediaBrowser->musicPlaylistIndex,
                 ui.mediaBrowser->musicTracks.selectedRow)) {
-            screen = context_.musicPlayback.openNowPlaying(screen);
+            screen = Screen::NowPlaying;
         } else {
             SDL_Delay(1200);
         }

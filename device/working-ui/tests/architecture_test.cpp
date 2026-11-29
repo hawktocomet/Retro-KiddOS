@@ -26,6 +26,7 @@ int main() {
     using KiddosInput::Action;
     check(KiddosInput::fromJoystickButton(0) == Action::Back, "B maps to Back");
     check(KiddosInput::fromJoystickButton(1) == Action::Confirm, "A maps to Confirm");
+    check(KiddosInput::fromJoystickButton(3) == Action::None, "Y has no action");
     check(KiddosInput::fromJoystickButton(4) == Action::PreviousSection, "L maps to previous section");
     check(KiddosInput::fromJoystickButton(5) == Action::NextSection, "R maps to next section");
     check(KiddosInput::fromJoystickButton(8) == Action::Up, "D-pad up mapping");
@@ -69,6 +70,37 @@ int main() {
     grid.setItemCount(2);
     grid.select(3);
     check(grid.selected() == 1, "grid clamps selection when item count shrinks");
+
+    grid.setOccupied({true, false, false, true});
+    grid.select(0);
+    grid.moveRight();
+    check(grid.selected() == 3,
+          "grid reaches diagonal occupied slot when right neighbor is empty");
+    grid.select(0);
+    grid.moveDown();
+    check(grid.selected() == 3,
+          "grid reaches diagonal occupied slot when lower neighbor is empty");
+
+    grid.setOccupied({true, false, true, true});
+    grid.select(0);
+    grid.moveDown();
+    check(grid.selected() == 2,
+          "grid prefers directly adjacent occupied slot");
+    grid.select(0);
+    grid.moveRight();
+    check(grid.selected() == 3,
+          "grid chooses nearest occupied slot when direct neighbor is empty");
+
+    grid.setOccupied({false, false, false, true});
+    check(grid.selected() == 3 && grid.isOccupied(grid.selected()),
+          "grid normalizes selection to sole occupied slot");
+    grid.moveLeft();
+    check(grid.selected() == 3,
+          "grid never leaves the sole occupied slot");
+
+    grid.setOccupied({false, false, false, false});
+    check(grid.selected() == 0 && !grid.isOccupied(grid.selected()),
+          "empty grid has safe non-selectable fallback");
     KiddosUI::LibraryNavigator library(4);
     library.grid().select(3);
     library.nextSection();

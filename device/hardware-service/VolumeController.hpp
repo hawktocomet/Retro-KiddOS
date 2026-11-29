@@ -14,7 +14,7 @@ public:
     VolumeController& operator=(const VolumeController&) = delete;
 
     bool initialize(bool apply);
-    void poll();
+    bool poll();
 
 private:
     int up_fd_ = -1;

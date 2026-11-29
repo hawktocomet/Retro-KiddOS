@@ -23,12 +23,14 @@ void drawTVShows(UI& ui) {
     const SDL_Color muted = {155, 177, 215, 255};
 
     for (int i = 0; i < 4; ++i) {
+        const bool occupied = i < count &&
+            !shows[static_cast<std::size_t>(i)].directory.empty();
+        if (!occupied)
+            continue;
+
         const SDL_Rect tile = tiles[i];
         SDL_SetRenderDrawColor(r, 28, 38, 68, 255);
         SDL_RenderFillRect(r, &tile);
-
-        const bool occupied = i < count &&
-            !shows[static_cast<std::size_t>(i)].directory.empty();
         if (occupied && ui.tvImages[i]) {
             int iw = 0, ih = 0;
             if (SDL_QueryTexture(ui.tvImages[i], nullptr, nullptr,
@@ -43,9 +45,8 @@ void drawTVShows(UI& ui) {
                 SDL_RenderCopy(r, ui.tvImages[i], nullptr, &image);
             }
         } else {
-            drawWifiLine(r, ui.footerFont,
-                occupied ? "NO ARTWORK" : "EMPTY SLOT",
-                tile.x + 70, tile.y + 85, muted);
+            drawWifiLine(r, ui.footerFont, "NO ARTWORK",
+                         tile.x + 70, tile.y + 85, muted);
         }
 
         if (i == ui.mediaBrowser->tvShows.selectedRow && occupied) {

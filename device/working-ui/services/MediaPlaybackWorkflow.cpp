@@ -7,41 +7,50 @@
 #include "MovieLauncher.hpp"
 #include "TVShowCatalog.hpp"
 #include "TVShowLauncher.hpp"
+#include "../navigation/LibraryGrid.hpp"
 
-#include <algorithm>
+#include <array>
 #include <cstddef>
 
 namespace KiddosServices {
 namespace {
 
-int moveSelection(int selectedIndex, int delta, std::size_t itemCount) {
-    const int count = std::min(4, static_cast<int>(itemCount));
-    if (count <= 0)
-        return 0;
+template <typename Items, typename IsOccupied>
+int moveSelection(int selectedIndex, int delta,
+                  const Items& items, IsOccupied isOccupied) {
+    std::array<bool, 4> occupied{};
+    for (int i = 0; i < 4 && i < static_cast<int>(items.size()); ++i)
+        occupied[static_cast<std::size_t>(i)] =
+            isOccupied(items[static_cast<std::size_t>(i)]);
 
-    return std::clamp(selectedIndex + delta, 0, count - 1);
+    return KiddosUI::LibraryGrid::movedSelection(
+        occupied, selectedIndex, delta);
 }
 
 } // namespace
 
 int MediaPlaybackWorkflow::moveMovieSelection(
     int selectedIndex, int delta) const {
-    return moveSelection(selectedIndex, delta, movies().size());
+    return moveSelection(selectedIndex, delta, movies(),
+        [](const Movie& movie) { return !movie.path.empty(); });
 }
 
 int MediaPlaybackWorkflow::moveTVSelection(
     int selectedIndex, int delta) const {
-    return moveSelection(selectedIndex, delta, tvShows().size());
+    return moveSelection(selectedIndex, delta, tvShows(),
+        [](const TVShow& show) { return !show.directory.empty(); });
 }
 
 bool MediaPlaybackWorkflow::hasMovie(int selectedIndex) const {
-    return selectedIndex >= 0 &&
-        selectedIndex < static_cast<int>(movies().size());
+    return selectedIndex >= 0 && selectedIndex < 4 &&
+        selectedIndex < static_cast<int>(movies().size()) &&
+        !movies()[static_cast<std::size_t>(selectedIndex)].path.empty();
 }
 
 bool MediaPlaybackWorkflow::hasTVShow(int selectedIndex) const {
-    return selectedIndex >= 0 &&
-        selectedIndex < std::min(4, static_cast<int>(tvShows().size()));
+    return selectedIndex >= 0 && selectedIndex < 4 &&
+        selectedIndex < static_cast<int>(tvShows().size()) &&
+        !tvShows()[static_cast<std::size_t>(selectedIndex)].directory.empty();
 }
 
 bool MediaPlaybackWorkflow::launchMovie(int selectedIndex) const {

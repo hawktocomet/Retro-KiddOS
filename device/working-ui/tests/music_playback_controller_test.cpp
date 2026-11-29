@@ -87,10 +87,6 @@ int main() {
     KiddosApp::MusicPlaybackController controller(workflow);
     UI ui{};
 
-    check(controller.openNowPlaying(KiddosNavigation::Home) ==
-              KiddosNavigation::Home,
-          "does not open Now Playing when music is stopped");
-
     check(controller.playSelectedTrack(ui, 0, 0),
           "starts a selected track and refreshes Now Playing resources");
     check(madeText.size() == 2 &&
@@ -100,17 +96,6 @@ int main() {
     check(artworkPaths.size() == 1 &&
               artworkPaths.back() == "/music/playlist.jpg",
           "loads playlist artwork");
-
-    check(controller.openNowPlaying(KiddosNavigation::MusicPlaylist) ==
-              KiddosNavigation::NowPlaying,
-          "opens Now Playing from the playlist");
-    check(controller.closeNowPlaying() == KiddosNavigation::MusicPlaylist,
-          "remembers playlist as the return screen");
-
-    check(controller.openNowPlaying(KiddosNavigation::NowPlaying) ==
-              KiddosNavigation::NowPlaying &&
-              controller.closeNowPlaying() == KiddosNavigation::MusicPlaylist,
-          "opening an already-open Now Playing screen preserves its return");
 
     check(controller.nextTrack(ui) && controller.currentTrackIndex() == 1,
           "next track changes playback and refreshes resources");
@@ -131,8 +116,8 @@ int main() {
 
     isPlaying = false;
     check(controller.closeIfPlaybackEnded(KiddosNavigation::NowPlaying) ==
-              KiddosNavigation::MusicPlaylist,
-          "finished playback returns to the remembered screen");
+              KiddosNavigation::Home,
+          "finished playback returns directly to Home");
     check(controller.closeIfPlaybackEnded(KiddosNavigation::Music) ==
               KiddosNavigation::Music,
           "playback completion does not change unrelated screens");

@@ -24,9 +24,6 @@ public:
     bool advanceIfFinished(UI& ui);
     bool togglePause();
 
-    KiddosNavigation::Screen openNowPlaying(
-        KiddosNavigation::Screen currentScreen);
-    KiddosNavigation::Screen closeNowPlaying() const;
     KiddosNavigation::Screen closeIfPlaybackEnded(
         KiddosNavigation::Screen currentScreen) const;
 
@@ -38,7 +35,6 @@ private:
     bool refreshResources(UI& ui, bool updateArtwork);
 
     KiddosServices::MusicWorkflow& workflow_;
-    KiddosNavigation::Screen returnScreen_ = KiddosNavigation::Home;
 };
 
 } // namespace KiddosApp

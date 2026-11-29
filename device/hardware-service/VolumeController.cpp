@@ -196,7 +196,9 @@ void VolumeController::adjust(int direction) {
     std::fflush(stdout);
 }
 
-void VolumeController::poll() {
+bool VolumeController::poll() {
+    bool activity = false;
+
     auto update = [](int sample, int& candidate, int& samples,
                      int& stable) {
         if (sample != candidate) {
@@ -221,13 +223,19 @@ void VolumeController::poll() {
 
     if (readGpio(up_fd_, up) &&
         update(up, candidate_up_, up_samples_, last_up_) &&
-        last_up_ == 0)
+        last_up_ == 0) {
+        activity = true;
         adjust(1);
+    }
 
     if (readGpio(down_fd_, down) &&
         update(down, candidate_down_, down_samples_, last_down_) &&
-        last_down_ == 0)
+        last_down_ == 0) {
+        activity = true;
         adjust(-1);
+    }
+
+    return activity;
 }
 
 }  // namespace kiddos

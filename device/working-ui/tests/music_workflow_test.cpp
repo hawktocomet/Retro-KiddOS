@@ -115,21 +115,10 @@ int main() {
           launches == launchesBeforeResume,
           "selecting the same paused track resumes instead of relaunching");
 
-    check(workflow.pauseForHandoff() && workflow.paused(),
-          "handoff pauses active music");
-    workflow.resumeAfterHandoff();
-    check(workflow.playing() && !workflow.paused(),
-          "handoff completion resumes music");
-    check(pauses == 2 && resumes == 2,
-          "pause and resume calls are balanced");
-
+    isPlaying = false;
     isPaused = true;
-    check(workflow.pauseForHandoff(), "already-paused music permits handoff");
-    workflow.resumeAfterHandoff();
-    check(workflow.paused(),
-          "handoff does not resume music that was already paused");
-
-    check(workflow.togglePause(), "music can be resumed after paused handoff");
+    check(workflow.togglePause(),
+          "music can be resumed after being paused");
     isPlaying = false;
     check(workflow.advanceIfFinished() && workflow.currentTrackIndex() == 0,
           "natural completion advances to next track");

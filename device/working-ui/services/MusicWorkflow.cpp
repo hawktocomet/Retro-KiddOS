@@ -121,26 +121,6 @@ bool MusicWorkflow::togglePause() {
     return pauseMusic();
 }
 
-bool MusicWorkflow::pauseForHandoff() {
-    resumeAfterHandoff_ = false;
-    if (!musicPlaying() || musicPaused())
-        return true;
-
-    if (!pauseMusic())
-        return false;
-
-    resumeAfterHandoff_ = true;
-    return true;
-}
-
-void MusicWorkflow::resumeAfterHandoff() {
-    if (!resumeAfterHandoff_)
-        return;
-
-    resumeAfterHandoff_ = false;
-    resumeMusic();
-}
-
 void MusicWorkflow::stop() {
     stopMusic();
     clearPlayback();

@@ -80,25 +80,11 @@ bool MusicPlaybackController::togglePause() {
     return workflow_.togglePause();
 }
 
-KiddosNavigation::Screen MusicPlaybackController::openNowPlaying(
-    KiddosNavigation::Screen currentScreen) {
-    if (!workflow_.playing())
-        return currentScreen;
-
-    if (currentScreen != KiddosNavigation::NowPlaying)
-        returnScreen_ = currentScreen;
-    return KiddosNavigation::NowPlaying;
-}
-
-KiddosNavigation::Screen MusicPlaybackController::closeNowPlaying() const {
-    return returnScreen_;
-}
-
 KiddosNavigation::Screen MusicPlaybackController::closeIfPlaybackEnded(
     KiddosNavigation::Screen currentScreen) const {
     if (currentScreen == KiddosNavigation::NowPlaying &&
         !workflow_.playing() && !workflow_.paused())
-        return returnScreen_;
+        return KiddosNavigation::Home;
     return currentScreen;
 }
 

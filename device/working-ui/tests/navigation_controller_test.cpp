@@ -26,7 +26,7 @@ int main() {
 
     const Screen eligible[] = {
         Screen::Home, Screen::Games, Screen::Movies, Screen::TVShows,
-        Screen::Music, Screen::MusicPlaylist, Screen::NowPlaying,
+        Screen::Music, Screen::MusicPlaylist,
         Screen::SelectedGame, Screen::GameInfo
     };
 
@@ -36,7 +36,8 @@ int main() {
 
     const Screen ineligible[] = {
         Screen::SystemMenu, Screen::PinEntry, Screen::ParentCenter,
-        Screen::ParentSlots, Screen::ParentLibrary, Screen::WifiSettings,
+        Screen::ParentSlots, Screen::ParentLibrary, Screen::NowPlaying,
+        Screen::WifiSettings,
         Screen::WifiPassword, Screen::ConfirmShutdown
     };
 

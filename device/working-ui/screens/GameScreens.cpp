@@ -79,7 +79,12 @@ void drawUI(UI& ui, int selected) {
         {88, 396, 252, 190}, {380, 396, 252, 190}
     };
 
+    const auto& games = KiddosServices::games();
+
     for (int i = 0; i < 4; ++i) {
+        if (i >= static_cast<int>(games.size()) || !games[i].available)
+            continue;
+
         SDL_Rect tile = tiles[i];
         SDL_SetRenderDrawColor(r, 28, 38, 68, 255);
         SDL_RenderFillRect(r, &tile);
@@ -157,11 +162,9 @@ void refreshGameArtwork(UI& ui) {
             }
         }
 
-        if (!nextImages[i]) {
-            const char* fallback =
-                game.available ? "NO ARTWORK" : "EMPTY SLOT";
+        if (game.available && !nextImages[i]) {
             nextLabels[i] = makeText(
-                ui.renderer, ui.footerFont, fallback, labelColor);
+                ui.renderer, ui.footerFont, "NO ARTWORK", labelColor);
         }
     }
 

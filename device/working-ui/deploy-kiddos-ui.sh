@@ -1370,7 +1370,120 @@ REMOTE_AUDIO_SCRIPT
     return "$STATUS"
 }
 
+
+hardware_deploy_kiddos() {
+    local REMOTE LOCAL EXPECTED ACTUAL DEPLOY_ID STAGED BACKUP
+    REMOTE="${KIDDOS_DEVICE:-root@192.168.0.89}"
+    LOCAL="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/device/hardware-service/build/retropixel-server"
+    DEPLOY_ID="$(date +%Y%m%d-%H%M%S)"
+    STAGED="/storage/.config/kiddos/retropixel-server.new-${DEPLOY_ID}"
+    BACKUP="/storage/.config/kiddos/retropixel-server.pre-deploy-${DEPLOY_ID}"
+
+    if [[ ! -f "$LOCAL" ]]; then
+        echo "ERROR: Hardware service binary not found: $LOCAL"
+        echo "Build it first with: make -C device/hardware-service"
+        return 1
+    fi
+
+    if ! file "$LOCAL" | grep -q 'ELF 64-bit LSB.*ARM aarch64'; then
+        echo "ERROR: Hardware service is not an ARM64 executable."
+        return 1
+    fi
+
+    EXPECTED="$(sha256sum "$LOCAL" | cut -d ' ' -f 1)"
+    echo "===== HARDWARE SERVICE DEPLOYMENT ====="
+    echo "Device: $REMOTE"
+    echo "SHA-256: $EXPECTED"
+
+    if ! ssh "$REMOTE" \
+        "systemctl is-active --quiet kiddos-hardware.service && test -x /storage/.config/kiddos/retropixel-server"; then
+        echo "ERROR: Existing hardware service is not active or executable."
+        return 1
+    fi
+
+    if ! scp -q "$LOCAL" "$REMOTE:$STAGED"; then
+        echo "ERROR: Hardware service transfer failed."
+        return 1
+    fi
+
+    ACTUAL="$(ssh "$REMOTE" "sha256sum '$STAGED' | cut -d ' ' -f 1")"
+    if [[ "$ACTUAL" != "$EXPECTED" ]]; then
+        echo "ERROR: Transferred binary checksum mismatch."
+        ssh "$REMOTE" "rm -f '$STAGED'"
+        return 1
+    fi
+
+    ssh "$REMOTE" sh -s -- "$STAGED" "$BACKUP" "$EXPECTED" <<'REMOTE_SCRIPT'
+STAGED="$1"
+BACKUP="$2"
+EXPECTED="$3"
+TARGET="/storage/.config/kiddos/retropixel-server"
+
+rollback_hardware() {
+    echo "Attempting hardware service rollback..."
+    if ! cp -p "$BACKUP" "$TARGET"; then
+        echo "CRITICAL: Could not restore the previous binary."
+        return 1
+    fi
+
+    if ! systemctl restart kiddos-hardware.service; then
+        echo "CRITICAL: Could not restart restored hardware service."
+        return 1
+    fi
+
+    sleep 4
+    if systemctl is-active --quiet kiddos-hardware.service; then
+        echo "HARDWARE ROLLBACK SUCCESS."
+        return 0
+    fi
+
+    echo "CRITICAL: Restored service is not active."
+    return 1
+}
+
+if ! cp -p "$TARGET" "$BACKUP"; then
+    echo "ERROR: Could not back up existing hardware service."
+    rm -f "$STAGED"
+    exit 1
+fi
+echo "Backup created: $BACKUP"
+
+if ! mv -f "$STAGED" "$TARGET" || ! chmod 755 "$TARGET"; then
+    echo "ERROR: Could not install new hardware service."
+    rollback_hardware
+    exit 1
+fi
+
+ACTUAL="$(sha256sum "$TARGET" | cut -d ' ' -f 1)"
+if [ "$ACTUAL" != "$EXPECTED" ]; then
+    echo "ERROR: Installed binary checksum mismatch."
+    rollback_hardware
+    exit 1
+fi
+
+if ! systemctl restart kiddos-hardware.service; then
+    echo "ERROR: Could not restart updated hardware service."
+    rollback_hardware
+    exit 1
+fi
+
+sleep 4
+if ! systemctl is-active --quiet kiddos-hardware.service; then
+    echo "ERROR: Updated service did not remain active."
+    rollback_hardware
+    exit 1
+fi
+
+echo "HARDWARE DEPLOYMENT SUCCESS."
+echo "Installed SHA-256: $ACTUAL"
+echo "Rollback backup: $BACKUP"
+REMOTE_SCRIPT
+}
+
 case "${1:-}" in
+    hardware-deploy)
+        hardware_deploy_kiddos
+        ;;
     deploy)
         deploy_kiddos
         ;;
