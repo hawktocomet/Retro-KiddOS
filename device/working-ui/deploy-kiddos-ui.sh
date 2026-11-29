@@ -10,9 +10,10 @@ deploy_kiddos() {
     local GB_LOCAL GBC_LOCAL GB_STAGED GBC_STAGED JOY_LOCAL JOY_STAGED
     local EARLY_SCRIPT_LOCAL EARLY_SCRIPT_TARGET EARLY_SCRIPT_STAGED EARLY_SCRIPT_BACKUP EARLY_SCRIPT_EXPECTED
     local EARLY_UNIT_LOCAL EARLY_UNIT_TARGET EARLY_UNIT_STAGED EARLY_UNIT_BACKUP EARLY_UNIT_EXPECTED
+    local ASSETS_LOCAL ASSETS_ARCHIVE ASSETS_STAGED ASSETS_TARGET ASSETS_BACKUP ASSETS_EXPECTED ASSETS_ACTUAL
     local GB_EXPECTED GBC_EXPECTED JOY_EXPECTED HELPER_EXPECTED REMOTE_FILE EXPECTED_HASH ACTUAL_HASH PROFILE
     local EXPECTED ACTUAL BACKUP WORK CHUNK CONFIG_EXPECTED DEPLOY_ID
-    local STATUS
+    local STATUS asset
 
     SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)" || {
         echo "ERROR: Cannot locate script directory."
@@ -52,6 +53,9 @@ deploy_kiddos() {
     EARLY_UNIT_TARGET="/storage/.config/system.d/kiddos-early.service"
     EARLY_UNIT_STAGED="$REMOTE_DIR/kiddos-early.service.new"
     EARLY_UNIT_BACKUP="${EARLY_UNIT_TARGET}.pre-deploy-${DEPLOY_ID}"
+    ASSETS_LOCAL="$SCRIPT_DIR/assets"
+    ASSETS_TARGET="/storage/roms/.kiddos-ui-assets"
+    ASSETS_BACKUP="${ASSETS_TARGET}.pre-deploy-${DEPLOY_ID}"
 
     if [[ ! -f "$LOCAL" ]]; then
         echo "ERROR: Build not found: $LOCAL"
@@ -77,7 +81,23 @@ deploy_kiddos() {
         echo "ERROR: A required RetroArch profile source is missing."
         return 1
     fi
-    for command_name in ssh scp split sha256sum file mktemp; do
+    for asset in games.png movies.png music.png tv-shows.png; do
+        if [[ ! -f "$ASSETS_LOCAL/cc0-icons/$asset" ]]; then
+            echo "ERROR: Required CC0 UI icon is missing: $asset"
+            return 1
+        fi
+    done
+    for asset in settings.png lock.png; do
+        if [[ ! -f "$ASSETS_LOCAL/tabler-icons/$asset" ]]; then
+            echo "ERROR: Required Tabler UI icon is missing: $asset"
+            return 1
+        fi
+    done
+    if [[ ! -f "$ASSETS_LOCAL/tabler-icons/LICENSE" ]]; then
+        echo "ERROR: Tabler icon license is missing."
+        return 1
+    fi
+    for command_name in ssh scp split sha256sum file mktemp tar; do
         if ! command -v "$command_name" >/dev/null 2>&1; then
             echo "ERROR: Required command not found: $command_name"
             return 1
@@ -96,13 +116,35 @@ deploy_kiddos() {
         echo "ERROR: Could not create temporary transfer directory."
         return 1
     }
+    mkdir -p "$WORK/ui-assets" || {
+        echo "ERROR: Could not prepare local UI asset archive."
+        rm -rf "$WORK"
+        return 1
+    }
+    cp "$ASSETS_LOCAL/cc0-icons/games.png" "$ASSETS_LOCAL/cc0-icons/movies.png" \
+       "$ASSETS_LOCAL/cc0-icons/music.png" "$ASSETS_LOCAL/cc0-icons/tv-shows.png" \
+       "$WORK/ui-assets/" &&
+    cp "$ASSETS_LOCAL/tabler-icons/settings.png" "$ASSETS_LOCAL/tabler-icons/lock.png" \
+       "$ASSETS_LOCAL/tabler-icons/LICENSE" "$WORK/ui-assets/" || {
+        echo "ERROR: Could not assemble UI asset archive."
+        rm -rf "$WORK"
+        return 1
+    }
+    ASSETS_ARCHIVE="$WORK/ui-assets.tar.gz"
+    if ! tar -czf "$ASSETS_ARCHIVE" -C "$WORK/ui-assets" .; then
+        echo "ERROR: Could not create UI asset archive."
+        rm -rf "$WORK"
+        return 1
+    fi
+    ASSETS_EXPECTED="$(sha256sum "$ASSETS_ARCHIVE" | cut -d ' ' -f 1)"
+    ASSETS_STAGED="$REMOTE_DIR/ui-assets.tar.gz.new"
 
     echo "===== LOCAL BUILD ====="
     file "$LOCAL"
     echo "SHA-256: $EXPECTED"
     echo "Device: $REMOTE"
 
-    if ! ssh "$REMOTE" "mkdir -p '/storage/roms/.kiddos' '$REMOTE_DIR/parts' /storage/.config/kiddos /storage/.config/system.d /storage/joypads && rm -f '$REMOTE_DIR'/parts/chunk-* '$STAGED' '$HELPER_STAGED' '$CONFIG_STAGED' '$GB_STAGED' '$GBC_STAGED' '$JOY_STAGED' '$EARLY_SCRIPT_STAGED' '$EARLY_UNIT_STAGED'"; then
+    if ! ssh "$REMOTE" "mkdir -p '/storage/roms/.kiddos' '$REMOTE_DIR/parts' /storage/.config/kiddos /storage/.config/system.d /storage/joypads && rm -f '$REMOTE_DIR'/parts/chunk-* '$STAGED' '$HELPER_STAGED' '$CONFIG_STAGED' '$GB_STAGED' '$GBC_STAGED' '$JOY_STAGED' '$EARLY_SCRIPT_STAGED' '$EARLY_UNIT_STAGED' '$ASSETS_STAGED'"; then
         echo "ERROR: Could not prepare device staging directory."
         rm -rf "$WORK"
         return 1
@@ -162,6 +204,22 @@ deploy_kiddos() {
         rm -rf "$WORK"
         return 1
     fi
+    if ! scp -q "$ASSETS_ARCHIVE" "$REMOTE:$ASSETS_STAGED"; then
+        echo "ERROR: UI asset archive transfer failed."
+        rm -rf "$WORK"
+        return 1
+    fi
+
+    ASSETS_ACTUAL="$(ssh "$REMOTE" "sha256sum '$ASSETS_STAGED' | cut -d ' ' -f 1")"
+    STATUS=$?
+    if [[ "$STATUS" -ne 0 || "$ASSETS_ACTUAL" != "$ASSETS_EXPECTED" ]]; then
+        echo "ERROR: UI asset archive checksum verification failed."
+        echo "Expected: $ASSETS_EXPECTED"
+        echo "Received: ${ASSETS_ACTUAL:-<none>}"
+        rm -rf "$WORK"
+        return 1
+    fi
+    echo "UI asset archive checksum verified: $ASSETS_ACTUAL"
 
     echo
     echo "===== ASSEMBLING AND VERIFYING STAGED FILE ====="
@@ -220,7 +278,7 @@ deploy_kiddos() {
 
     echo
     echo "===== INSTALLING AND LAUNCHING ====="
-    ssh "$REMOTE" sh -s -- "$TARGET" "$STAGED" "$BACKUP" "$EXPECTED" "$HELPER_TARGET" "$HELPER_STAGED" "$HELPER_BACKUP" "$HELPER_EXPECTED" "$CONFIG_TARGET" "$CONFIG_STAGED" "$CONFIG_BACKUP" "$CONFIG_EXPECTED" "/storage/.config/kiddos/retroarch" "$GB_STAGED" "$GBC_STAGED" "$GB_EXPECTED" "$GBC_EXPECTED" "$JOY_STAGED" "$JOY_EXPECTED" "$EARLY_SCRIPT_TARGET" "$EARLY_SCRIPT_STAGED" "$EARLY_SCRIPT_BACKUP" "$EARLY_SCRIPT_EXPECTED" "$EARLY_UNIT_TARGET" "$EARLY_UNIT_STAGED" "$EARLY_UNIT_BACKUP" "$EARLY_UNIT_EXPECTED" <<'REMOTE_SCRIPT'
+    ssh "$REMOTE" sh -s -- "$TARGET" "$STAGED" "$BACKUP" "$EXPECTED" "$HELPER_TARGET" "$HELPER_STAGED" "$HELPER_BACKUP" "$HELPER_EXPECTED" "$CONFIG_TARGET" "$CONFIG_STAGED" "$CONFIG_BACKUP" "$CONFIG_EXPECTED" "/storage/.config/kiddos/retroarch" "$GB_STAGED" "$GBC_STAGED" "$GB_EXPECTED" "$GBC_EXPECTED" "$JOY_STAGED" "$JOY_EXPECTED" "$EARLY_SCRIPT_TARGET" "$EARLY_SCRIPT_STAGED" "$EARLY_SCRIPT_BACKUP" "$EARLY_SCRIPT_EXPECTED" "$EARLY_UNIT_TARGET" "$EARLY_UNIT_STAGED" "$EARLY_UNIT_BACKUP" "$EARLY_UNIT_EXPECTED" "$ASSETS_TARGET" "$ASSETS_STAGED" "$ASSETS_BACKUP" "$ASSETS_EXPECTED" <<'REMOTE_SCRIPT'
 TARGET="$1"
 STAGED="$2"
 BACKUP="$3"
@@ -248,6 +306,11 @@ EARLY_UNIT_TARGET="${24}"
 EARLY_UNIT_STAGED="${25}"
 EARLY_UNIT_BACKUP="${26}"
 EARLY_UNIT_EXPECTED="${27}"
+ASSETS_TARGET="${28}"
+ASSETS_STAGED="${29}"
+ASSETS_BACKUP="${30}"
+ASSETS_EXPECTED="${31}"
+ASSETS_STAGE_DIR="${ASSETS_TARGET}.new"
 GB_TARGET="$PROFILE_DIR/gb.cfg"
 GBC_TARGET="$PROFILE_DIR/gbc.cfg"
 JOY_TARGET="/storage/joypads/GO-Super Gamepad.cfg"
@@ -264,6 +327,8 @@ JOY_HAD_BACKUP=0
 EARLY_SCRIPT_HAD_BACKUP=0
 EARLY_UNIT_HAD_BACKUP=0
 EARLY_FILES_INSTALL_STARTED=0
+ASSETS_HAD_BACKUP=0
+ASSETS_INSTALL_STARTED=0
 UNIT="kiddos-ui"
 
 launch_kiddos() {
@@ -350,6 +415,18 @@ restore_previous() {
             return 1
         fi
     fi
+    if [ "$ASSETS_INSTALL_STARTED" -eq 1 ]; then
+        if ! rm -rf "$ASSETS_TARGET"; then
+            echo "CRITICAL: Could not remove newly installed UI assets."
+            return 1
+        fi
+        if [ "$ASSETS_HAD_BACKUP" -eq 1 ]; then
+            if ! mv "$ASSETS_BACKUP" "$ASSETS_TARGET"; then
+                echo "CRITICAL: Could not restore previous UI asset directory."
+                return 1
+            fi
+        fi
+    fi
     if [ "$EARLY_FILES_INSTALL_STARTED" -eq 1 ]; then
         if [ "$EARLY_SCRIPT_HAD_BACKUP" -eq 1 ]; then
             if ! cp -p "$EARLY_SCRIPT_BACKUP" "$EARLY_SCRIPT_TARGET"; then
@@ -431,13 +508,29 @@ deploy_main() {
         echo "ERROR: Staged early-start unit checksum verification failed."
         return 1
     fi
+    if [ ! -f "$ASSETS_STAGED" ] || [ "$(sha256sum "$ASSETS_STAGED" | cut -d " " -f 1)" != "$ASSETS_EXPECTED" ]; then
+        echo "ERROR: Staged UI asset archive checksum verification failed."
+        return 1
+    fi
+    rm -rf "$ASSETS_STAGE_DIR"
+    if ! mkdir -p "$ASSETS_STAGE_DIR" || ! tar -xzf "$ASSETS_STAGED" -C "$ASSETS_STAGE_DIR"; then
+        echo "ERROR: Could not extract staged UI asset archive."
+        return 1
+    fi
+    for asset in games.png movies.png music.png tv-shows.png settings.png lock.png LICENSE; do
+        if [ ! -f "$ASSETS_STAGE_DIR/$asset" ]; then
+            echo "ERROR: Extracted UI asset is missing: $asset"
+            return 1
+        fi
+    done
     if [ ! -x "$STAGED" ]; then
         echo "ERROR: Verified staged executable missing."
         return 1
     fi
     if [ -e "$BACKUP" ] || [ -e "$HELPER_BACKUP" ] || [ -e "$CONFIG_BACKUP" ] ||
        [ -e "$GB_BACKUP" ] || [ -e "$GBC_BACKUP" ] || [ -e "$JOY_BACKUP" ] ||
-       [ -e "$EARLY_SCRIPT_BACKUP" ] || [ -e "$EARLY_UNIT_BACKUP" ]; then
+       [ -e "$EARLY_SCRIPT_BACKUP" ] || [ -e "$EARLY_UNIT_BACKUP" ] ||
+       [ -e "$ASSETS_BACKUP" ]; then
         echo "ERROR: A backup path already exists."
         return 1
     fi
@@ -600,6 +693,22 @@ deploy_main() {
         restore_previous
         return 1
     fi
+    if [ -e "$ASSETS_TARGET" ]; then
+        if ! mv "$ASSETS_TARGET" "$ASSETS_BACKUP"; then
+            echo "ERROR: Could not back up existing UI asset directory."
+            restore_previous
+            return 1
+        fi
+        ASSETS_HAD_BACKUP=1
+        echo "UI asset backup: $ASSETS_BACKUP"
+    fi
+    ASSETS_INSTALL_STARTED=1
+    if ! mv "$ASSETS_STAGE_DIR" "$ASSETS_TARGET"; then
+        echo "ERROR: Could not install new UI asset directory."
+        restore_previous
+        return 1
+    fi
+
     EARLY_FILES_INSTALL_STARTED=1
     if ! mv "$EARLY_SCRIPT_STAGED" "$EARLY_SCRIPT_TARGET"; then
         echo "ERROR: Could not install early-start script."
@@ -672,6 +781,11 @@ deploy_main() {
             else
                 echo "Early-start unit backup: - (first install)"
             fi
+            if [ "$ASSETS_HAD_BACKUP" -eq 1 ]; then
+                echo "UI asset backup: $ASSETS_BACKUP"
+            else
+                echo "UI asset backup: - (first install)"
+            fi
             echo "Early-start service enablement was not changed."
             return 0
         fi
@@ -713,6 +827,11 @@ REMOTE_SCRIPT
         else
             echo "Early-start unit backup: -"
         fi
+        if ssh "$REMOTE" "[ -d '$ASSETS_BACKUP' ]"; then
+            echo "UI asset backup: $ASSETS_BACKUP"
+        else
+            echo "UI asset backup: -"
+        fi
         return 0
     fi
 
@@ -730,16 +849,18 @@ rollback_kiddos() {
     local HELPER_BACKUP="${6:-__UNCHANGED__}"
     local EARLY_SCRIPT_BACKUP="${7:-__UNCHANGED__}"
     local EARLY_UNIT_BACKUP="${8:-__UNCHANGED__}"
-    local REMOTE TARGET HELPER_TARGET CONFIG_TARGET PROFILE_DIR RESTORE_PROFILES=0
+    local ASSETS_BACKUP="${9:-__UNCHANGED__}"
+    local REMOTE TARGET HELPER_TARGET CONFIG_TARGET PROFILE_DIR ASSETS_TARGET RESTORE_PROFILES=0
 
     REMOTE="${KIDDOS_DEVICE:-root@192.168.0.89}"
     TARGET="/storage/roms/.kiddos/kiddos-ui"
     HELPER_TARGET="/storage/roms/.kiddos/wifi_helper.py"
     CONFIG_TARGET="/storage/.config/kiddos/mpv-input.conf"
     PROFILE_DIR="/storage/.config/kiddos/retroarch"
+    ASSETS_TARGET="/storage/roms/.kiddos-ui-assets"
 
     if [[ -z "$BACKUP" || -z "$CONFIG_BACKUP" ]]; then
-        echo "Usage: $0 rollback EXECUTABLE_BACKUP MPV_CONFIG_BACKUP|- [GB_PROFILE_BACKUP|__UNCHANGED__|- GBC_PROFILE_BACKUP|__UNCHANGED__|- CONTROLLER_PROFILE_BACKUP|__UNCHANGED__|- [WIFI_HELPER_BACKUP|- [EARLY_SCRIPT_BACKUP|- [EARLY_UNIT_BACKUP|-]]]]]"
+        echo "Usage: $0 rollback EXECUTABLE_BACKUP MPV_CONFIG_BACKUP|- [GB_PROFILE_BACKUP|__UNCHANGED__|- GBC_PROFILE_BACKUP|__UNCHANGED__|- CONTROLLER_PROFILE_BACKUP|__UNCHANGED__|- [WIFI_HELPER_BACKUP|- [EARLY_SCRIPT_BACKUP|- [EARLY_UNIT_BACKUP|- [UI_ASSETS_BACKUP|__UNCHANGED__|-]]]]]]"
         return 2
     fi
 
@@ -769,6 +890,11 @@ rollback_kiddos() {
     elif [[ "$EARLY_UNIT_BACKUP" != "__UNCHANGED__" ]]; then
         echo "Early-start unit backup: $EARLY_UNIT_BACKUP"
     fi
+    if [[ "$ASSETS_BACKUP" == "-" ]]; then
+        echo "UI assets: restore previous absent state"
+    elif [[ "$ASSETS_BACKUP" != "__UNCHANGED__" ]]; then
+        echo "UI asset backup: $ASSETS_BACKUP"
+    fi
 
     echo "===== RESTORING EXECUTABLE AND CONFIGURATION ====="
     if [[ "$RESTORE_PROFILES" -eq 1 ]]; then
@@ -781,7 +907,7 @@ rollback_kiddos() {
 
     ssh "$REMOTE" sh -s -- \
         "$TARGET" "$BACKUP" "$CONFIG_TARGET" "$CONFIG_BACKUP" \
-        "$PROFILE_DIR" "$GB_PROFILE_BACKUP" "$GBC_PROFILE_BACKUP" "$JOY_PROFILE_BACKUP" "$RESTORE_PROFILES" "$HELPER_BACKUP" "$EARLY_SCRIPT_BACKUP" "$EARLY_UNIT_BACKUP" <<'REMOTE_SCRIPT'
+        "$PROFILE_DIR" "$GB_PROFILE_BACKUP" "$GBC_PROFILE_BACKUP" "$JOY_PROFILE_BACKUP" "$RESTORE_PROFILES" "$HELPER_BACKUP" "$EARLY_SCRIPT_BACKUP" "$EARLY_UNIT_BACKUP" "$ASSETS_TARGET" "$ASSETS_BACKUP" <<'REMOTE_SCRIPT'
 TARGET="$1"
 BACKUP="$2"
 CONFIG_TARGET="$3"
@@ -794,6 +920,8 @@ RESTORE_PROFILES="$9"
 HELPER_BACKUP="${10}"
 EARLY_SCRIPT_BACKUP="${11}"
 EARLY_UNIT_BACKUP="${12}"
+ASSETS_TARGET="${13}"
+ASSETS_BACKUP="${14}"
 HELPER_TARGET="/storage/roms/.kiddos/wifi_helper.py"
 EARLY_SCRIPT_TARGET="/storage/.config/kiddos-early-start.sh"
 EARLY_UNIT_TARGET="/storage/.config/system.d/kiddos-early.service"
@@ -823,6 +951,11 @@ fi
 if [ "$EARLY_UNIT_BACKUP" != "__UNCHANGED__" ] &&
    [ "$EARLY_UNIT_BACKUP" != "-" ] && [ ! -f "$EARLY_UNIT_BACKUP" ]; then
     echo "ERROR: Early-start unit backup not found: $EARLY_UNIT_BACKUP"
+    exit 1
+fi
+if [ "$ASSETS_BACKUP" != "__UNCHANGED__" ] &&
+   [ "$ASSETS_BACKUP" != "-" ] && [ ! -d "$ASSETS_BACKUP" ]; then
+    echo "ERROR: UI asset backup directory not found: $ASSETS_BACKUP"
     exit 1
 fi
 if [ "$RESTORE_PROFILES" -eq 1 ]; then
@@ -900,6 +1033,18 @@ if [ "$EARLY_UNIT_BACKUP" = "-" ]; then
 elif [ "$EARLY_UNIT_BACKUP" != "__UNCHANGED__" ]; then
     if ! cp -p "$EARLY_UNIT_BACKUP" "$EARLY_UNIT_TARGET"; then
         echo "ERROR: Could not restore early-start unit backup."
+        exit 1
+    fi
+fi
+
+if [ "$ASSETS_BACKUP" = "-" ]; then
+    if ! rm -rf "$ASSETS_TARGET"; then
+        echo "ERROR: Could not restore absent UI asset directory state."
+        exit 1
+    fi
+elif [ "$ASSETS_BACKUP" != "__UNCHANGED__" ]; then
+    if ! rm -rf "$ASSETS_TARGET" || ! mv "$ASSETS_BACKUP" "$ASSETS_TARGET"; then
+        echo "ERROR: Could not restore previous UI asset directory."
         exit 1
     fi
 fi
@@ -1233,7 +1378,7 @@ case "${1:-}" in
         audio_deploy_kiddos
         ;;
     rollback)
-        rollback_kiddos "${2:-}" "${3:-}" "${4:-}" "${5:-}" "${6:-}" "${7:-}" "${8:-}" "${9:-}"
+        rollback_kiddos "${2:-}" "${3:-}" "${4:-}" "${5:-}" "${6:-}" "${7:-}" "${8:-}" "${9:-}" "${10:-}"
         ;;
     *)
         echo "Usage: $0 [deploy | rollback EXECUTABLE_BACKUP MPV_CONFIG_BACKUP|- [GB_PROFILE_BACKUP|__UNCHANGED__|- GBC_PROFILE_BACKUP|__UNCHANGED__|- CONTROLLER_PROFILE_BACKUP|__UNCHANGED__|- [WIFI_HELPER_BACKUP|- [EARLY_SCRIPT_BACKUP|- [EARLY_UNIT_BACKUP|-]]]]]]"

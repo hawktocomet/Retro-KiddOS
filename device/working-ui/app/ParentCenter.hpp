@@ -27,7 +27,7 @@ public:
     void openCategory(KiddosLibrary::Category category);
     void openLibrary();
 
-    void moveSlot(int delta);
+    void moveSlot(int rowDelta, int columnDelta);
     void moveLibrary(int delta);
 
     bool assignSelected();

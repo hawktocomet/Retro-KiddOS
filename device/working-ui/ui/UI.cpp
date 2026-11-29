@@ -460,6 +460,20 @@ void closeUI(UI& ui) {
     destroyText(ui.wifiFooter);
     destroyText(ui.batteryLabel);
     for (int i = 0; i < 4; ++i) {
+        if (ui.parentLibraryImages[i])
+            SDL_DestroyTexture(ui.parentLibraryImages[i]);
+        ui.parentLibraryImages[i] = nullptr;
+        ui.parentLibraryArtworkPaths[i].clear();
+
+        if (ui.parentSlotImages[i])
+            SDL_DestroyTexture(ui.parentSlotImages[i]);
+        ui.parentSlotImages[i] = nullptr;
+        ui.parentSlotArtworkPaths[i].clear();
+    }
+    for (int i = 0; i < 6; ++i) {
+        if (ui.parentMenuIcons[i]) SDL_DestroyTexture(ui.parentMenuIcons[i]);
+    }
+    for (int i = 0; i < 4; ++i) {
         destroyText(ui.slotLabels[i]);
         if (ui.images[i]) SDL_DestroyTexture(ui.images[i]);
         if (ui.homeIcons[i]) SDL_DestroyTexture(ui.homeIcons[i]);
@@ -469,6 +483,7 @@ void closeUI(UI& ui) {
     }
     if (ui.headingFont) TTF_CloseFont(ui.headingFont);
     if (ui.labelFont) TTF_CloseFont(ui.labelFont);
+    if (ui.parentLibraryFont) TTF_CloseFont(ui.parentLibraryFont);
     if (ui.footerFont) TTF_CloseFont(ui.footerFont);
     if (ui.renderer) SDL_DestroyRenderer(ui.renderer);
     if (ui.window) SDL_DestroyWindow(ui.window);
@@ -573,10 +588,32 @@ bool openUI(UI& ui) {
         return false;
     }
 
+    const char* parentIconPaths[6] = {
+        "/storage/roms/.kiddos-ui-assets/games.png",
+        "/storage/roms/.kiddos-ui-assets/movies.png",
+        "/storage/roms/.kiddos-ui-assets/music.png",
+        "/storage/roms/.kiddos-ui-assets/tv-shows.png",
+        "/storage/roms/.kiddos-ui-assets/settings.png",
+        "/storage/roms/.kiddos-ui-assets/lock.png"
+    };
+    for (int i = 0; i < 6; ++i) {
+        ui.parentMenuIcons[i] =
+            IMG_LoadTexture(ui.renderer, parentIconPaths[i]);
+        if (!ui.parentMenuIcons[i]) {
+            std::fprintf(stderr, "KiddOS: Parent menu icon %s failed: %s\n",
+                         parentIconPaths[i], IMG_GetError());
+            closeUI(ui);
+            return false;
+        }
+        SDL_SetTextureColorMod(ui.parentMenuIcons[i], 80, 190, 255);
+    }
+
     ui.headingFont = TTF_OpenFont(FONT, 38);
     ui.labelFont = TTF_OpenFont(FONT, 20);
+    ui.parentLibraryFont = TTF_OpenFont(FONT, 24);
     ui.footerFont = TTF_OpenFont(FONT, 17);
-    if (!ui.headingFont || !ui.labelFont || !ui.footerFont) {
+    if (!ui.headingFont || !ui.labelFont || !ui.footerFont ||
+        !ui.parentLibraryFont) {
         std::fprintf(stderr, "KiddOS: font open failed: %s\n", TTF_GetError());
         closeUI(ui);
         return false;

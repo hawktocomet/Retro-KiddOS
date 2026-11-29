@@ -58,18 +58,28 @@ void ParentCenterController::openLibrary() {
     libraryScroll_ = 0;
 }
 
-void ParentCenterController::moveSlot(int delta) {
-    slotSelection_ = (slotSelection_ + delta + 4) % 4;
+void ParentCenterController::moveSlot(int rowDelta, int columnDelta) {
+    int row = slotSelection_ / 2;
+    int column = slotSelection_ % 2;
+    row = std::clamp(row + rowDelta, 0, 1);
+    column = std::clamp(column + columnDelta, 0, 1);
+    slotSelection_ = row * 2 + column;
 }
 
 void ParentCenterController::moveLibrary(int delta) {
     const int total = static_cast<int>(items_.size()) + 1;
     librarySelection_ = std::clamp(librarySelection_ + delta, 0, total - 1);
 
-    if (librarySelection_ < libraryScroll_)
-        libraryScroll_ = librarySelection_;
-    if (librarySelection_ >= libraryScroll_ + 8)
-        libraryScroll_ = librarySelection_ - 7;
+    if (librarySelection_ == 0) {
+        libraryScroll_ = 0;
+        return;
+    }
+
+    const int selectedItem = librarySelection_ - 1;
+    if (selectedItem < libraryScroll_)
+        libraryScroll_ = selectedItem;
+    if (selectedItem >= libraryScroll_ + 4)
+        libraryScroll_ = selectedItem - 3;
 }
 
 bool ParentCenterController::assignSelected() {

@@ -24,6 +24,7 @@ struct UI {
     SDL_Joystick* joystick = nullptr;
     SDL_Texture* images[4] = {};
     SDL_Texture* homeIcons[4] = {};
+    SDL_Texture* parentMenuIcons[6] = {};
     SDL_Texture* movieImages[4] = {};
     SDL_Texture* tvImages[4] = {};
     SDL_Texture* musicImages[4] = {};
@@ -35,8 +36,13 @@ struct UI {
     Text musicSubtitle, musicFooter;
     Text musicNowPlayingPlaylist, musicNowPlayingTitle;
     SDL_Texture* musicArtwork = nullptr;
+    SDL_Texture* parentLibraryImages[4] = {};
+    std::string parentLibraryArtworkPaths[4];
+    SDL_Texture* parentSlotImages[4] = {};
+    std::string parentSlotArtworkPaths[4];
     TTF_Font* headingFont = nullptr;
     TTF_Font* labelFont = nullptr;
+    TTF_Font* parentLibraryFont = nullptr;
     TTF_Font* footerFont = nullptr;
 
     Text heading, subtitle, footer, selectedFooter;

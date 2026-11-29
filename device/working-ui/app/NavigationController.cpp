@@ -247,7 +247,7 @@ void NavigationController::handleUp() {
     } else if (screen == Screen::ParentCenter) {
         context_.parentCenter.moveMenuSelection(-1);
     } else if (screen == Screen::ParentSlots) {
-        context_.parentCenter.moveSlot(-1);
+        context_.parentCenter.moveSlot(-1, 0);
     } else if (screen == Screen::ParentLibrary) {
         context_.parentCenter.moveLibrary(-1);
     } else if (screen == Screen::WifiSettings) {
@@ -291,7 +291,7 @@ void NavigationController::handleDown() {
     } else if (screen == Screen::ParentCenter) {
         context_.parentCenter.moveMenuSelection(1);
     } else if (screen == Screen::ParentSlots) {
-        context_.parentCenter.moveSlot(1);
+        context_.parentCenter.moveSlot(1, 0);
     } else if (screen == Screen::ParentLibrary) {
         context_.parentCenter.moveLibrary(1);
     } else if (screen == Screen::WifiSettings) {
@@ -328,6 +328,8 @@ void NavigationController::handleLeft() {
     } else if (screen == Screen::Games) {
         context_.gameGrid.moveLeft();
         updateSelectedGameText(ui, context_.selectedGame);
+    } else if (screen == Screen::ParentSlots) {
+        context_.parentCenter.moveSlot(0, -1);
     } else if (screen == Screen::WifiPassword) {
         moveWifiKeyboard(ui, -1, 0);
     } else if (screen == Screen::PinEntry) {
@@ -360,6 +362,8 @@ void NavigationController::handleRight() {
     } else if (screen == Screen::Games) {
         context_.gameGrid.moveRight();
         updateSelectedGameText(ui, context_.selectedGame);
+    } else if (screen == Screen::ParentSlots) {
+        context_.parentCenter.moveSlot(0, 1);
     } else if (screen == Screen::WifiPassword) {
         moveWifiKeyboard(ui, 1, 0);
     } else if (screen == Screen::PinEntry) {

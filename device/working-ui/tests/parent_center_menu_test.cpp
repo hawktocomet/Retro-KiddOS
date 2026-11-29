@@ -74,5 +74,43 @@ int main() {
     check(parent.menuSelection() == 0,
           "menu selection clamps at lower bound");
 
+    parent.openCategory(Category::Games);
+    check(parent.slotSelection() == 0, "slot grid starts at top-left");
+
+    parent.moveSlot(0, 1);
+    check(parent.slotSelection() == 1, "right moves to top-right slot");
+
+    parent.moveSlot(1, 0);
+    check(parent.slotSelection() == 3,
+          "down preserves column and moves to bottom-right");
+
+    parent.moveSlot(0, -1);
+    check(parent.slotSelection() == 2, "left moves to bottom-left slot");
+
+    parent.moveSlot(-1, 0);
+    check(parent.slotSelection() == 0,
+          "up preserves column and moves to top-left");
+
+    parent.moveSlot(-1, 0);
+    parent.moveSlot(0, -1);
+    check(parent.slotSelection() == 0, "top and left edges do not wrap");
+
+    parent.moveSlot(0, 1);
+    parent.moveSlot(0, 1);
+    check(parent.slotSelection() == 1, "right edge does not wrap");
+
+    parent.moveSlot(1, 0);
+    parent.moveSlot(1, 0);
+    check(parent.slotSelection() == 3, "bottom edge does not wrap");
+
+    parent.openLibrary();
+    parent.moveLibrary(1);
+    check(parent.librarySelection() == 0 && parent.libraryScroll() == 0,
+          "empty library cannot scroll down");
+
+    parent.moveLibrary(-1);
+    check(parent.librarySelection() == 0 && parent.libraryScroll() == 0,
+          "empty library cannot scroll above clear assignment");
+
     return failures == 0 ? 0 : 1;
 }
