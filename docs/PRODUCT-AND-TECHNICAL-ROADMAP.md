@@ -55,51 +55,45 @@ The project is not intended to replace the underlying firmware, emulator stack, 
 
 ## 2. Child-facing handheld experience
 
-The current implemented child-facing library experience is Games. The broader product direction includes:
+The current product design is a deliberately simple Home screen with four directly assigned featured items in a 2×2 grid:
 
-- **Games**
-- **Music**
-- **Movies**
-- **TV shows**
+- One game.
+- One movie.
+- One music playlist.
+- One TV show season.
 
-These are product areas, not a requirement for four fixed top-level buttons or identical navigation depth. The experience should suit the child's age and familiarity: a younger child may need a very flat selection of familiar items, while an older child may benefit from categories, systems, collections, playlists, shows, seasons, and episodes.
+This is the current Stage 3 design, following earlier games-only and media-category prototypes. Home is not a category browser: selecting a feature launches or plays it directly. The child-facing interface should require minimal reading, navigation, and adult assistance. Keep the dark navy and bright-blue visual direction, prominent artwork, and predictable physical controls.
 
-The same underlying content library may support different child-facing experiences. Keep this as future product direction; do not mistake it for implemented functionality or expand the Christmas scope without a clear benefit.
+The normal child-facing interface must not expose network configuration, media-library administration, theme editors, or other parent tools. Parent Center is an adult-facing management area, not child navigation.
 
-The normal child-facing interface should not expose network configuration, media-library administration, theme editors, or other parent tools.
+### Featured content and library
 
-### Games interface
+The stored SD-card library is separate from the four featured Home assignments:
 
-The current working SDL prototype has a four-game selection screen and a Selected Game screen. The visual direction is:
+| Home feature | Assigned content |
+|---|---|
+| Game | One game |
+| Movie | One movie |
+| Music | One playlist |
+| TV | One season of a show |
 
-- 720 × 720 display.
-- Dark navy and electric-blue styling.
-- Large, prominent box-art artwork.
-- No redundant title text beneath box art in the game grid.
-- Selected Game screen with prominent artwork and title/platform information.
-- **Play** as the primary/default action; Game Info as a secondary action.
-- Physical-button navigation with clear, minimal hints.
+Replacing or clearing a feature changes only its assignment; it must not delete or move the underlying media. Parent Center reuses the existing library discovery and assignment workflow, but its UI, data model, and persistence must implement one featured item per category—not four slots per category.
 
-Current tested controls:
+### TV seasons
+
+A TV show folder contains shared artwork at its root and separate season subfolders (for example, `Season 01/` and `Season 02/`). Each season is independently assignable in Parent Center and should have a readable display name such as “TMNT Season 1”. Selecting the Home TV feature launches only the assigned season and plays that season's episodes in order.
+
+### Controls and navigation
 
 - D-pad: navigate.
 - A: select.
-- B: back.
+- B: back where a child-facing subview requires it.
 - Start: system menu.
+- R: open the separate Multiplayer page.
+- L: return to Home from Multiplayer.
 - Select + Start: exit a running game and return to KiddOS.
 
-The current working frontend has been tested on the blue device. It is a prototype, not yet a validated release across all three handhelds.
-
-### Media slots and library
-
-The intended design separates the **stored content library** from the **featured choices** shown to a child. The four-game slot workflow is implemented today; equivalent music, movie, and TV assignment workflows are future work.
-
-- Content should remain in the library when it is no longer featured.
-- Parents should be able to feature an existing library item or add new content.
-- Replacing a featured assignment must not automatically delete the previous content.
-- Assignments should be references to stored content, not destructive moves.
-
-The number and presentation of featured choices may vary by content type and child experience. Do not force every category into an identical four-slot model.
+The current branch is under active development on Blue. Treat the design above as the target specification, not proof that every flow is implemented or hardware-verified.
 
 ### Game library scope and curation
 
@@ -219,41 +213,46 @@ Most of the management interface can be developed and tested on a regular comput
 
 ## 5. Networking strategy
 
-Networking is tiered, with a clear priority order:
+The multiplayer gameplay path is now based on a demonstrated dedicated peer-to-peer Wi-Fi link between handhelds, while preserving ordinary home Wi-Fi for internet access and SSH.
 
-1. **Home Wi-Fi — first priority.** This is the known-working baseline and the first implementation focus.
-2. **Configured phone hotspot — fallback.** When home Wi-Fi is unavailable, the handhelds can join a phone hotspot. The hotspot only needs to provide a local network; internet access is not required for local multiplayer or parent management.
-3. **IBSS/ad-hoc direct networking — last-resort experiment.** This is a possible direct device-to-device option, not a prerequisite for the core product.
+### Verified two-device result
 
-### Expected behavior
+- Blue hosted and Purple joined over the dedicated `p2p0` link.
+- Both devices retained home Wi-Fi and SSH over `wlan0`.
+- Direct P2P round-trip latency averaged approximately 23 ms with no observed packet loss in the test.
+- Sailor Moon (FBNeo) connected successfully through RetroArch netplay; gameplay felt good.
 
-- Automatically use the highest-priority available configured network.
-- Fall back to a lower-priority network when the preferred one is unavailable.
-- Reconnect to a higher-priority network when it becomes available again.
-- Do not interrupt an active game merely because network connectivity changes.
-- Preserve saved networks when parents add new ones.
-- Keep local management and multiplayer functional without internet access.
+This establishes a working two-device direct-networking path and a successful two-player game test. It does not establish an automated KiddOS discovery, pairing, host/join UI, or three-player gameplay.
 
-The home network is first because connectivity has already been demonstrated on the blue device. Hotspot fallback is the next useful capability for travel. IBSS/ad-hoc remains experimental and should wait until the other physical handhelds are available for testing.
-
-### Current hardware findings
-
-The blue Retro Pixel Pocket uses a Realtek RTL8188EUS Wi-Fi adapter and a vendor rtl8188eu driver. The device has connected successfully to the home Wi-Fi network. Driver capability listings include IBSS and P2P-related modes, but this does not establish that direct networking is reliable or fully supported by the shipped firmware.
-
-Do not disrupt the working home Wi-Fi connection for speculative experiments. Further direct-networking tests are deferred until the other devices are physically available.
+Do not regress the normal `wlan0` connection while integrating P2P. Do not treat router Wi-Fi as the proven gameplay transport: the earlier router-based netplay experience had poor performance. Keep network setup and recovery understandable for parents, and keep the child-facing join flow simple.
 
 ## 6. Multiplayer
 
-Family multiplayer is an important secondary goal, but it should not delay the core child-friendly experience.
+Multiplayer is a separate child-facing page, not a fifth Home feature or a media category.
 
-Desired examples include:
+- R opens Multiplayer.
+- L returns to Home.
+- The page contains a curated collection of games that support multiplayer across handhelds, not every installed game.
+- The curated list must be consistent across devices so players can select the same title.
+- The eventual flow should make hosting and joining straightforward and require minimal adult intervention.
 
-- Pokémon trading between the children's handhelds.
-- Mario Kart head-to-head play.
+### Christmas 2026 acceptance goal
 
-The intended network foundation is home Wi-Fi first, then a shared phone hotspot when traveling. Direct device-to-device networking is a possible later fallback.
+Three-player arcade multiplayer is a required Christmas 2026 goal:
 
-Actual game compatibility, emulator/core requirements, connection workflow, and child-friendly pairing experience still need investigation and hardware testing. The goal is to make multiplayer require as little adult intervention as practical.
+- Dada on Green.
+- Daughter on Blue.
+- Son on Purple.
+
+TMNT is the aspirational first three-player game. The required technical test is one host plus two clients playing together on three physical devices. This remains unverified; do not describe it as complete until demonstrated.
+
+### Development sequence
+
+1. Finish and test the child-facing Home and Parent Center assignment model on Blue.
+2. Implement the curated Multiplayer page and host/join experience using the proven direct P2P path.
+3. Verify two-device operation through the KiddOS UI.
+4. Test one-host/two-client arcade play on three devices, starting with TMNT if its core supports the required player count.
+5. Once Blue is stable, clone its SD card to Purple and Green and validate the cloned devices.
 
 ## 7. Technical architecture at a glance
 

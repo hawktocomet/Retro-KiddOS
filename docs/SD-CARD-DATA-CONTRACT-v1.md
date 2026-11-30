@@ -13,8 +13,9 @@ This document defines how KiddOS discovers parent-prepared content on the SD car
 - A discovered item must resolve to a regular file or directory inside the ROM root. Paths that resolve outside that root are rejected.
 - Only items meeting the category's artwork and content requirements appear in the Parent Center's assignable library.
 - Parent Center manages assignments, not files. Assigning, replacing, or unassigning an item must never delete or move SD-card content.
-- Each category has four slots. An item may occupy at most one slot within its own category.
-- Music playlists and TV shows are containers. Tracks and episodes are not independently assignable items.
+- The current Home experience has one featured assignment per category: one game, one movie, one music playlist, and one TV season.
+- Parent Center manages assignments, not files. Each category has one featured assignment; replacing or clearing it changes only the reference and never deletes or moves SD-card content.
+- Music playlists are assignable containers. TV seasons, not whole shows, are independently assignable. Tracks and individual episodes are not Home assignments.
 
 ## 2. Folder and artwork conventions
 
@@ -88,9 +89,10 @@ Example:
 
 - Directory: `tvshows/`
 - Each immediate child directory is one show.
-- The show folder is the assignable Parent Center item. Individual seasons and episodes are not separate Parent Center items.
-- A show requires one of these artwork files, in preference order: `poster.jpg`, `poster.png`, `cover.jpg`, `cover.png`.
-- The show must contain at least one supported episode file.
+- The show folder provides shared artwork and is the discovery root; it is not itself the assignable Home item.
+- Each season subfolder is a separate assignable Parent Center item. A season is eligible when it contains at least one supported episode file.
+- Shared show artwork is resolved from the show root using this preference order: `poster.jpg`, `poster.png`, `cover.jpg`, `cover.png`.
+- A season's display name should combine the show title and season number, such as “TMNT Season 1”.
 - Accepted episode extensions: `.mp4`, `.mkv`, `.avi`, `.mov`, `.m4v`, `.webm`.
 - Each show's episodes are stored in season subfolders.
 - Season folders use zero-padded numeric names: `Season 01`, `Season 02`, etc.
@@ -120,22 +122,22 @@ Example:
 
 ## 3. Parent Center assignment behavior
 
-Parent Center contains four slots in each category:
+Parent Center manages one featured Home assignment in each category:
 
-- Games
-- Movies
-- Music Playlists
-- TV Shows
+- Games: one game.
+- Movies: one movie.
+- Music Playlists: one playlist.
+- TV: one season from a show.
 
-For each category, a parent can assign an eligible item to an empty slot, replace an occupied slot, or clear a slot. An item already assigned in that category is not offered as another available item; assigning it to a different slot moves its assignment. Clearing a slot only clears the assignment.
+A parent can assign or replace the featured item, or clear the assignment. Assignment changes only the stored reference; it never deletes or moves the media. The same item must not appear as a duplicate choice when it is already assigned. For TV, the parent selects a season, while the artwork is resolved from the parent show folder.
 
-Items without required artwork, or without the required media content (a track for a playlist or an episode for a show), are not eligible for assignment.
+Items without required artwork or playable content are not eligible. A playlist must contain at least one supported audio track. A TV season must contain at least one supported episode file.
 
 ## 4. Slot persistence and item references
 
-The native implementation stores only the four slot assignments per category in a small local configuration. It does not persist a second copy of the discovered catalog, media metadata, artwork, or media files.
+The native implementation stores only the four featured assignments (one per category) in a small local configuration. It does not persist a second copy of the discovered catalog, media metadata, artwork, or media files.
 
-Assignments refer to content by its path relative to the ROM root, not by an absolute mount path. The native reader resolves and validates that relative path against the current ROM root before use. If an assigned item is missing, no longer eligible, or no longer resolves inside the ROM root, its slot is treated as unavailable; the underlying files are never modified.
+Assignments refer to content by its path relative to the ROM root, not by an absolute mount path. The native reader resolves and validates that relative path against the current ROM root before use. If an assigned item is missing, no longer eligible, or no longer resolves inside the ROM root, its featured assignment is treated as unavailable; the underlying files are never modified.
 
 The precise on-disk configuration filename and serialization are implementation details of the native slot manager and must be versioned. They must not become a second source of truth for content inventory.
 

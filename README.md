@@ -81,25 +81,27 @@ See [Project Boundaries](docs/PROJECT-BOUNDARIES.md) for ownership rules and tra
 
 The immediate priority is a reliable, easy-to-use family entertainment experience. Foundation work must not become a prerequisite for KiddOS progress.
 
+See [Current Product Direction](docs/CURRENT-PRODUCT-DIRECTION-2026-11-30.md) for the authoritative Home, Parent Center, TV season, multiplayer, and device-development decisions.
+
 ## Current implementation
 
 The active native SDL application is in [`device/working-ui/`](device/working-ui/).
 
 The frontend currently includes:
 
-- A child-facing game carousel with four fixed game slots.
+- A native SDL child-facing frontend with game and media library/playback workflows.
 - Game launching through the device's existing RetroArch installation.
-- Movies, music playlists, and TV shows as separate library categories.
 - MPV-based movie, music, and TV playback.
-- A hidden, PIN-protected Parent Center.
-- Native, offline parent-side assignment of games, movies, music playlists, and TV shows to four fixed slots per category.
-- Artwork-aware library discovery: only items with supported artwork are eligible for assignment.
-- Slot assignment, replacement, movement, and clearing without compacting the remaining slots.
+- A hidden, PIN-protected Parent Center with native, offline library discovery and assignment.
+- The current product design has four Home features: one game, one movie, one music playlist, and one TV show season.
+- Parent Center is intended to manage one featured assignment per category; its UI, slot model, and persistence must agree with that design.
+- TV show artwork is shared at the show root, while individual seasons are independently assignable and launch only their own episodes.
+- Artwork-aware library discovery and assignment must not delete or move the underlying SD-card content.
 - Battery and charging status.
 - Wi-Fi status and existing Wi-Fi configuration functionality.
 - A system menu with shutdown confirmation.
 
-Music playlists and TV shows are managed as containers. A playlist contains its audio files; a show contains its seasons and episodes. Individual tracks and episodes are not separately assigned to home-screen slots.
+Music playlists and TV seasons are managed as assignable experiences. A playlist contains its audio files. A TV show contains shared artwork and season folders; each season is independently assignable, and episodes are played sequentially within the selected season. Individual tracks and episodes are not separately assigned to Home.
 
 The Parent Center's media-management workflow is native C++. It works locally and does not require a network connection or a remote management server.
 
@@ -173,12 +175,14 @@ The tested firmware startup integration is under [`firmware/boot/`](firmware/boo
 
 ## Roadmap
 
-The next priorities are:
+The current priorities are:
 
-1. Refactor and simplify the native application architecture.
-2. Refine the child-facing and Parent Center interfaces.
-3. Develop a small graphical SD-card preparation tool that organizes games and media, finds suitable metadata and artwork, and validates the card against the SD-card data contract.
-4. Investigate practical multiplayer workflows, including Pokémon trading and head-to-head games.
+1. Complete and verify the four-feature Home experience: one game, one movie, one music playlist, and one TV season, each launching or playing directly.
+2. Align Parent Center's assignment UI and persistence with one featured item per category; verify that TV season assignments launch only the selected season.
+3. Implement the separate Multiplayer page (R opens it; L returns Home) with a curated, consistent list of supported multiplayer games.
+4. Integrate the already demonstrated direct P2P networking path into a simple host/join experience. Two-device Sailor Moon netplay is proven; three-device arcade play, with TMNT as the aspirational first title, remains an unverified Christmas 2026 goal.
+5. Continue the SD-card preparation tool after the core child-facing experience and multiplayer flow are progressing reliably.
+6. Develop and test on Blue first; clone the stable Blue card to Purple and Green rather than prioritizing a stock-firmware installer.
 
 The SD-card preparation tool is planned work, not a current repository feature. Initial development will target Linux, with cross-platform support for Windows and macOS where practical.
 
