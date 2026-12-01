@@ -10,7 +10,7 @@ usage() {
 Retro KiddOS SD-card duplicator
 
 Usage:
-  sudo ./tools/duplicate-sd-card.sh SOURCE_DISK DESTINATION_DISK
+  sudo bash ./tools/duplicate-sd-card.sh SOURCE_DISK DESTINATION_DISK
 
 Example:
   sudo ./tools/duplicate-sd-card.sh /dev/sdb /dev/sdc
@@ -32,7 +32,7 @@ die() {
 [[ $# -eq 2 ]] || { usage; exit 2; }
 (( EUID == 0 )) || die "Run with sudo so the disk can be read and written."
 
-for command in lsblk blockdev dd cmp findmnt readlink; do
+for command in lsblk blockdev dd cmp findmnt readlink swapon grep; do
     command -v "$command" >/dev/null 2>&1 ||
         die "Required command not found: $command"
 done
