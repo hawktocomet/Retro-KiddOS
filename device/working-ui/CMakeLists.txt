@@ -35,6 +35,7 @@ set(KIDDOS_SOURCES
     services/MultiplayerInventory.cpp
     services/MultiplayerNetwork.cpp
     services/MultiplayerSession.cpp
+    services/MultiplayerLauncher.cpp
     services/PlayerAddressAllocator.cpp
     services/PlayerRegistrationProtocol.cpp
     services/PlayerRegistrationHandler.cpp
