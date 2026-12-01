@@ -40,6 +40,8 @@ struct Peer {
     std::string input;
     DeviceInventory inventory;
     bool hasInventory = false;
+    std::chrono::steady_clock::time_point lastSeen =
+        std::chrono::steady_clock::now();
 };
 
 std::string interfaceMacAddress(const char* interfaceName) {
@@ -352,7 +354,7 @@ void MultiplayerSession::run() {
                 scanInventory(hostId, catalog());
             std::vector<Peer> peers;
             std::vector<GameDefinition> lastSharedGames;
-            std::size_t lastPeerCount = 0;
+            std::size_t lastBroadcastPeerCount = 0;
 
             publish(SessionState::Hosting, 1, 1,
                     "PLAYER 1  •  WAITING FOR FRIENDS");
@@ -379,7 +381,8 @@ void MultiplayerSession::run() {
                             close(client);
                             continue;
                         }
-                        peers.push_back({client, {}, {}, false});
+                        peers.push_back({client, {}, {}, false,
+                                         std::chrono::steady_clock::now()});
                     }
                 }
 
@@ -397,27 +400,38 @@ void MultiplayerSession::run() {
                         if (count <= 0) {
                             remove = true;
                         } else {
+                            peers[i].lastSeen = std::chrono::steady_clock::now();
                             peers[i].input.append(
                                 buffer, static_cast<std::size_t>(count));
                             if (peers[i].input.size() > 16384)
                                 remove = true;
 
-                            const std::size_t newline =
-                                peers[i].input.find('\n');
-                            if (!remove && newline != std::string::npos) {
-                                DeviceInventory inventory;
+                            std::size_t newline = std::string::npos;
+                            while (!remove &&
+                                   (newline = peers[i].input.find('\n')) !=
+                                       std::string::npos) {
                                 const std::string line =
                                     peers[i].input.substr(0, newline);
-                                if (!parseInventoryLine(line, inventory)) {
+                                peers[i].input.erase(0, newline + 1);
+                                if (line == "PING" && peers[i].hasInventory)
+                                    continue;
+
+                                DeviceInventory inventory;
+                                if (peers[i].hasInventory ||
+                                    !parseInventoryLine(line, inventory)) {
                                     remove = true;
                                 } else {
                                     peers[i].inventory = std::move(inventory);
                                     peers[i].hasInventory = true;
-                                    peers[i].input.erase(0, newline + 1);
                                 }
                             }
                         }
                     }
+
+                    if (!remove &&
+                        std::chrono::steady_clock::now() - peers[i].lastSeen >
+                            std::chrono::seconds(10))
+                        remove = true;
 
                     if (remove) {
                         if (peers[i].fd >= 0) close(peers[i].fd);
@@ -451,13 +465,15 @@ void MultiplayerSession::run() {
                         [](const GameDefinition& a,
                            const GameDefinition& b) { return a.id == b.id; });
                 if (allInventoriesReady &&
-                    (sharedGamesChanged || peers.size() != lastPeerCount)) {
+                    (sharedGamesChanged ||
+                     peers.size() != lastBroadcastPeerCount)) {
                     const std::string message = makeGamesLine(sharedGames);
                     for (auto& peer : peers)
                         if (peer.hasInventory) sendLine(peer.fd, message);
                 }
                 if (sharedGamesChanged) lastSharedGames = sharedGames;
-                lastPeerCount = peers.size();
+                if (allInventoriesReady)
+                    lastBroadcastPeerCount = peers.size();
 
                 {
                     std::lock_guard<std::mutex> lock(mutex_);
@@ -580,6 +596,7 @@ void MultiplayerSession::run() {
 
     std::string input;
     auto lastPeerCheck = std::chrono::steady_clock::now();
+    auto lastHeartbeat = lastPeerCheck;
     while (!stopRequested_.load()) {
         pollfd item{control, static_cast<short>(POLLIN | POLLHUP | POLLERR), 0};
         const int ready = poll(&item, 1, 180);
@@ -590,6 +607,10 @@ void MultiplayerSession::run() {
         }
         if (ready < 0 && errno != EINTR) break;
         if (item.revents & (POLLHUP | POLLERR)) break;
+        if (now - lastHeartbeat >= std::chrono::seconds(2)) {
+            if (!sendLine(control, "PING\n")) break;
+            lastHeartbeat = now;
+        }
 
         if (item.revents & POLLIN) {
             char buffer[2048];
