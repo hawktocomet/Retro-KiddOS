@@ -250,7 +250,7 @@ def connect_service(service_path, password):
         state = str(service.GetProperties().get("State", ""))
         if state in ("ready", "online"):
             disable_wifi_power_save()
-                return True
+            return True
 
         if state in ("association", "configuration", "disconnect"):
             deadline = time.monotonic() + 30.0
@@ -259,7 +259,7 @@ def connect_service(service_path, password):
                 state = str(service.GetProperties().get("State", ""))
                 if state in ("ready", "online"):
                     disable_wifi_power_save()
-                return True
+                    return True
                 if state not in ("association", "configuration", "disconnect"):
                     break
             else:
@@ -288,7 +288,7 @@ def connect_service(service_path, password):
                     state = str(service.GetProperties().get("State", ""))
                     if state in ("ready", "online"):
                         disable_wifi_power_save()
-                return True
+                        return True
                 except Exception:
                     pass
                 time.sleep(0.5)
@@ -299,7 +299,7 @@ def connect_service(service_path, password):
             raise RuntimeError(result["error"])
 
         disable_wifi_power_save()
-                return True
+        return True
     finally:
         if registered:
             try:
