@@ -354,7 +354,7 @@ void MultiplayerSession::run() {
                 scanInventory(hostId, catalog());
             std::vector<Peer> peers;
             std::vector<GameDefinition> lastSharedGames;
-            std::size_t lastBroadcastPeerCount = 0;
+            auto lastGameBroadcast = std::chrono::steady_clock::now();
 
             publish(SessionState::Hosting, 1, 1,
                     "PLAYER 1  •  WAITING FOR FRIENDS");
@@ -464,16 +464,17 @@ void MultiplayerSession::run() {
                         lastSharedGames.begin(),
                         [](const GameDefinition& a,
                            const GameDefinition& b) { return a.id == b.id; });
+                const auto broadcastNow = std::chrono::steady_clock::now();
                 if (allInventoriesReady &&
                     (sharedGamesChanged ||
-                     peers.size() != lastBroadcastPeerCount)) {
+                     broadcastNow - lastGameBroadcast >=
+                         std::chrono::seconds(1))) {
                     const std::string message = makeGamesLine(sharedGames);
                     for (auto& peer : peers)
                         if (peer.hasInventory) sendLine(peer.fd, message);
+                    lastGameBroadcast = broadcastNow;
                 }
                 if (sharedGamesChanged) lastSharedGames = sharedGames;
-                if (allInventoriesReady)
-                    lastBroadcastPeerCount = peers.size();
 
                 {
                     std::lock_guard<std::mutex> lock(mutex_);
