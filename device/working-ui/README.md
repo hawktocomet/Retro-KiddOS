@@ -25,6 +25,18 @@ Music slots represent playlists, not individual tracks. TV show slots represent 
 
 The Parent Center is native and works offline. The legacy browser Remote Management interface, Python management server/catalog, and their frontend service have been removed. Wi-Fi remains a separate workflow and continues to use `wifi_helper.py`.
 
+## Play Together
+
+Play Together is opened with **R** from Home and returns to Home with **L** or **B**. The direct multiplayer link uses the dedicated `p2p0` interface; it does not change or stop the normal `wlan0` Wi-Fi connection.
+
+The first device that successfully creates the direct-link access point is Player 1 at `10.0.0.1`. Joining devices register with that host and receive Player 2, Player 3, and subsequent addresses in registration order. Player numbers are not derived from hostnames or device identity. A joining device uses `10.0.0.254` temporarily, then changes to its assigned address.
+
+The host and clients exchange game inventories over the direct link. A game is offered only when every connected device reports the same ROM and RetroArch core SHA-256 hashes. The host chooses a shared game with Up/Down and A; the selection is sent to all clients, and each device launches RetroArch in the appropriate netplay role. The connection remains active when returning from a game to Play Together so another game can be selected without reconnecting.
+
+The current network ports are UDP `39999` for player registration, TCP `40000` for inventory and launch coordination, and RetroArch netplay `55435`. Clients send a heartbeat every two seconds; the host expires an inactive TCP player after ten seconds and releases that player's address lease.
+
+The multiplayer catalog currently contains the previously proven Sailor Moon / FBNeo pairing. Expanding the catalog and adding the family difficulty/approval rules remain follow-on work; the current shared-hash check is a compatibility check, not a substitute for those parental allow-lists. Hardware validation of the integrated discovery and launch workflow is still required.
+
 ## SD-card data and slot configuration
 
 The data layout and artwork requirements are documented in:
