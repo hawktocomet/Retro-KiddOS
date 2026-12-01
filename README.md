@@ -171,6 +171,34 @@ The ARM64 build uses an external Build-Workspace alongside the repository, or th
 
 Deployment is device-specific. Review the target and recovery procedure before deploying. Do not deploy to another handheld without explicit approval and a device-specific validation plan.
 
+### Clone a prepared SD card (Linux)
+
+After Blue has been built, deployed, and validated, the full card can be
+duplicated for Purple or Green with
+[`tools/duplicate-sd-card.sh`](tools/duplicate-sd-card.sh).
+
+1. Shut down the handheld and remove Blue's SD card.
+2. Insert Blue's card and the destination card into the Linux computer.
+3. Identify the whole-disk device names with `lsblk -o NAME,SIZE,MODEL,TRAN,MOUNTPOINTS`.
+4. Unmount every partition on both cards. Do not format either card.
+5. Run the duplicator, substituting the correct whole-disk devices:
+
+   ```bash
+   sudo bash tools/duplicate-sd-card.sh /dev/SOURCE_DISK /dev/DESTINATION_DISK
+   ```
+
+The destination is erased completely. The script displays both device models
+and sizes, requires typing the destination path to confirm, refuses mounted
+cards and undersized destinations, copies the entire source disk, then
+compares every copied byte. Do not guess device names; selecting the wrong
+destination can destroy the computer's data.
+
+This makes an exact clone, including partition layout and device configuration.
+It does not automatically assign a unique hostname or change device-specific
+settings. Before treating Purple as ready, check whether the cloned image's
+network identity or any device-specific settings need to differ. Keep Blue's
+original card unchanged as the known-good source and fallback.
+
 The tested firmware startup integration is under [`firmware/boot/`](firmware/boot/). It is specific to the inspected device setup and is not a general-purpose installer.
 
 ## Roadmap
@@ -181,10 +209,10 @@ The current priorities are:
 2. Align Parent Center's assignment UI and persistence with one featured item per category; verify that TV season assignments launch only the selected season.
 3. Implement the separate Multiplayer page (R opens it; L returns Home) with a curated, consistent list of supported multiplayer games.
 4. Integrate the already demonstrated direct P2P networking path into a simple host/join experience. Two-device Sailor Moon netplay is proven; three-device arcade play, with TMNT as the aspirational first title, remains an unverified Christmas 2026 goal.
-5. Continue the SD-card preparation tool after the core child-facing experience and multiplayer flow are progressing reliably.
+5. Maintain the Linux full-disk duplicator for repeatable Blue-to-Purple/Green cloning; device-specific identity handling remains a separate validation step.
 6. Develop and test on Blue first; clone the stable Blue card to Purple and Green rather than prioritizing a stock-firmware installer.
 
-The SD-card preparation tool is planned work, not a current repository feature. Initial development will target Linux, with cross-platform support for Windows and macOS where practical.
+A basic Linux full-disk SD-card duplicator is available at `tools/duplicate-sd-card.sh`. Cross-platform support and automatic device-identity preparation are not implemented.
 
 The longer-term Retro Pixel Foundation work remains separate from immediate KiddOS product development. See the [Product and Technical Roadmap](docs/PRODUCT-AND-TECHNICAL-ROADMAP.md) and [Custom Image Architecture](docs/CUSTOM-IMAGE-ARCHITECTURE.md).
 
