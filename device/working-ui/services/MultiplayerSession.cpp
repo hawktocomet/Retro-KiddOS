@@ -14,6 +14,8 @@
 #include <net/if.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
+#include <cerrno>
 #include <sys/time.h>
 #include <unistd.h>
 #include <vector>
