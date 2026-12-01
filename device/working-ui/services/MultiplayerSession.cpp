@@ -550,8 +550,6 @@ void MultiplayerSession::run() {
     }
 
     if (stopRequested_.load()) return;
-
-    if (stopRequested_.load()) return;
     if (!clientLinkStarted) {
         publish(SessionState::Failed, 0, 0, "NO PLAYER FOUND");
         return;
