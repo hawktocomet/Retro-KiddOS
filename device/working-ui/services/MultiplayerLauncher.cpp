@@ -32,9 +32,14 @@ bool writeNetplayOverride(std::string& path) {
     if (fd < 0) return false;
 
     constexpr char contents[] =
-        "libretro_info_path = \"/tmp/cores\"\n"
-        "core_info_savestate_bypass = \"true\"\n"
-        "rewind_enable = \"false\"\n";
+        "libretro_info_path = \"/tmp/cores\"\\n"
+        "core_info_savestate_bypass = \"true\"\\n"
+        "netplay_use_mitm_server = \"false\"\\n"
+        "netplay_nat_traversal = \"false\"\\n"
+        "run_ahead_enabled = \"false\"\\n"
+        "rewind_enable = \"false\"\\n"
+        "savestate_auto_load = \"false\"\\n"
+        "netplay_input_latency_frames_min = \"3\"\\n";
     std::size_t offset = 0;
     while (offset < sizeof(contents) - 1) {
         const ssize_t count = write(
