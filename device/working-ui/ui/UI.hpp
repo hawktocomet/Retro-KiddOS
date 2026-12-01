@@ -11,6 +11,8 @@
 
 #include "../screens/ScreenState.hpp"
 
+namespace KiddosMultiplayer { struct SessionStatus; }
+
 struct Text {
     SDL_Texture* texture = nullptr;
     int w = 0;
@@ -96,7 +98,7 @@ void refreshGameArtwork(UI& ui);
 void refreshMediaArtwork(UI& ui);
 
 void drawHome(UI& ui, int selected);
-void drawMultiplayer(UI& ui);
+void drawMultiplayer(UI& ui, const KiddosMultiplayer::SessionStatus& status);
 void drawUI(UI& ui, int selected);
 void drawMovies(UI& ui);
 void drawTVShows(UI& ui);
