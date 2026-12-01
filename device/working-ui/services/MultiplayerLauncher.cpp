@@ -3,6 +3,8 @@
 
 #include "MultiplayerLauncher.hpp"
 
+#include "../input/GamepadChordMonitor.hpp"
+
 #include <cerrno>
 #include <cstdio>
 #include <fcntl.h>
@@ -22,13 +24,15 @@ constexpr const char* Config =
     "/storage/.config/retroarch/retroarch.cfg";
 constexpr unsigned int NetplayPort = 55435;
 
-bool writeHostBypass(std::string& path) {
+bool writeNetplayOverride(std::string& path) {
     char temporary[] = "/tmp/kiddos-netplay-bypass-XXXXXX";
     const int fd = mkstemp(temporary);
     if (fd < 0) return false;
 
     constexpr char contents[] =
-        "core_info_savestate_bypass = \"true\"\n";
+        "libretro_info_path = \"/tmp/cores\"\n"
+        "core_info_savestate_bypass = \"true\"\n"
+        "rewind_enable = \"false\"\n";
     std::size_t offset = 0;
     while (offset < sizeof(contents) - 1) {
         const ssize_t count = write(
@@ -65,9 +69,9 @@ bool launchGame(const GameDefinition& game, bool host) {
     }
 
     std::string bypassPath;
-    if (host && !writeHostBypass(bypassPath)) {
+    if (!writeNetplayOverride(bypassPath)) {
         std::fprintf(stderr,
-            "KiddOS: unable to create the FBNeo netplay eligibility override\n");
+            "KiddOS: unable to create the known-good netplay override\n");
         return false;
     }
 
@@ -78,9 +82,11 @@ bool launchGame(const GameDefinition& game, bool host) {
         "--config", Config
     };
 
+    // Both sides must use the same eligibility/core-info override as the
+    // verified manual Sailor Moon session.
+    arguments.push_back("--appendconfig");
+    arguments.push_back(bypassPath);
     if (host) {
-        arguments.push_back("--appendconfig");
-        arguments.push_back(bypassPath);
         arguments.push_back("--host");
     } else {
         arguments.push_back("--connect");
@@ -109,15 +115,31 @@ bool launchGame(const GameDefinition& game, bool host) {
         _exit(127);
     }
 
+    // Keep the established Start+Select double-chord available while
+    // RetroArch is running. The application UI is suspended during launchGame,
+    // so the monitor must live in this wait loop.
+    KiddosInput::GamepadChordMonitor chordMonitor;
     int status = 0;
-    while (waitpid(child, &status, 0) < 0) {
-        if (errno == EINTR) continue;
-        if (!bypassPath.empty()) unlink(bypassPath.c_str());
-        return false;
+    bool requestedExit = false;
+    for (;;) {
+        const pid_t result = waitpid(child, &status, WNOHANG);
+        if (result == child) break;
+        if (result < 0) {
+            if (errno == EINTR) continue;
+            if (!bypassPath.empty()) unlink(bypassPath.c_str());
+            return false;
+        }
+
+        if (!requestedExit && chordMonitor.pollDoubleChord(true)) {
+            requestedExit = true;
+            kill(child, SIGTERM);
+        }
+        usleep(16000);
     }
 
     if (!bypassPath.empty()) unlink(bypassPath.c_str());
-    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    return requestedExit ||
+           (WIFEXITED(status) && WEXITSTATUS(status) == 0);
 }
 
 } // namespace KiddosMultiplayer
