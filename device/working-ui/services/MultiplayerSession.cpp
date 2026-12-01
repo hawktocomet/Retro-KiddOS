@@ -139,6 +139,15 @@ bool sendLine(int fd, const std::string& line) {
             fd, line.data() + sent, line.size() - sent, MSG_NOSIGNAL);
         if (count < 0) {
             if (errno == EINTR) continue;
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                pollfd writable{fd, POLLOUT, 0};
+                int ready;
+                do {
+                    ready = poll(&writable, 1, 1000);
+                } while (ready < 0 && errno == EINTR);
+                if (ready > 0 && (writable.revents & POLLOUT))
+                    continue;
+            }
             return false;
         }
         if (count == 0) return false;
@@ -433,8 +442,11 @@ void MultiplayerSession::run() {
                                 const std::string line =
                                     peers[i].input.substr(0, newline);
                                 peers[i].input.erase(0, newline + 1);
-                                if (line == "PING" && peers[i].hasInventory)
+                                if (line == "PING" && peers[i].hasInventory) {
+                                    if (!sendLine(peers[i].fd, "PONG\n"))
+                                        remove = true;
                                     continue;
+                                }
 
                                 DeviceInventory inventory;
                                 if (peers[i].hasInventory ||
@@ -616,18 +628,15 @@ void MultiplayerSession::run() {
                 std::to_string(assignment.playerNumber));
 
     std::string input;
-    auto lastPeerCheck = std::chrono::steady_clock::now();
-    auto lastHeartbeat = lastPeerCheck;
+    auto lastHeartbeat = std::chrono::steady_clock::now();
+    auto lastHostResponse = lastHeartbeat;
     while (!stopRequested_.load()) {
         pollfd item{control, static_cast<short>(POLLIN | POLLHUP | POLLERR), 0};
         const int ready = poll(&item, 1, 180);
         const auto now = std::chrono::steady_clock::now();
-        if (now - lastPeerCheck >= std::chrono::seconds(3)) {
-            lastPeerCheck = now;
-            if (!directLinkIsReady(link_)) break;
-        }
         if (ready < 0 && errno != EINTR) break;
-        if (item.revents & (POLLHUP | POLLERR)) break;
+        if (item.revents & (POLLHUP | POLLERR | POLLNVAL)) break;
+        if (now - lastHostResponse > std::chrono::seconds(10)) break;
         if (now - lastHeartbeat >= std::chrono::seconds(2)) {
             if (!sendLine(control, "PING\n")) break;
             lastHeartbeat = now;
@@ -644,6 +653,11 @@ void MultiplayerSession::run() {
             while ((newline = input.find('\n')) != std::string::npos) {
                 const std::string line = input.substr(0, newline);
                 input.erase(0, newline + 1);
+
+                if (line == "PONG") {
+                    lastHostResponse = std::chrono::steady_clock::now();
+                    continue;
+                }
 
                 std::vector<GameDefinition> games;
                 if (parseGamesLine(line, games)) {
