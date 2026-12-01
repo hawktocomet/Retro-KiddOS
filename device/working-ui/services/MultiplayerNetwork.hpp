@@ -37,7 +37,8 @@ struct DirectLinkSession {
     bool active = false;
 };
 
-bool startDirectLink(DirectLinkSession& session, DirectLinkRole role);
+bool startDirectLink(DirectLinkSession& session, DirectLinkRole role,
+                     int timeoutMilliseconds = 10000);
 void stopDirectLink(DirectLinkSession& session);
 bool directLinkIsReady(DirectLinkSession& session);
 
