@@ -171,7 +171,8 @@ bool interfaceIsUp(const std::string& interfaceName, bool& isUp) {
 
 bool waitForSupplicantEvent(pid_t pid, int logFd,
                             const std::string& expectedEvent,
-                            int timeoutMilliseconds) {
+                            int timeoutMilliseconds,
+                            const std::atomic<bool>* cancel) {
     const auto deadline = std::chrono::steady_clock::now() +
         std::chrono::milliseconds(timeoutMilliseconds);
     std::string output;
@@ -179,7 +180,7 @@ bool waitForSupplicantEvent(pid_t pid, int logFd,
     char buffer[512];
 
     while (std::chrono::steady_clock::now() < deadline) {
-        if (processExited(pid)) return false;
+        if ((cancel && cancel->load()) || processExited(pid)) return false;
 
         ssize_t count = pread(logFd, buffer, sizeof(buffer), offset);
         if (count > 0) {
@@ -235,8 +236,10 @@ DirectLinkConfig makeDirectLinkConfig(DirectLinkRole role) {
 }
 
 bool startDirectLink(DirectLinkSession& session, DirectLinkRole role,
-                     int timeoutMilliseconds) {
-    if (session.active || session.processId > 0 || geteuid() != 0 ||
+                     int timeoutMilliseconds,
+                     const std::atomic<bool>* cancel) {
+    if ((cancel && cancel->load()) || session.active ||
+        session.processId > 0 || geteuid() != 0 ||
         timeoutMilliseconds <= 0)
         return false;
 
@@ -324,7 +327,8 @@ bool startDirectLink(DirectLinkSession& session, DirectLinkRole role,
             ? "AP-ENABLED"
             : "CTRL-EVENT-CONNECTED";
     const bool linkReady =
-        waitForSupplicantEvent(pid, logFd, expectedEvent, timeoutMilliseconds);
+        waitForSupplicantEvent(pid, logFd, expectedEvent,
+                               timeoutMilliseconds, cancel);
     close(logFd);
 
     if (!linkReady) {
