@@ -3,6 +3,7 @@
 # Copyright (C) 2026 hawktocomet
 
 import json
+import subprocess
 import sys
 
 import dbus
@@ -98,6 +99,31 @@ def is_authentication_error(error):
         "wrongpassword",
     )
     return any(marker in normalized for marker in markers)
+
+
+
+def disable_wifi_power_save():
+    """Disable wlan0 power save after ConnMan completes a connection."""
+    try:
+        result = subprocess.run(
+            ["iw", "dev", "wlan0", "set", "power_save", "off"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+        if result.returncode != 0:
+            print(
+                "Could not disable wlan0 power save: " +
+                result.stderr.strip(),
+                file=sys.stderr,
+            )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(
+            "Could not disable wlan0 power save: " + str(exc),
+            file=sys.stderr,
+        )
 
 
 def connect_service(service_path, password):
@@ -223,7 +249,8 @@ def connect_service(service_path, password):
         # Respect ConnMan's existing connection attempt.
         state = str(service.GetProperties().get("State", ""))
         if state in ("ready", "online"):
-            return True
+            disable_wifi_power_save()
+                return True
 
         if state in ("association", "configuration", "disconnect"):
             deadline = time.monotonic() + 30.0
@@ -231,7 +258,8 @@ def connect_service(service_path, password):
                 time.sleep(0.5)
                 state = str(service.GetProperties().get("State", ""))
                 if state in ("ready", "online"):
-                    return True
+                    disable_wifi_power_save()
+                return True
                 if state not in ("association", "configuration", "disconnect"):
                     break
             else:
@@ -248,6 +276,7 @@ def connect_service(service_path, password):
         if result["already_connected"]:
             state = str(service.GetProperties().get("State", ""))
             if state in ("ready", "online"):
+                disable_wifi_power_save()
                 return True
 
         # ConnMan may complete a Wi-Fi handoff after its D-Bus
@@ -258,7 +287,8 @@ def connect_service(service_path, password):
                 try:
                     state = str(service.GetProperties().get("State", ""))
                     if state in ("ready", "online"):
-                        return True
+                        disable_wifi_power_save()
+                return True
                 except Exception:
                     pass
                 time.sleep(0.5)
@@ -268,7 +298,8 @@ def connect_service(service_path, password):
         if result["error"]:
             raise RuntimeError(result["error"])
 
-        return True
+        disable_wifi_power_save()
+                return True
     finally:
         if registered:
             try:
