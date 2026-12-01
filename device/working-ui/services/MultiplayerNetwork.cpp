@@ -26,6 +26,21 @@
 namespace KiddosMultiplayer {
 namespace {
 
+bool disableInterfacePowerSave(const std::string& interfaceName) {
+    const pid_t child = fork();
+    if (child < 0) return false;
+    if (child == 0) {
+        execlp("iw", "iw", "dev", interfaceName.c_str(),
+               "set", "power_save", "off", static_cast<char*>(nullptr));
+        _exit(127);
+    }
+    int status = 0;
+    while (waitpid(child, &status, 0) < 0) {
+        if (errno != EINTR) return false;
+    }
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
 bool runIp(const std::vector<std::string>& args) {
     pid_t pid = fork();
     if (pid < 0) return false;
@@ -323,6 +338,12 @@ bool startDirectLink(DirectLinkSession& session, DirectLinkRole role,
         unlink(path);
         unlink(logPath);
         return false;
+    }
+
+    if (!disableInterfacePowerSave(config.interfaceName)) {
+        std::fprintf(stderr,
+            "KiddOS: warning: could not disable %s power save\\n",
+            config.interfaceName.c_str());
     }
 
     session.processId = static_cast<int>(pid);
