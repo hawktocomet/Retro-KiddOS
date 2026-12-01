@@ -170,9 +170,10 @@ bool interfaceIsUp(const std::string& interfaceName, bool& isUp) {
 }
 
 bool waitForSupplicantEvent(pid_t pid, int logFd,
-                            const std::string& expectedEvent) {
-    const auto deadline =
-        std::chrono::steady_clock::now() + std::chrono::seconds(10);
+                            const std::string& expectedEvent,
+                            int timeoutMilliseconds) {
+    const auto deadline = std::chrono::steady_clock::now() +
+        std::chrono::milliseconds(timeoutMilliseconds);
     std::string output;
     off_t offset = 0;
     char buffer[512];
@@ -233,8 +234,10 @@ DirectLinkConfig makeDirectLinkConfig(DirectLinkRole role) {
     return config;
 }
 
-bool startDirectLink(DirectLinkSession& session, DirectLinkRole role) {
-    if (session.active || session.processId > 0 || geteuid() != 0)
+bool startDirectLink(DirectLinkSession& session, DirectLinkRole role,
+                     int timeoutMilliseconds) {
+    if (session.active || session.processId > 0 || geteuid() != 0 ||
+        timeoutMilliseconds <= 0)
         return false;
 
     const DirectLinkConfig config = makeDirectLinkConfig(role);
@@ -321,7 +324,7 @@ bool startDirectLink(DirectLinkSession& session, DirectLinkRole role) {
             ? "AP-ENABLED"
             : "CTRL-EVENT-CONNECTED";
     const bool linkReady =
-        waitForSupplicantEvent(pid, logFd, expectedEvent);
+        waitForSupplicantEvent(pid, logFd, expectedEvent, timeoutMilliseconds);
     close(logFd);
 
     if (!linkReady) {
