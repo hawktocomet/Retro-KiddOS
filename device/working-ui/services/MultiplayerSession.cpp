@@ -483,11 +483,13 @@ void MultiplayerSession::run() {
                     status_.sharedGames = sharedGames;
                     if (status_.selectedIndex >= sharedGames.size())
                         status_.selectedIndex = 0;
-                    status_.message = sharedGames.empty()
-                        ? (peers.empty()
+                    status_.message = !sharedGames.empty()
+                        ? "CHOOSE A GAME TO PLAY"
+                        : (peers.empty()
                             ? "PLAYER 1  •  WAITING FOR FRIENDS"
-                            : "CHECKING SHARED GAMES...")
-                        : "CHOOSE A GAME TO PLAY";
+                            : (!allInventoriesReady
+                                ? "CHECKING SHARED GAMES..."
+                                : "NO GAMES MATCH ON EVERY DEVICE"));
                 }
 
                 std::string launchId;
