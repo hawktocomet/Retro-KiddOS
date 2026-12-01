@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <string>
 
 namespace KiddosMultiplayer {
@@ -38,7 +39,8 @@ struct DirectLinkSession {
 };
 
 bool startDirectLink(DirectLinkSession& session, DirectLinkRole role,
-                     int timeoutMilliseconds = 10000);
+                     int timeoutMilliseconds = 10000,
+                     const std::atomic<bool>* cancel = nullptr);
 void stopDirectLink(DirectLinkSession& session);
 bool directLinkIsReady(DirectLinkSession& session);
 
