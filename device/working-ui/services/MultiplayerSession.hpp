@@ -46,7 +46,8 @@ public:
     SessionStatus status() const;
     void moveSelection(int direction);
     bool launchSelected();
-    std::optional<GameDefinition> takeLaunchRequest();\n    void markHostReady();
+    std::optional<GameDefinition> takeLaunchRequest();
+    void markHostReady();
 
 private:
     void run();
@@ -56,7 +57,9 @@ private:
     mutable std::mutex mutex_;
     SessionStatus status_;
     std::string requestedLaunchId_;
-    std::optional<GameDefinition> pendingLaunch_;\n    std::optional<GameDefinition> preparedLaunch_;\n    std::atomic<bool> hostReadyRequested_{false};
+    std::optional<GameDefinition> pendingLaunch_;
+    std::optional<GameDefinition> preparedLaunch_;
+    std::atomic<bool> hostReadyRequested_{false};
     std::atomic<bool> stopRequested_{false};
     std::thread worker_;
     DirectLinkSession link_;
