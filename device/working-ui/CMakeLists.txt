@@ -32,6 +32,11 @@ set(KIDDOS_SOURCES
     services/GameLauncher.cpp
     services/MultiplayerCatalog.cpp
     services/MultiplayerInventory.cpp
+    services/MultiplayerNetwork.cpp
+    services/PlayerAddressAllocator.cpp
+    services/PlayerRegistrationProtocol.cpp
+    services/PlayerRegistrationHandler.cpp
+    services/PlayerRegistrationUdp.cpp
     services/BatteryService.cpp
     services/WifiService.cpp
     services/PowerService.cpp
