@@ -106,20 +106,18 @@ The build script checks that the resulting executable is an AArch64 ELF binary a
 
 ## Tests and local development build
 
-The repository includes five focused host-side test suites. Run them from
-this directory:
+The repository includes focused host-side test suites for navigation,
+library data, Parent Center, media workflows, and multiplayer services. Run
+all of them from this directory:
 
 ```bash
-./tests/run-architecture-tests.sh
-./tests/run-library-data-tests.sh
-./tests/run-pin-store-tests.sh
-./tests/run-music-workflow-tests.sh
-./tests/run-media-playback-workflow-tests.sh
+for test in tests/run-*-tests.sh; do
+    bash "$test"
+done
 ```
 
-The workflow tests exercise the extracted music and movie/TV orchestration
-without requiring SDL or the target device. The architecture and library
-tests cover their respective input/navigation and SD-card data boundaries.
+These tests do not require SDL or the target device. They complement, but do
+not replace, the desktop link check and on-device validation.
 
 A desktop CMake build can be performed from the repository root:
 
