@@ -30,20 +30,17 @@ bool loadMusic() {
         kRoot, slots, KiddosLibrary::Category::Music, discovered);
     std::vector<KiddosMusicPlaylist> nextPlaylists;
 
-    for (const auto* item : resolved) {
+    if (resolved[0]) {
+        const auto* item = resolved[0];
         KiddosMusicPlaylist playlist;
-        if (item) {
-            playlist.title = item->title;
-            playlist.path = item->path;
-            playlist.artwork = item->artwork;
-            for (const auto& path : item->files) {
-                playlist.tracks.push_back({
-                    std::filesystem::path(path).stem().string(), path
-                });
-            }
+        playlist.title = item->title;
+        playlist.path = item->path;
+        playlist.artwork = item->artwork;
+        for (const auto& path : item->files) {
+            playlist.tracks.push_back({
+                std::filesystem::path(path).stem().string(), path
+            });
         }
-
-        // Keep the playlist in its original slot, even when empty or missing.
         nextPlaylists.push_back(std::move(playlist));
     }
 

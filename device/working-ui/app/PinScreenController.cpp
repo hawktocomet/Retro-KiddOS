@@ -16,9 +16,9 @@ void PinScreenController::refreshPrompt(UI& ui) {
 
     destroyText(ui.pinPrompt);
     destroyText(ui.pinError);
-    ui.pinPrompt = makeText(ui.renderer, ui.labelFont,
+    ui.pinPrompt = makeText(ui.renderer, ui.parentLibraryFont,
                             workflow_.prompt(), pinWhite);
-    ui.pinError = makeText(ui.renderer, ui.footerFont,
+    ui.pinError = makeText(ui.renderer, ui.parentLibraryFont,
                            workflow_.feedback(), pinRed);
 }
 

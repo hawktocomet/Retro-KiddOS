@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <cmath>
 #include <string>
 #include <cerrno>
 #include <sys/wait.h>
@@ -22,11 +23,113 @@
 static const char* BASE = "/storage/roms/.kiddos";
 static const char* FONT = "/storage/.config/emulationstation/themes/rp-pocket/art/fonts/Cabin-Bold.ttf";
 
+
+static bool roundedRectContains(float px, float py,
+                                float x, float y, float w, float h,
+                                float radius) {
+    const float qx = std::fabs(px - (x + w * 0.5f)) -
+                     (w * 0.5f - radius);
+    const float qy = std::fabs(py - (y + h * 0.5f)) -
+                     (h * 0.5f - radius);
+    const float ox = std::max(qx, 0.0f);
+    const float oy = std::max(qy, 0.0f);
+    const float distance = std::min(std::max(qx, qy), 0.0f) +
+                           std::sqrt(ox * ox + oy * oy);
+    return distance <= radius;
+}
+
+static SDL_Texture* createHomeSelectionFrame(SDL_Renderer* renderer) {
+    constexpr int width = 358;
+    constexpr int height = 320;
+    constexpr int samples = 4;
+
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormat(
+        0, width, height, 32, SDL_PIXELFORMAT_ARGB8888);
+    if (!surface) {
+        std::fprintf(stderr, "KiddOS: Selection surface failed: %s\n",
+                     SDL_GetError());
+        return nullptr;
+    }
+
+    SDL_FillRect(surface, nullptr,
+                 SDL_MapRGBA(surface->format, 0, 0, 0, 0));
+
+    if (SDL_MUSTLOCK(surface) && SDL_LockSurface(surface) != 0) {
+        std::fprintf(stderr, "KiddOS: Selection surface lock failed: %s\n",
+                     SDL_GetError());
+        SDL_FreeSurface(surface);
+        return nullptr;
+    }
+
+    for (int y = 0; y < height; ++y) {
+        auto* row = reinterpret_cast<Uint32*>(
+            static_cast<Uint8*>(surface->pixels) + y * surface->pitch);
+
+        for (int x = 0; x < width; ++x) {
+            int coverage = 0;
+            for (int sy = 0; sy < samples; ++sy) {
+                for (int sx = 0; sx < samples; ++sx) {
+                    const float px = x + (sx + 0.5f) / samples;
+                    const float py = y + (sy + 0.5f) / samples;
+                    const bool outer =
+                        roundedRectContains(px, py, 0, 0, 358, 320, 26);
+                    const bool inner =
+                        roundedRectContains(px, py, 10, 10, 338, 300, 16);
+                    if (outer && !inner) ++coverage;
+                }
+            }
+
+            if (coverage) {
+                const Uint8 alpha = static_cast<Uint8>(
+                    (coverage * 255 + 8) / 16);
+                row[x] = SDL_MapRGBA(surface->format, 80, 190, 255, alpha);
+            }
+        }
+    }
+
+    if (SDL_MUSTLOCK(surface)) SDL_UnlockSurface(surface);
+
+    SDL_Texture* texture = SDL_CreateTextureFromSurface(renderer, surface);
+    SDL_FreeSurface(surface);
+    if (!texture) {
+        std::fprintf(stderr, "KiddOS: Selection texture failed: %s\n",
+                     SDL_GetError());
+        return nullptr;
+    }
+
+    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+    return texture;
+}
+
+static bool loadControllerIcons(UI& ui) {
+    const char* movePath =
+        "/storage/roms/.kiddos-ui-assets/arrows-move.png";
+    const char* selectPath =
+        "/storage/roms/.kiddos-ui-assets/circle-letter-a.png";
+
+    ui.controllerMoveIcon = IMG_LoadTexture(ui.renderer, movePath);
+    if (!ui.controllerMoveIcon) {
+        std::fprintf(stderr, "KiddOS: Could not load MOVE icon: %s\\n",
+                     IMG_GetError());
+        return false;
+    }
+
+    ui.controllerSelectIcon = IMG_LoadTexture(ui.renderer, selectPath);
+    if (!ui.controllerSelectIcon) {
+        std::fprintf(stderr, "KiddOS: Could not load SELECT icon: %s\\n",
+                     IMG_GetError());
+        return false;
+    }
+
+    std::fprintf(stderr, "KiddOS: Tabler controller icons loaded\\n");
+    return true;
+}
+
 static bool loadHomeIcons(UI& ui) {
     const char* paths[4] = {
         "/storage/roms/.kiddos-ui-assets/games.png",
-        "/storage/roms/.kiddos-ui-assets/music.png",
         "/storage/roms/.kiddos-ui-assets/movies.png",
+        "/storage/roms/.kiddos-ui-assets/music.png",
         "/storage/roms/.kiddos-ui-assets/tv-shows.png"
     };
 
@@ -63,7 +166,7 @@ void drawText(SDL_Renderer* r, const Text& t, int cx, int y) {
     SDL_RenderCopy(r, t.texture, nullptr, &dst);
 }
 
-void drawWifiLine(SDL_Renderer* r, TTF_Font* font,
+void drawTextAt(SDL_Renderer* r, TTF_Font* font,
                          const std::string& value, int x, int y,
                          SDL_Color color) {
     SDL_Surface* surface =
@@ -170,7 +273,7 @@ void pollWifiConnection(UI& ui) {
 
     if (loadWifiNetworks(ui, false)) {
         const int itemCount = 2 + static_cast<int>(ui.wifi.networks.size());
-        constexpr int visibleRows = 8;
+        constexpr int visibleRows = 4;
 
         ui.wifi.selectedRow = std::min(
             selectedRow, std::max(0, itemCount - 1));
@@ -203,7 +306,7 @@ void moveWifiSelection(UI& ui, int direction) {
     if (ui.wifi.selectedRow >= itemCount)
         ui.wifi.selectedRow = itemCount - 1;
 
-    constexpr int visibleRows = 8;
+    constexpr int visibleRows = 4;
     if (ui.wifi.selectedRow < ui.wifi.scrollOffset)
         ui.wifi.scrollOffset = ui.wifi.selectedRow;
     if (ui.wifi.selectedRow >= ui.wifi.scrollOffset + visibleRows)
@@ -295,15 +398,68 @@ void updateBattery(UI& ui) {
     }
 }
 
+static int batteryStatusX(const UI& ui) {
+    const int labelWidth = ui.batteryLabel.texture
+        ? ui.batteryLabel.w : 0;
+    const int labelX = 704 - labelWidth;
+    return labelX - 42;
+}
+
 static void drawWifiStatus(UI& ui);
+
+void drawSimplePanel(SDL_Renderer* r) {
+    SDL_SetRenderDrawColor(r, 12, 18, 42, 255);
+    SDL_RenderClear(r);
+}
+
+void drawKiddosHeader(UI& ui) {
+    SDL_Renderer* r = ui.renderer;
+    const SDL_Color muted = {155, 177, 215, 255};
+
+    if (ui.brandingEmblem) {
+        SDL_Rect emblem = {20, 20, 96, 64};
+        SDL_RenderCopy(r, ui.brandingEmblem, nullptr, &emblem);
+    }
+
+    constexpr int brandTextX = 120;
+    drawText(r, ui.heading, brandTextX + ui.heading.w / 2,
+             52 - ui.heading.h / 2);
+
+    int moveTextWidth = 0, moveTextHeight = 0;
+    int selectTextWidth = 0, selectTextHeight = 0;
+    TTF_SizeUTF8(ui.footerFont, "MOVE", &moveTextWidth, &moveTextHeight);
+    TTF_SizeUTF8(ui.footerFont, "SELECT", &selectTextWidth, &selectTextHeight);
+
+    constexpr int hintIconSize = 26;
+    constexpr int iconTextGap = 6;
+    constexpr int hintGroupGap = 20;
+    const int moveIconX = brandTextX + ui.heading.w + 24;
+    const int moveTextX = moveIconX + hintIconSize + iconTextGap;
+    const int selectIconX = moveTextX + moveTextWidth + hintGroupGap;
+    const int selectTextX = selectIconX + hintIconSize + iconTextGap;
+
+    if (ui.controllerMoveIcon) {
+        SDL_Rect moveIcon = {moveIconX, 38, hintIconSize, hintIconSize};
+        SDL_RenderCopy(r, ui.controllerMoveIcon, nullptr, &moveIcon);
+    }
+    drawTextAt(r, ui.footerFont, "MOVE", moveTextX, 42, muted);
+
+    if (ui.controllerSelectIcon) {
+        SDL_Rect selectIcon = {selectIconX, 38, hintIconSize, hintIconSize};
+        SDL_RenderCopy(r, ui.controllerSelectIcon, nullptr, &selectIcon);
+    }
+    drawTextAt(r, ui.footerFont, "SELECT", selectTextX, 42, muted);
+
+    drawBattery(ui);
+}
 
 void drawBattery(UI& ui) {
     drawWifiStatus(ui);
     if (ui.status.batteryPercent < 0) return;
 
     SDL_Renderer* r = ui.renderer;
-    const int x = 574;
-    const int y = 78;
+    const int x = batteryStatusX(ui);
+    const int y = 42;
 
     SDL_Color color = ui.status.batteryPercent <= 15
         ? SDL_Color{255, 90, 90, 255}
@@ -333,7 +489,10 @@ void drawBattery(UI& ui) {
 
     if (ui.batteryLabel.texture) {
         SDL_Rect dst = {
-            615, y - 2, ui.batteryLabel.w, ui.batteryLabel.h
+            704 - ui.batteryLabel.w,
+            y + (14 - ui.batteryLabel.h) / 2,
+            ui.batteryLabel.w,
+            ui.batteryLabel.h
         };
         SDL_RenderCopy(r, ui.batteryLabel.texture, nullptr, &dst);
     }
@@ -345,27 +504,31 @@ static void drawWifiStatus(UI& ui) {
 
     SDL_SetRenderDrawColor(r, color.r, color.g, color.b, color.a);
 
-    // Compact Wi-Fi indicator matching the battery's blue-gray styling.
+    // Wi-Fi shares the battery/controller header centerline.
+    const int x = batteryStatusX(ui) - 30;
+    const int y = 42;
     const SDL_Point outer[] = {
-        {544, 82}, {548, 79}, {553, 78}, {558, 79}, {562, 82}
+        {x, y + 4}, {x + 4, y + 1}, {x + 9, y}, 
+        {x + 14, y + 1}, {x + 18, y + 4}
     };
     const SDL_Point middle[] = {
-        {548, 86}, {552, 83}, {555, 83}, {559, 86}
+        {x + 4, y + 8}, {x + 8, y + 5},
+        {x + 11, y + 5}, {x + 15, y + 8}
     };
     const SDL_Point inner[] = {
-        {551, 90}, {553, 88}, {556, 90}
+        {x + 7, y + 12}, {x + 9, y + 10}, {x + 12, y + 12}
     };
 
     SDL_RenderDrawLines(r, outer, sizeof(outer) / sizeof(outer[0]));
     SDL_RenderDrawLines(r, middle, sizeof(middle) / sizeof(middle[0]));
     SDL_RenderDrawLines(r, inner, sizeof(inner) / sizeof(inner[0]));
 
-    SDL_Rect dot = {553, 92, 3, 3};
+    SDL_Rect dot = {x + 9, y + 14, 3, 3};
     SDL_RenderFillRect(r, &dot);
 
     if (ui.wifi.status == WifiStatus::Disconnected) {
         SDL_SetRenderDrawColor(r, 255, 90, 90, 255);
-        SDL_RenderDrawLine(r, 544, 78, 562, 95);
+        SDL_RenderDrawLine(r, x, y, x + 18, y + 17);
     }
 }
 
@@ -433,6 +596,12 @@ void closeUI(UI& ui) {
     destroyText(ui.musicNowPlayingPlaylist);
     destroyText(ui.musicNowPlayingTitle);
     if (ui.musicArtwork) SDL_DestroyTexture(ui.musicArtwork);
+    if (ui.brandingEmblem) SDL_DestroyTexture(ui.brandingEmblem);
+    if (ui.homeSelectionFrame) SDL_DestroyTexture(ui.homeSelectionFrame);
+    if (ui.controllerMoveIcon)
+        SDL_DestroyTexture(ui.controllerMoveIcon);
+    if (ui.controllerSelectIcon)
+        SDL_DestroyTexture(ui.controllerSelectIcon);
     for (int i = 0; i < 4; ++i) destroyText(ui.homeLabels[i]);
     for (int i = 0; i < 2; ++i) destroyText(ui.homeComingSoon[i]);
     destroyText(ui.subtitle);
@@ -588,6 +757,25 @@ bool openUI(UI& ui) {
         return false;
     }
 
+    if (!loadControllerIcons(ui)) {
+        closeUI(ui);
+        return false;
+    }
+
+    ui.homeSelectionFrame = createHomeSelectionFrame(ui.renderer);
+    if (!ui.homeSelectionFrame)
+        std::fprintf(stderr, "KiddOS: Selection frame unavailable\\n");
+
+    const char* emblemPath =
+        "/storage/roms/.kiddos-ui-assets/retro-kiddos-emblem.png";
+    ui.brandingEmblem = IMG_LoadTexture(ui.renderer, emblemPath);
+    if (!ui.brandingEmblem) {
+        std::fprintf(stderr, "KiddOS: Branding emblem failed to load: %s\n",
+                     IMG_GetError());
+        closeUI(ui);
+        return false;
+    }
+
     const char* parentIconPaths[6] = {
         "/storage/roms/.kiddos-ui-assets/games.png",
         "/storage/roms/.kiddos-ui-assets/movies.png",
@@ -610,7 +798,7 @@ bool openUI(UI& ui) {
 
     ui.headingFont = TTF_OpenFont(FONT, 38);
     ui.labelFont = TTF_OpenFont(FONT, 20);
-    ui.parentLibraryFont = TTF_OpenFont(FONT, 24);
+    ui.parentLibraryFont = TTF_OpenFont(FONT, 28);
     ui.footerFont = TTF_OpenFont(FONT, 17);
     if (!ui.headingFont || !ui.labelFont || !ui.footerFont ||
         !ui.parentLibraryFont) {
@@ -621,7 +809,7 @@ bool openUI(UI& ui) {
 
     const SDL_Color white = {245, 248, 255, 255};
     const SDL_Color muted = {155, 177, 215, 255};
-    ui.heading = makeText(ui.renderer, ui.headingFont, "Retro KiddOS", white);
+    ui.heading = makeText(ui.renderer, ui.headingFont, "Retro KiddOS", {80, 190, 255, 255});
     ui.subtitle = makeText(ui.renderer, ui.footerFont, "CHOOSE A GAME", muted);
     ui.movieSubtitle = makeText(ui.renderer, ui.footerFont, "CHOOSE A MOVIE", muted);
     ui.movieFooter = makeText(ui.renderer, ui.footerFont,
@@ -657,22 +845,20 @@ bool openUI(UI& ui) {
         "Choose Play to start this game.", muted);
 
     ui.menuHeading = makeText(ui.renderer, ui.headingFont, "SYSTEM MENU", white);
-    ui.menuItems[0] = makeText(ui.renderer, ui.labelFont, "Parent Mode", white);
-    ui.menuItems[1] = makeText(ui.renderer, ui.labelFont, "Shut Down", white);
+    ui.menuItems[0] = makeText(ui.renderer, ui.parentLibraryFont, "Parent Mode", white);
+    ui.menuItems[1] = makeText(ui.renderer, ui.parentLibraryFont, "Shut Down", white);
     ui.menuFooter = makeText(ui.renderer, ui.footerFont, "A  SELECT     B  BACK", muted);
-    ui.confirmHeading = makeText(ui.renderer, ui.headingFont, "SHUT DOWN?", white);
-    ui.confirmBody = makeText(ui.renderer, ui.labelFont,
+    ui.confirmHeading = makeText(ui.renderer, ui.parentLibraryFont, "SHUT DOWN?", white);
+    ui.confirmBody = makeText(ui.renderer, ui.parentLibraryFont,
         "Are you sure you want to turn off the system?", white);
-    ui.confirmFooter = makeText(ui.renderer, ui.footerFont,
-        "A  YES     B  CANCEL", muted);
-    ui.pinPrompt = makeText(ui.renderer, ui.labelFont,
+    ui.pinPrompt = makeText(ui.renderer, ui.parentLibraryFont,
         "ENTER PARENT PIN", white);
     ui.pinFooter = makeText(ui.renderer, ui.footerFont,
         "D-PAD  EDIT     A  UNLOCK     B  BACK", muted);
-    ui.pinError = makeText(ui.renderer, ui.footerFont,
+    ui.pinError = makeText(ui.renderer, ui.parentLibraryFont,
         "INCORRECT PIN - TRY AGAIN", {255, 115, 115, 255});
     ui.parentHeading = makeText(ui.renderer, ui.headingFont,
-        "PARENT MODE", white);
+        "PARENT CENTER", white);
     ui.parentFooter = makeText(ui.renderer, ui.footerFont,
         "UP/DOWN MOVE   A SELECT   B BACK", muted);
     ui.wifiHeading = makeText(ui.renderer, ui.headingFont,

@@ -91,7 +91,7 @@ bool ParentCenterController::assignSelected() {
         return false;
 
     return KiddosLibrary::assign(
-        slots_, category_, static_cast<std::size_t>(slotSelection_),
+        slots_, category_, 0,
         itemReference(items_[index])) && persistSlots();
 }
 
@@ -100,8 +100,7 @@ bool ParentCenterController::clearSelectedSlot() {
         return false;
 
     return KiddosLibrary::clear(
-        slots_, category_, static_cast<std::size_t>(slotSelection_)) &&
-        persistSlots();
+        slots_, category_, 0) && persistSlots();
 }
 
 const KiddosLibrary::Slots& ParentCenterController::slots() const { return slots_; }

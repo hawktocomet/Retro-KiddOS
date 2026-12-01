@@ -28,13 +28,12 @@ bool loadMovies() {
         kRoot, slots, KiddosLibrary::Category::Movies, discovered);
     std::vector<Movie> next;
 
-    for (const auto* item : resolved) {
+    if (resolved[0]) {
+        const auto* item = resolved[0];
         Movie movie;
-        if (item) {
-            movie.title = item->title;
-            movie.path = item->path;
-            movie.artwork = item->artwork;
-        }
+        movie.title = item->title;
+        movie.path = item->path;
+        movie.artwork = item->artwork;
         next.push_back(std::move(movie));
     }
 

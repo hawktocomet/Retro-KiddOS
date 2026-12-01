@@ -33,6 +33,8 @@ NavigationCommand NavigationController::handleAction(KiddosInput::Action action)
                     context_.musicPlayback.previousTrack(context_.ui);
                 if (!changed && context_.musicPlayback.currentTrackIndex() >= 0)
                     SDL_Delay(1200);
+            } else if (context_.navigation.current() == Screen::Multiplayer) {
+                context_.navigation.show(Screen::Home);
             }
             break;
         case KiddosInput::Action::NextSection:
@@ -41,6 +43,8 @@ NavigationCommand NavigationController::handleAction(KiddosInput::Action action)
                     context_.musicPlayback.nextTrack(context_.ui);
                 if (!changed && context_.musicPlayback.currentTrackIndex() >= 0)
                     SDL_Delay(1200);
+            } else if (context_.navigation.current() == Screen::Home) {
+                context_.navigation.show(Screen::Multiplayer);
             }
             break;
         case KiddosInput::Action::Back: handleBack(); break;
@@ -73,7 +77,7 @@ void NavigationController::handleBack() {
                context_.pin.isChanging()) {
         cancelPinChange();
     } else if (screen == Screen::ParentLibrary) {
-        screen = Screen::ParentSlots;
+        screen = Screen::ParentCenter;
     } else if (screen == Screen::ParentSlots) {
         screen = Screen::ParentCenter;
     } else if (screen == Screen::ConfirmShutdown ||
@@ -82,6 +86,8 @@ void NavigationController::handleBack() {
         screen = Screen::SystemMenu;
     } else if (screen == Screen::SystemMenu) {
         context_.navigation.closeSystemMenu();
+    } else if (screen == Screen::Multiplayer) {
+        screen = Screen::Home;
     } else if (screen == Screen::GameInfo) {
         screen = Screen::SelectedGame;
     } else if (screen == Screen::SelectedGame) {
@@ -109,15 +115,23 @@ NavigationCommand NavigationController::handleConfirm() {
         }
     } else if (screen == Screen::Home) {
         if (context_.homeSelected == 0) {
-            screen = Screen::Games;
+            context_.selectedGame = 0;
+            context_.selectedGameAction = 0;
+            if (KiddosServices::games()[0].available)
+                return NavigationCommand::LaunchGame;
         } else if (context_.homeSelected == 1) {
-            screen = Screen::Music;
+            ui.mediaBrowser->movies.selectedRow = 0;
+            ui.mediaBrowser->movies.scrollOffset = 0;
+            return confirmationCommand(
+                Screen::Movies, context_.mediaPlayback.hasMovie(0));
         } else if (context_.homeSelected == 2) {
-            screen = Screen::Movies;
+            if (context_.musicPlayback.playSelectedTrack(ui, 0, 0))
+                screen = Screen::NowPlaying;
         } else if (context_.homeSelected == 3) {
             ui.mediaBrowser->tvShows.selectedRow = 0;
             ui.mediaBrowser->tvShows.scrollOffset = 0;
-            screen = Screen::TVShows;
+            return confirmationCommand(
+                Screen::TVShows, context_.mediaPlayback.hasTVShow(0));
         }
     } else if (screen == Screen::Music) {
         if (context_.musicBrowser.openSelectedPlaylist(
@@ -171,7 +185,8 @@ NavigationCommand NavigationController::handleConfirm() {
         if (menuAction == ParentCenterController::MenuAction::OpenLibrary) {
             context_.parentCenter.openCategory(
                 context_.parentCenter.selectedCategory());
-            screen = Screen::ParentSlots;
+            context_.parentCenter.openLibrary();
+            screen = Screen::ParentLibrary;
         } else if (menuAction == ParentCenterController::MenuAction::OpenWifi) {
             updateWifiStatus(ui);
             ui.wifi.commandError = false;
@@ -189,9 +204,9 @@ NavigationCommand NavigationController::handleConfirm() {
             SDL_Delay(800);
         } else if (context_.parentCenter.librarySelection() == 0) {
             if (context_.parentCenter.clearSelectedSlot())
-                screen = Screen::ParentSlots;
+                screen = Screen::ParentCenter;
         } else if (context_.parentCenter.assignSelected()) {
-            screen = Screen::ParentSlots;
+            screen = Screen::ParentCenter;
         }
     } else if (screen == Screen::WifiSettings) {
         if (ui.wifi.selectedRow == 0) {

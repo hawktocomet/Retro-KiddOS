@@ -87,7 +87,11 @@ deploy_kiddos() {
             return 1
         fi
     done
-    for asset in settings.png lock.png; do
+    if [[ ! -f "$ASSETS_LOCAL/branding/retro-kiddos-emblem.png" ]]; then
+        echo "ERROR: Retro KiddOS branding emblem is missing."
+        return 1
+    fi
+    for asset in settings.png lock.png arrows-move.png circle-letter-a.png; do
         if [[ ! -f "$ASSETS_LOCAL/tabler-icons/$asset" ]]; then
             echo "ERROR: Required Tabler UI icon is missing: $asset"
             return 1
@@ -124,7 +128,10 @@ deploy_kiddos() {
     cp "$ASSETS_LOCAL/cc0-icons/games.png" "$ASSETS_LOCAL/cc0-icons/movies.png" \
        "$ASSETS_LOCAL/cc0-icons/music.png" "$ASSETS_LOCAL/cc0-icons/tv-shows.png" \
        "$WORK/ui-assets/" &&
+    cp "$ASSETS_LOCAL/branding/retro-kiddos-emblem.png" "$WORK/ui-assets/" &&
     cp "$ASSETS_LOCAL/tabler-icons/settings.png" "$ASSETS_LOCAL/tabler-icons/lock.png" \
+       "$ASSETS_LOCAL/tabler-icons/arrows-move.png" \
+       "$ASSETS_LOCAL/tabler-icons/circle-letter-a.png" \
        "$ASSETS_LOCAL/tabler-icons/LICENSE" "$WORK/ui-assets/" || {
         echo "ERROR: Could not assemble UI asset archive."
         rm -rf "$WORK"
@@ -517,7 +524,7 @@ deploy_main() {
         echo "ERROR: Could not extract staged UI asset archive."
         return 1
     fi
-    for asset in games.png movies.png music.png tv-shows.png settings.png lock.png LICENSE; do
+    for asset in games.png movies.png music.png tv-shows.png settings.png lock.png LICENSE retro-kiddos-emblem.png; do
         if [ ! -f "$ASSETS_STAGE_DIR/$asset" ]; then
             echo "ERROR: Extracted UI asset is missing: $asset"
             return 1
@@ -1480,7 +1487,92 @@ echo "Rollback backup: $BACKUP"
 REMOTE_SCRIPT
 }
 
+
+send_file_kiddos() {
+    local SOURCE DEST_DIR REMOTE NAME EXPECTED WORK CHUNK REMOTE_DIR ACTUAL
+    SOURCE="${1:-}"
+    DEST_DIR="${2:-/tmp}"
+    REMOTE="${KIDDOS_DEVICE:-root@192.168.0.89}"
+
+    if [[ -z "$SOURCE" || ! -f "$SOURCE" ]]; then
+        echo "Usage: $0 send LOCAL_FILE [REMOTE_DIRECTORY]"
+        return 1
+    fi
+    if [[ "$DEST_DIR" != /* ]]; then
+        echo "ERROR: Remote directory must be an absolute path."
+        return 1
+    fi
+
+    NAME="$(basename -- "$SOURCE")"
+    EXPECTED="$(sha256sum "$SOURCE" | cut -d ' ' -f 1)"
+    WORK="$(mktemp -d)" || return 1
+    REMOTE_DIR="/tmp/kiddos-send-${$}-$(date +%s)"
+
+    cleanup_send() {
+        ssh "$REMOTE" sh -s -- "$REMOTE_DIR" <<'REMOTE_CLEAN' >/dev/null 2>&1 || true
+rm -rf "$1"
+REMOTE_CLEAN
+        rm -rf "$WORK"
+    }
+
+    echo "Sending $SOURCE to $REMOTE:$DEST_DIR/$NAME"
+    if ! split -b 24000 -d -a 3 "$SOURCE" "$WORK/chunk-"; then
+        rm -rf "$WORK"
+        return 1
+    fi
+
+    if ! ssh "$REMOTE" sh -s -- "$REMOTE_DIR" <<'REMOTE_PREP'
+mkdir -p "$1/parts"
+REMOTE_PREP
+    then
+        rm -rf "$WORK"
+        return 1
+    fi
+
+    for CHUNK in "$WORK"/chunk-*; do
+        echo "Sending $(basename "$CHUNK")"
+        if ! scp -q "$CHUNK" "$REMOTE:$REMOTE_DIR/parts/"; then
+            echo "ERROR: Chunk transfer failed."
+            cleanup_send
+            return 1
+        fi
+    done
+
+    ACTUAL="$(ssh "$REMOTE" sh -s -- "$REMOTE_DIR" "$DEST_DIR" "$NAME" "$EXPECTED" <<'REMOTE_INSTALL'
+STAGE="$1"
+DIR="$2"
+NAME="$3"
+EXPECTED="$4"
+TMP="$STAGE/payload"
+TARGET="$DIR/$NAME"
+
+cat "$STAGE"/parts/chunk-* > "$TMP" || exit 1
+GOT="$(sha256sum "$TMP" | cut -d ' ' -f 1)"
+[ "$GOT" = "$EXPECTED" ] || exit 1
+mkdir -p "$DIR" || exit 1
+mv -f "$TMP" "$TARGET" || exit 1
+chmod 755 "$TARGET" || exit 1
+GOT="$(sha256sum "$TARGET" | cut -d ' ' -f 1)"
+[ "$GOT" = "$EXPECTED" ] || exit 1
+printf '%s\n' "$GOT"
+REMOTE_INSTALL
+)"
+    if [[ $? -ne 0 || "$ACTUAL" != "$EXPECTED" ]]; then
+        echo "ERROR: Remote assembly or checksum verification failed."
+        cleanup_send
+        return 1
+    fi
+
+    cleanup_send
+    echo "TRANSFER SUCCESS: $REMOTE:$DEST_DIR/$NAME"
+    echo "SHA-256: $ACTUAL"
+}
+
 case "${1:-}" in
+    send)
+        send_file_kiddos "${2:-}" "${3:-/tmp}"
+        ;;
+
     hardware-deploy)
         hardware_deploy_kiddos
         ;;

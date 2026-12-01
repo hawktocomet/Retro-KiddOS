@@ -92,7 +92,7 @@ void drawMusicPlaylist(UI& ui) {
             SDL_SetRenderDrawColor(r, 80, 190, 255, 255);
             SDL_RenderDrawRect(r, &item);
         }
-        drawWifiLine(r, ui.labelFont,
+        drawTextAt(r, ui.labelFont,
                      tracks[static_cast<std::size_t>(index)].title,
                      94, item.y + 10,
                      index == ui.mediaBrowser->musicTracks.selectedRow ? white : muted);

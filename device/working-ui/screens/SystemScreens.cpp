@@ -4,74 +4,123 @@
 #include "../ui/UI.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
 
+static void drawSystemRoundedRect(SDL_Renderer* r, const SDL_Rect& rect,
+                                  int radius) {
+    radius = std::max(0, std::min(radius,
+        std::min(rect.w, rect.h) / 2));
+
+    for (int row = 0; row < rect.h; ++row) {
+        const int edge = std::min(row, rect.h - 1 - row);
+        int inset = 0;
+
+        if (edge < radius) {
+            const int dy = radius - edge;
+            inset = radius - static_cast<int>(
+                std::floor(std::sqrt(radius * radius - dy * dy)));
+        }
+
+        SDL_RenderDrawLine(r, rect.x + inset, rect.y + row,
+                           rect.x + rect.w - 1 - inset, rect.y + row);
+    }
+}
+
 void drawSystemMenu(UI& ui, int selected) {
     SDL_Renderer* r = ui.renderer;
     drawSimplePanel(r);
-    drawText(r, ui.heading, 360, 105);
-    drawText(r, ui.menuHeading, 360, 245);
-    drawBattery(ui);
+    drawKiddosHeader(ui);
+    drawText(r, ui.menuHeading, 360, 175);
 
     for (int i = 0; i < 2; ++i) {
-        SDL_Rect item = {170, 320 + i * 105, 380, 82};
-        SDL_SetRenderDrawColor(r, 28, 38, 68, 255);
-        SDL_RenderFillRect(r, &item);
+        const SDL_Rect item = {32, 270 + i * 112, 656, 88};
+
         if (i == selected) {
-            SDL_SetRenderDrawColor(r, 80, 190, 255, 255);
-            for (int n = 0; n < 4; ++n) {
-                SDL_Rect outline = {item.x - n, item.y - n,
-                                    item.w + n * 2, item.h + n * 2};
-                SDL_RenderDrawRect(r, &outline);
-            }
+            SDL_SetRenderDrawColor(r, 42, 58, 88, 255);
+        } else {
+            SDL_SetRenderDrawColor(r, 28, 38, 68, 255);
         }
-        drawText(r, ui.menuItems[i], 360, item.y + 25);
+
+        drawSystemRoundedRect(r, item, 14);
+        drawText(r, ui.menuItems[i], 360,
+                 item.y + (item.h - ui.menuItems[i].h) / 2);
     }
-    drawText(r, ui.menuFooter, 360, 625);
+
+    SDL_RenderPresent(r);
+}
+
+void drawMultiplayer(UI& ui) {
+    SDL_Renderer* r = ui.renderer;
+    drawSimplePanel(r);
+    drawKiddosHeader(ui);
+
+    const SDL_Color white = {245, 248, 255, 255};
+    const SDL_Color blue = {80, 190, 255, 255};
+    const SDL_Color muted = {155, 177, 215, 255};
+
+    drawTextAt(r, ui.headingFont, "PLAY TOGETHER", 206, 205, blue);
+    drawTextAt(r, ui.labelFont, "Connect with nearby Retro Pixel players",
+               126, 310, white);
+    drawTextAt(r, ui.footerFont, "MULTIPLAYER SETUP IN PROGRESS",
+               192, 390, muted);
+    drawTextAt(r, ui.footerFont, "L  HOME     B  BACK",
+               250, 620, muted);
+
     SDL_RenderPresent(r);
 }
 
 void drawShutdownConfirm(UI& ui) {
     SDL_Renderer* r = ui.renderer;
     drawSimplePanel(r);
-    drawText(r, ui.heading, 360, 105);
-    drawText(r, ui.confirmHeading, 360, 245);
-    drawBattery(ui);
-    drawText(r, ui.confirmBody, 360, 345);
-    drawText(r, ui.confirmFooter, 360, 625);
+    drawKiddosHeader(ui);
+    drawText(r, ui.confirmHeading, 360, 205);
+    drawText(r, ui.confirmBody, 360, 295);
+
+    const SDL_Rect yes = {72, 420, 272, 104};
+    const SDL_Rect cancel = {376, 420, 272, 104};
+
+    SDL_SetRenderDrawColor(r, 42, 58, 88, 255);
+    drawSystemRoundedRect(r, yes, 14);
+    SDL_SetRenderDrawColor(r, 28, 38, 68, 255);
+    drawSystemRoundedRect(r, cancel, 14);
+
+    const SDL_Color white = {245, 248, 255, 255};
+    drawTextAt(r, ui.parentLibraryFont, "A  YES",
+               yes.x + 82, yes.y + 36, white);
+    drawTextAt(r, ui.parentLibraryFont, "B  CANCEL",
+               cancel.x + 58, cancel.y + 36, white);
     SDL_RenderPresent(r);
 }
 
 void drawPinEntry(UI& ui, const char* digits, int position, bool error) {
     SDL_Renderer* r = ui.renderer;
     drawSimplePanel(r);
-    drawText(r, ui.heading, 360, 105);
-    drawText(r, ui.pinPrompt, 360, 245);
-    drawBattery(ui);
+    drawKiddosHeader(ui);
+    drawText(r, ui.pinPrompt, 360, 205);
 
     for (int i = 0; i < 4; ++i) {
-        SDL_Rect box = {190 + i * 90, 330, 70, 90};
-        SDL_SetRenderDrawColor(r, 28, 38, 68, 255);
-        SDL_RenderFillRect(r, &box);
+        const SDL_Rect box = {136 + i * 112, 310, 88, 112};
 
         if (i == position) {
-            SDL_SetRenderDrawColor(r, 80, 190, 255, 255);
-            for (int n = 0; n < 4; ++n) {
-                SDL_Rect outline = {box.x - n, box.y - n,
-                                    box.w + n * 2, box.h + n * 2};
-                SDL_RenderDrawRect(r, &outline);
-            }
+            SDL_SetRenderDrawColor(r, 42, 58, 88, 255);
+        } else {
+            SDL_SetRenderDrawColor(r, 28, 38, 68, 255);
         }
+
+        drawSystemRoundedRect(r, box, 14);
 
         char digitText[2] = {digits[i], '\0'};
         SDL_Color digitColor = {245, 248, 255, 255};
         SDL_Surface* digitSurface =
-            TTF_RenderUTF8_Blended(ui.labelFont, digitText, digitColor);
+            TTF_RenderUTF8_Blended(ui.headingFont, digitText, digitColor);
+
         if (digitSurface) {
             SDL_Texture* digitTexture =
                 SDL_CreateTextureFromSurface(r, digitSurface);
+
             if (digitTexture) {
                 SDL_Rect digitRect = {
                     box.x + (box.w - digitSurface->w) / 2,
@@ -79,14 +128,15 @@ void drawPinEntry(UI& ui, const char* digits, int position, bool error) {
                     digitSurface->w,
                     digitSurface->h
                 };
+
                 SDL_RenderCopy(r, digitTexture, nullptr, &digitRect);
                 SDL_DestroyTexture(digitTexture);
             }
+
             SDL_FreeSurface(digitSurface);
         }
     }
 
     if (error) drawText(r, ui.pinError, 360, 485);
-    drawText(r, ui.pinFooter, 360, 625);
     SDL_RenderPresent(r);
 }

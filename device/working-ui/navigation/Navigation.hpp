@@ -7,6 +7,7 @@ namespace KiddosNavigation {
 
 enum Screen {
     Home,
+    Multiplayer,
     Games,
     Music,
     MusicPlaylist,

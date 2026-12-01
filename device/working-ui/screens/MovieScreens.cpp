@@ -45,7 +45,7 @@ void drawMovies(UI& ui) {
                 SDL_RenderCopy(r, ui.movieImages[i], nullptr, &image);
             }
         } else {
-            drawWifiLine(r, ui.footerFont, "NO ARTWORK",
+            drawTextAt(r, ui.footerFont, "NO ARTWORK",
                          tile.x + 70, tile.y + 85, muted);
         }
 

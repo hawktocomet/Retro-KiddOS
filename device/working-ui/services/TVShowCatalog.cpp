@@ -29,14 +29,13 @@ bool loadTVShows() {
         kRoot, slots, KiddosLibrary::Category::TVShows, discovered);
     std::vector<TVShow> next;
 
-    for (const auto* item : resolved) {
+    if (resolved[0]) {
+        const auto* item = resolved[0];
         TVShow show;
-        if (item) {
-            show.title = item->title;
-            show.directory = item->path;
-            show.artwork = item->artwork;
-            show.episodes = item->files;
-        }
+        show.title = item->title;
+        show.directory = item->path;
+        show.artwork = item->artwork;
+        show.episodes = item->files;
         next.push_back(std::move(show));
     }
 

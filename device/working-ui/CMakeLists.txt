@@ -13,7 +13,8 @@ set(KIDDOS_SOURCES
     main.cpp
     app/Application.cpp
     ui/UI.cpp
-    screens/GameScreens.cpp
+    screens/GameLibraryScreen.cpp
+    screens/HomeScreen.cpp
     screens/MovieScreens.cpp
     screens/MusicScreens.cpp
     screens/TVShowScreens.cpp
@@ -29,6 +30,8 @@ set(KIDDOS_SOURCES
     services/MusicLauncher.cpp
     services/TVShowLauncher.cpp
     services/GameLauncher.cpp
+    services/MultiplayerCatalog.cpp
+    services/MultiplayerInventory.cpp
     services/BatteryService.cpp
     services/WifiService.cpp
     services/PowerService.cpp

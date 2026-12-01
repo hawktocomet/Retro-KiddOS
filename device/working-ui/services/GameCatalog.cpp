@@ -31,7 +31,7 @@ bool loadGameSlots() {
 
     std::array<Game, 4> next{};
     for (std::size_t i = 0; i < next.size(); ++i) {
-        if (resolved[i]) {
+        if (i == 0 && resolved[i]) {
             const auto& item = *resolved[i];
             next[i].name = item.title;
             next[i].rom = item.path;

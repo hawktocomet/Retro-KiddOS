@@ -4,41 +4,55 @@
 #include "../ui/UI.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
 
 #include "../services/WifiService.hpp"
 
+static void drawWifiRoundedRect(SDL_Renderer* r, const SDL_Rect& rect,
+                                int radius) {
+    radius = std::max(0, std::min(radius,
+        std::min(rect.w, rect.h) / 2));
+
+    for (int row = 0; row < rect.h; ++row) {
+        const int edge = std::min(row, rect.h - 1 - row);
+        int inset = 0;
+        if (edge < radius) {
+            const int dy = radius - edge;
+            inset = radius - static_cast<int>(
+                std::floor(std::sqrt(radius * radius - dy * dy)));
+        }
+        SDL_RenderDrawLine(r, rect.x + inset, rect.y + row,
+                           rect.x + rect.w - 1 - inset, rect.y + row);
+    }
+}
+
 void drawWifiSettings(UI& ui) {
     SDL_Renderer* r = ui.renderer;
     drawSimplePanel(r);
-    drawText(r, ui.heading, 360, 85);
-    drawText(r, ui.wifiHeading, 360, 155);
-    drawText(r, ui.wifiConnectionLabel, 360, 220);
+    drawKiddosHeader(ui);
+    drawText(r, ui.wifiHeading, 360, 112);
+    drawText(r, ui.wifiConnectionLabel, 360, 165);
 
     const SDL_Color normal = {235, 240, 250, 255};
     const SDL_Color muted = {165, 180, 200, 255};
-    const int rowHeight = 32;
-    constexpr int visibleRows = 8;
+    constexpr int rowHeight = 112;
+    constexpr int visibleRows = 4;
 
     for (int visible = 0; visible < visibleRows; ++visible) {
         const int index = ui.wifi.scrollOffset + visible;
         const int itemCount = 2 + static_cast<int>(ui.wifi.networks.size());
         if (index >= itemCount) break;
 
-        SDL_Rect row = {78, 250 + visible * rowHeight, 564, 28};
+        SDL_Rect row = {32, 205 + visible * rowHeight, 656, 108};
 
-        if (index == ui.wifi.selectedRow) {
-            SDL_SetRenderDrawColor(r, 65, 165, 235, 255);
-            for (int n = 0; n < 2; ++n) {
-                SDL_Rect outline = {
-                    row.x - n, row.y - n,
-                    row.w + n * 2, row.h + n * 2
-                };
-                SDL_RenderDrawRect(r, &outline);
-            }
-        }
+        if (index == ui.wifi.selectedRow)
+            SDL_SetRenderDrawColor(r, 42, 58, 88, 255);
+        else
+            SDL_SetRenderDrawColor(r, 28, 38, 68, 255);
+        drawWifiRoundedRect(r, row, 9);
 
         std::string label;
         if (index == 0) {
@@ -55,19 +69,21 @@ void drawWifiSettings(UI& ui) {
                 label += "   CONNECTED";
         }
 
-        drawWifiLine(r, ui.labelFont, label, row.x + 14, row.y + 5,
-                     index == ui.wifi.selectedRow ? normal : muted);
+        int textHeight = 0;
+        TTF_SizeUTF8(ui.parentLibraryFont, label.c_str(), nullptr,
+                     &textHeight);
+        drawTextAt(r, ui.parentLibraryFont, label, row.x + 20,
+                   row.y + (row.h - textHeight) / 2,
+                   index == ui.wifi.selectedRow ? normal : muted);
     }
 
     if (!ui.wifi.listMessage.empty()) {
         int messageWidth = 0;
         TTF_SizeUTF8(ui.footerFont, ui.wifi.listMessage.c_str(),
                      &messageWidth, nullptr);
-        drawWifiLine(r, ui.footerFont, ui.wifi.listMessage,
-                     (720 - messageWidth) / 2, 540, muted);
+        drawTextAt(r, ui.footerFont, ui.wifi.listMessage,
+                     (720 - messageWidth) / 2, 665, muted);
     }
-    drawBattery(ui);
-    drawText(r, ui.wifiFooter, 360, 625);
     SDL_RenderPresent(r);
 }
 
@@ -155,7 +171,7 @@ void drawWifiPassword(UI& ui) {
                         int y, SDL_Color color) {
         int w = 0, h = 0;
         if (TTF_SizeUTF8(font, value.c_str(), &w, &h) == 0)
-            drawWifiLine(r, font, value, (720 - w) / 2, y, color);
+            drawTextAt(r, font, value, (720 - w) / 2, y, color);
     };
 
     const SDL_Color white = {245,248,255,255};
@@ -199,7 +215,7 @@ void drawWifiPassword(UI& ui) {
             TTF_Font* font = actions ? ui.footerFont : ui.labelFont;
             int tw = 0, th = 0;
             if (TTF_SizeUTF8(font, label.c_str(), &tw, &th) == 0)
-                drawWifiLine(r, font, label,
+                drawTextAt(r, font, label,
                     rect.x + (rect.w - tw) / 2,
                     rect.y + (rect.h - th) / 2, white);
         }

@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 hawktocomet
+
+#pragma once
+
+#include <string>
+
+namespace KiddosMultiplayer {
+
+enum class DirectLinkRole {
+    Host,
+    Client
+};
+
+struct DirectLinkConfig {
+    DirectLinkRole role = DirectLinkRole::Host;
+    std::string interfaceName = "p2p0";
+    std::string ssid = "RetroPixelDirect";
+    std::string passphrase = "12345678";
+    std::string localAddress;
+    std::string peerAddress;
+    std::string wpaConfig;
+};
+
+DirectLinkConfig makeDirectLinkConfig(DirectLinkRole role);
+
+// Runtime operations are implemented separately from the configuration
+// builder so the latter can be tested on a development host.
+struct DirectLinkSession {
+    int processId = -1;
+    std::string configPath;
+    std::string logPath;
+    std::string localAddress;
+    std::string peerAddress;
+    std::string interfaceName;
+    bool interfaceWasUp = false;
+    bool active = false;
+};
+
+bool startDirectLink(DirectLinkSession& session, DirectLinkRole role);
+void stopDirectLink(DirectLinkSession& session);
+bool directLinkIsReady(DirectLinkSession& session);
+
+} // namespace KiddosMultiplayer

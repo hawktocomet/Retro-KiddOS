@@ -24,6 +24,10 @@ struct UI {
     SDL_Joystick* joystick = nullptr;
     SDL_Texture* images[4] = {};
     SDL_Texture* homeIcons[4] = {};
+    SDL_Texture* brandingEmblem = nullptr;
+    SDL_Texture* homeSelectionFrame = nullptr;
+    SDL_Texture* controllerMoveIcon = nullptr;
+    SDL_Texture* controllerSelectIcon = nullptr;
     SDL_Texture* parentMenuIcons[6] = {};
     SDL_Texture* movieImages[4] = {};
     SDL_Texture* tvImages[4] = {};
@@ -64,9 +68,10 @@ Text makeText(SDL_Renderer* renderer, TTF_Font* font,
               const char* value, SDL_Color color);
 void destroyText(Text& text);
 void drawText(SDL_Renderer* renderer, const Text& text, int centerX, int y);
-void drawWifiLine(SDL_Renderer* renderer, TTF_Font* font,
+void drawTextAt(SDL_Renderer* renderer, TTF_Font* font,
                   const std::string& value, int x, int y, SDL_Color color);
 void drawBattery(UI& ui);
+void drawKiddosHeader(UI& ui);
 void drawSimplePanel(SDL_Renderer* renderer);
 
 bool openUI(UI& ui);
@@ -91,6 +96,7 @@ void refreshGameArtwork(UI& ui);
 void refreshMediaArtwork(UI& ui);
 
 void drawHome(UI& ui, int selected);
+void drawMultiplayer(UI& ui);
 void drawUI(UI& ui, int selected);
 void drawMovies(UI& ui);
 void drawTVShows(UI& ui);

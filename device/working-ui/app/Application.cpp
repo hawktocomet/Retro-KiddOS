@@ -226,6 +226,7 @@ int Application::run() {
                     }
                 }
                 if (screen == Home) drawHome(ui, homeSelected);
+                else if (screen == Multiplayer) drawMultiplayer(ui);
                 else if (screen == Games) drawUI(ui, selected);
                 else if (screen == Movies) drawMovies(ui);
                 else if (screen == TVShows) drawTVShows(ui);
@@ -268,19 +269,19 @@ int Application::run() {
         if (running && launch && KiddosServices::games()[selected].available) {
             if (!KiddosServices::launchGame(KiddosServices::games()[selected]))
                 SDL_Delay(1500);
-            screen = Games;
+            screen = Home;
         }
         if (running && launchTVShow) {
             if (!mediaPlaybackWorkflow.launchTVShow(
                     mediaBrowser_.tvShows.selectedRow))
                 SDL_Delay(1500);
-            screen = TVShows;
+            screen = Home;
         }
         if (running && launchMovie) {
             if (!mediaPlaybackWorkflow.launchMovie(
                     mediaBrowser_.movies.selectedRow))
                 SDL_Delay(1500);
-            screen = Movies;
+            screen = Home;
         }
     }
 
