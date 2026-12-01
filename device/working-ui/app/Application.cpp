@@ -30,6 +30,7 @@
 #include "../services/MusicWorkflow.hpp"
 #include "../services/PowerService.hpp"
 #include "../services/LibraryData.hpp"
+#include "../services/MultiplayerSession.hpp"
 #include <filesystem>
 #include <vector>
 
@@ -73,6 +74,8 @@ int Application::run() {
 
     KiddosInput::GamepadChordMonitor gamepadChordMonitor;
     KiddosServices::HardwareServiceClient hardwareService;
+    KiddosMultiplayer::MultiplayerSession multiplayerSession;
+    bool multiplayerActive = false;
 
     if (!parentCenter.initialize())
         std::fprintf(stderr, "KiddOS: native Parent Center slots unavailable or invalid.\n");
@@ -171,6 +174,18 @@ int Application::run() {
                 }
             }
 
+            // Entering Play Together starts discovery; leaving it tears down
+            // only KiddOS's own direct-link session and its child process.
+            if (screen == Multiplayer) {
+                if (!multiplayerActive) {
+                    multiplayerSession.start();
+                    multiplayerActive = true;
+                }
+            } else if (multiplayerActive) {
+                multiplayerSession.stop();
+                multiplayerActive = false;
+            }
+
             // Keep the hardware service informed while Now Playing is active.
             const auto heartbeatNow = std::chrono::steady_clock::now();
             if (running && screen == NowPlaying) {
@@ -226,7 +241,7 @@ int Application::run() {
                     }
                 }
                 if (screen == Home) drawHome(ui, homeSelected);
-                else if (screen == Multiplayer) drawMultiplayer(ui);
+                else if (screen == Multiplayer) drawMultiplayer(ui, multiplayerSession.status());
                 else if (screen == Games) drawUI(ui, selected);
                 else if (screen == Movies) drawMovies(ui);
                 else if (screen == TVShows) drawTVShows(ui);
@@ -252,6 +267,11 @@ int Application::run() {
                 else drawShutdownConfirm(ui);
                 SDL_Delay(16);
             }
+        }
+
+        if (multiplayerActive) {
+            multiplayerSession.stop();
+            multiplayerActive = false;
         }
 
         if (hardwareMusicActive) {
