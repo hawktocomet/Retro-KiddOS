@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 #include <string>
 #include <sys/types.h>
+#include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <vector>
