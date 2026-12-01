@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <sys/stat.h>
 #include <string>
+#include <sstream>
 #include <thread>
 #include <sys/types.h>
 #include <signal.h>
@@ -66,7 +67,7 @@ bool writeNetplayOverride(std::string& path) {
 }
 
 bool waitForHostNetplayListener(std::chrono::seconds timeout) {
-    constexpr char PortHex[] = "D8BB"; // TCP 55435
+    constexpr char PortHex[] = "D88B"; // TCP 55435
     const auto deadline = std::chrono::steady_clock::now() + timeout;
     while (std::chrono::steady_clock::now() < deadline) {
         std::ifstream tcp("/proc/net/tcp");
