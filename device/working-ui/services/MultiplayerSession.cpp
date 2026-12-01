@@ -25,6 +25,7 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <thread>
+#include <utility>
 #include <unistd.h>
 #include <vector>
 
@@ -351,6 +352,7 @@ void MultiplayerSession::run() {
                 scanInventory(hostId, catalog());
             std::vector<Peer> peers;
             std::vector<GameDefinition> lastSharedGames;
+            std::size_t lastPeerCount = 0;
 
             publish(SessionState::Hosting, 1, 1,
                     "PLAYER 1  •  WAITING FOR FRIENDS");
@@ -442,16 +444,20 @@ void MultiplayerSession::run() {
                     sharedGames = resolveSharedGames(inventories);
                 }
 
-                if (sharedGames.size() != lastSharedGames.size() ||
+                const bool sharedGamesChanged =
+                    sharedGames.size() != lastSharedGames.size() ||
                     !std::equal(sharedGames.begin(), sharedGames.end(),
                         lastSharedGames.begin(),
                         [](const GameDefinition& a,
-                           const GameDefinition& b) { return a.id == b.id; })) {
+                           const GameDefinition& b) { return a.id == b.id; });
+                if (allInventoriesReady &&
+                    (sharedGamesChanged || peers.size() != lastPeerCount)) {
                     const std::string message = makeGamesLine(sharedGames);
                     for (auto& peer : peers)
                         if (peer.hasInventory) sendLine(peer.fd, message);
-                    lastSharedGames = sharedGames;
                 }
+                if (sharedGamesChanged) lastSharedGames = sharedGames;
+                lastPeerCount = peers.size();
 
                 {
                     std::lock_guard<std::mutex> lock(mutex_);
@@ -573,9 +579,15 @@ void MultiplayerSession::run() {
                 std::to_string(assignment.playerNumber));
 
     std::string input;
-    while (!stopRequested_.load() && directLinkIsReady(link_)) {
+    auto lastPeerCheck = std::chrono::steady_clock::now();
+    while (!stopRequested_.load()) {
         pollfd item{control, static_cast<short>(POLLIN | POLLHUP | POLLERR), 0};
         const int ready = poll(&item, 1, 180);
+        const auto now = std::chrono::steady_clock::now();
+        if (now - lastPeerCheck >= std::chrono::seconds(3)) {
+            lastPeerCheck = now;
+            if (!directLinkIsReady(link_)) break;
+        }
         if (ready < 0 && errno != EINTR) break;
         if (item.revents & (POLLHUP | POLLERR)) break;
 
