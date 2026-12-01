@@ -9,9 +9,11 @@
 #include <chrono>
 #include <cstdio>
 #include <fcntl.h>
+#include <fstream>
 #include <cstdlib>
 #include <sys/stat.h>
 #include <string>
+#include <thread>
 #include <sys/types.h>
 #include <signal.h>
 #include <sys/wait.h>
@@ -63,9 +65,32 @@ bool writeNetplayOverride(std::string& path) {
     return true;
 }
 
+bool waitForHostNetplayListener(std::chrono::seconds timeout) {
+    constexpr char PortHex[] = "D8BB"; // TCP 55435
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (std::chrono::steady_clock::now() < deadline) {
+        std::ifstream tcp("/proc/net/tcp");
+        std::string line;
+        std::getline(tcp, line); // header
+        while (std::getline(tcp, line)) {
+            std::istringstream fields(line);
+            std::string slot, local, remote, state;
+            if (fields >> slot >> local >> remote >> state) {
+                const auto colon = local.rfind(':');
+                if (colon != std::string::npos &&
+                    local.substr(colon + 1) == PortHex && state == "0A")
+                    return true;
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    return false;
+}
+
 } // namespace
 
-bool launchGame(const GameDefinition& game, bool host) {
+bool launchGame(const GameDefinition& game, bool host,
+                const std::function<void()>& onHostReady) {
     if (access(RetroArch, X_OK) != 0 ||
         access(Config, R_OK) != 0 ||
         access(game.corePath.c_str(), R_OK) != 0 ||
@@ -120,6 +145,30 @@ bool launchGame(const GameDefinition& game, bool host) {
         argv.push_back(nullptr);
         execv(RetroArch, argv.data());
         _exit(127);
+    }
+
+    if (host) {
+        if (!waitForHostNetplayListener(std::chrono::seconds(15))) {
+            std::fprintf(stderr,
+                "KiddOS: RetroArch did not open netplay port %u in time\\n",
+                NetplayPort);
+            kill(child, SIGTERM);
+            const auto deadline = std::chrono::steady_clock::now() +
+                                  std::chrono::seconds(2);
+            while (std::chrono::steady_clock::now() < deadline) {
+                const pid_t result = waitpid(child, &status, WNOHANG);
+                if (result == child) {
+                    unlink(bypassPath.c_str());
+                    return false;
+                }
+                usleep(20000);
+            }
+            kill(child, SIGKILL);
+            while (waitpid(child, &status, 0) < 0 && errno == EINTR) {}
+            unlink(bypassPath.c_str());
+            return false;
+        }
+        if (onHostReady) onHostReady();
     }
 
     // Keep the established Start+Select double-chord available while
