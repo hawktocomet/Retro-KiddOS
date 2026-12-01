@@ -345,7 +345,7 @@ void MultiplayerSession::stop() {
 void MultiplayerSession::run() {
     publish(SessionState::Joining, 0, 0, "LOOKING FOR AN EXISTING GAME...");
     bool clientLinkStarted =
-        startDirectLink(link_, DirectLinkRole::Client, 4000);
+        startDirectLink(link_, DirectLinkRole::Client, 4000, &stopRequested_);
 
     // When two devices start together, both first look for an existing host.
     // A short random stagger makes one retry first; the other remains in
@@ -357,11 +357,12 @@ void MultiplayerSession::run() {
             stopRequested_, std::chrono::milliseconds(stagger));
         if (!stopRequested_.load())
             clientLinkStarted =
-                startDirectLink(link_, DirectLinkRole::Client, 7000);
+                startDirectLink(link_, DirectLinkRole::Client, 7000, &stopRequested_);
     }
 
     if (!clientLinkStarted && !stopRequested_.load() &&
-        startDirectLink(link_, DirectLinkRole::Host)) {
+        startDirectLink(link_, DirectLinkRole::Host, 10000,
+                        &stopRequested_)) {
         const int registration = createRegistrationServerSocket(
             RegistrationPort, "10.0.0.1");
         const int listener = createControlListener();
