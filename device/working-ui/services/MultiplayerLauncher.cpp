@@ -6,6 +6,7 @@
 #include "../input/GamepadChordMonitor.hpp"
 
 #include <cerrno>
+#include <chrono>
 #include <cstdio>
 #include <fcntl.h>
 #include <cstdlib>
@@ -122,6 +123,7 @@ bool launchGame(const GameDefinition& game, bool host) {
     KiddosInput::GamepadChordMonitor chordMonitor;
     int status = 0;
     bool requestedExit = false;
+    std::chrono::steady_clock::time_point forceExitAt{};
     for (;;) {
         const pid_t result = waitpid(child, &status, WNOHANG);
         if (result == child) break;
@@ -133,7 +135,15 @@ bool launchGame(const GameDefinition& game, bool host) {
 
         if (!requestedExit && chordMonitor.pollDoubleChord(true)) {
             requestedExit = true;
+            forceExitAt = std::chrono::steady_clock::now() +
+                          std::chrono::seconds(2);
             kill(child, SIGTERM);
+        } else if (requestedExit &&
+                   std::chrono::steady_clock::now() >= forceExitAt) {
+            // Do not leave the child trapped in the foreground if it ignores
+            // the graceful exit signal.
+            kill(child, SIGKILL);
+            forceExitAt = std::chrono::steady_clock::time_point::max();
         }
         usleep(16000);
     }
