@@ -19,6 +19,7 @@
 #include <net/if.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <random>
 #include <sstream>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
@@ -342,7 +343,25 @@ void MultiplayerSession::stop() {
 }
 
 void MultiplayerSession::run() {
-    if (startDirectLink(link_, DirectLinkRole::Host)) {
+    publish(SessionState::Joining, 0, 0, "LOOKING FOR AN EXISTING GAME...");
+    bool clientLinkStarted =
+        startDirectLink(link_, DirectLinkRole::Client, 4000);
+
+    // When two devices start together, both first look for an existing host.
+    // A short random stagger makes one retry first; the other remains in
+    // client mode long enough to discover and join the first access point.
+    if (!clientLinkStarted && !stopRequested_.load()) {
+        std::random_device random;
+        const unsigned int stagger = 100 + (random() % 500);
+        waitForStopOrDelay(
+            stopRequested_, std::chrono::milliseconds(stagger));
+        if (!stopRequested_.load())
+            clientLinkStarted =
+                startDirectLink(link_, DirectLinkRole::Client, 7000);
+    }
+
+    if (!clientLinkStarted && !stopRequested_.load() &&
+        startDirectLink(link_, DirectLinkRole::Host)) {
         const int registration = createRegistrationServerSocket(
             RegistrationPort, "10.0.0.1");
         const int listener = createControlListener();
@@ -532,13 +551,13 @@ void MultiplayerSession::run() {
 
     if (stopRequested_.load()) return;
 
-    publish(SessionState::Joining, 0, 0, "JOINING PLAYER 1...");
-    if (!startDirectLink(link_, DirectLinkRole::Client)) {
-        if (!stopRequested_.load())
-            publish(SessionState::Failed, 0, 0, "NO PLAYER FOUND");
+    if (stopRequested_.load()) return;
+    if (!clientLinkStarted) {
+        publish(SessionState::Failed, 0, 0, "NO PLAYER FOUND");
         return;
     }
 
+    publish(SessionState::Joining, 0, 0, "JOINING PLAYER 1...");
     const std::string mac = interfaceMacAddress("p2p0");
     RegistrationResponse assignment;
     for (int attempt = 0; attempt < 12 && !stopRequested_.load(); ++attempt) {
