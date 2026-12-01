@@ -96,10 +96,12 @@ void drawMultiplayer(
         }
         if (status.state == KiddosMultiplayer::SessionState::Connected)
             drawTextAt(r, ui.footerFont, "WAIT FOR THE HOST TO CHOOSE",
-                       205, 600, muted);
+                       205, 592, muted);
         else
             drawTextAt(r, ui.footerFont, "UP / DOWN  SELECT     A  PLAY",
-                       180, 600, muted);
+                       180, 592, muted);
+        drawTextAt(r, ui.footerFont, "L  HOME     B  BACK",
+                   250, 630, muted);
     } else if (status.state == KiddosMultiplayer::SessionState::Searching ||
                status.state == KiddosMultiplayer::SessionState::Joining) {
         drawTextAt(r, ui.footerFont, "KEEP THE OTHER DEVICE NEARBY",
