@@ -321,6 +321,10 @@ bool MultiplayerSession::launchSelected() {
     return true;
 }
 
+void MultiplayerSession::markHostReady() {
+    hostReadyRequested_.store(true);
+}
+
 std::optional<GameDefinition> MultiplayerSession::takeLaunchRequest() {
     std::lock_guard<std::mutex> lock(mutex_);
     auto result = pendingLaunch_;
@@ -335,6 +339,8 @@ void MultiplayerSession::start() {
         std::lock_guard<std::mutex> lock(mutex_);
         requestedLaunchId_.clear();
         pendingLaunch_.reset();
+        preparedLaunch_.reset();
+        hostReadyRequested_.store(false);
     }
     publish(SessionState::Searching, 0, 0, "FINDING PLAYERS...");
     worker_ = std::thread(&MultiplayerSession::run, this);
@@ -347,6 +353,8 @@ void MultiplayerSession::stop() {
         std::lock_guard<std::mutex> lock(mutex_);
         requestedLaunchId_.clear();
         pendingLaunch_.reset();
+        preparedLaunch_.reset();
+        hostReadyRequested_.store(false);
     }
     publish(SessionState::Idle, 0, 0, "PRESS R TO PLAY TOGETHER");
 }
@@ -524,6 +532,11 @@ void MultiplayerSession::run() {
                                 : "NO GAMES MATCH ON EVERY DEVICE"));
                 }
 
+                if (hostReadyRequested_.exchange(false)) {
+                    for (auto& peer : peers)
+                        if (peer.hasInventory) sendLine(peer.fd, "READY\n");
+                }
+
                 std::string launchId;
                 {
                     std::lock_guard<std::mutex> lock(mutex_);
@@ -536,13 +549,14 @@ void MultiplayerSession::run() {
                             [&](const GameDefinition& item) {
                                 return item.id == launchId;
                             })) {
-                        const std::string command = "LAUNCH|" + launchId + "\n";
                         bool delivered = true;
                         for (auto& peer : peers)
-                            delivered = sendLine(peer.fd, command) && delivered;
+                            delivered = sendLine(peer.fd,
+                                "PREPARE|" + launchId + "\n") && delivered;
                         if (delivered) {
                             std::lock_guard<std::mutex> lock(mutex_);
                             pendingLaunch_ = game;
+                            hostReadyRequested_.store(false);
                         }
                     }
                 }
@@ -669,11 +683,20 @@ void MultiplayerSession::run() {
                     continue;
                 }
 
-                if (line.rfind("LAUNCH|", 0) == 0) {
+                if (line.rfind("PREPARE|", 0) == 0) {
                     GameDefinition game;
-                    if (findGame(line.substr(7), game)) {
+                    if (findGame(line.substr(8), game)) {
                         std::lock_guard<std::mutex> lock(mutex_);
-                        pendingLaunch_ = game;
+                        preparedLaunch_ = game;
+                    }
+                    continue;
+                }
+
+                if (line == "READY") {
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    if (preparedLaunch_) {
+                        pendingLaunch_ = preparedLaunch_;
+                        preparedLaunch_.reset();
                     }
                 }
             }
