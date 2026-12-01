@@ -12,7 +12,15 @@ pkg_check_modules(SDL2_TTF REQUIRED SDL2_ttf)
 
 set(KIDDOS_SOURCES
     main.cpp
+    security/PinWorkflow.cpp
+    security/pin_store.cpp
     app/Application.cpp
+    app/CatalogRefreshController.cpp
+    app/MusicBrowserController.cpp
+    app/MusicPlaybackController.cpp
+    app/NavigationController.cpp
+    app/ParentCenter.cpp
+    app/PinScreenController.cpp
     ui/UI.cpp
     screens/GameLibraryScreen.cpp
     screens/HomeScreen.cpp
@@ -26,6 +34,8 @@ set(KIDDOS_SOURCES
     services/LibraryData.cpp
     services/MovieCatalog.cpp
     services/MovieLauncher.cpp
+    services/MediaPlaybackWorkflow.cpp
+    services/MusicWorkflow.cpp
     services/MusicCatalog.cpp
     services/TVShowCatalog.cpp
     services/MusicLauncher.cpp
