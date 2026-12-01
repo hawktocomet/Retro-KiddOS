@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 hawktocomet
+
+#include "MultiplayerLauncher.hpp"
+
+#include <cerrno>
+#include <cstdio>
+#include <fcntl.h>
+#include <string>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <vector>
+
+namespace KiddosMultiplayer {
+namespace {
+
+constexpr const char* RetroArch = "/usr/bin/retroarch";
+constexpr const char* Config =
+    "/storage/.config/retroarch/retroarch.cfg";
+constexpr unsigned int NetplayPort = 55435;
+
+bool writeHostBypass(std::string& path) {
+    char temporary[] = "/tmp/kiddos-netplay-bypass-XXXXXX";
+    const int fd = mkstemp(temporary);
+    if (fd < 0) return false;
+
+    constexpr char contents[] =
+        "core_info_savestate_bypass = \"true\"\n";
+    std::size_t offset = 0;
+    while (offset < sizeof(contents) - 1) {
+        const ssize_t count = write(
+            fd, contents + offset, sizeof(contents) - 1 - offset);
+        if (count < 0) {
+            if (errno == EINTR) continue;
+            close(fd);
+            unlink(temporary);
+            return false;
+        }
+        offset += static_cast<std::size_t>(count);
+    }
+
+    if (fchmod(fd, 0600) != 0) {
+        close(fd);
+        unlink(temporary);
+        return false;
+    }
+    close(fd);
+    path = temporary;
+    return true;
+}
+
+} // namespace
+
+bool launchGame(const GameDefinition& game, bool host) {
+    if (access(RetroArch, X_OK) != 0 ||
+        access(Config, R_OK) != 0 ||
+        access(game.corePath.c_str(), R_OK) != 0 ||
+        access(game.romPath.c_str(), R_OK) != 0) {
+        std::fprintf(stderr,
+            "KiddOS: multiplayer game, core, or RetroArch is unavailable\n");
+        return false;
+    }
+
+    std::string bypassPath;
+    if (host && !writeHostBypass(bypassPath)) {
+        std::fprintf(stderr,
+            "KiddOS: unable to create the FBNeo netplay eligibility override\n");
+        return false;
+    }
+
+    std::vector<std::string> arguments = {
+        RetroArch,
+        "--verbose",
+        "--libretro", game.corePath,
+        "--config", Config
+    };
+
+    if (host) {
+        arguments.push_back("--appendconfig");
+        arguments.push_back(bypassPath);
+        arguments.push_back("--host");
+    } else {
+        arguments.push_back("--connect");
+        arguments.push_back("10.0.0.1");
+    }
+
+    arguments.push_back("--port");
+    arguments.push_back(std::to_string(NetplayPort));
+    arguments.push_back("--nick");
+    arguments.push_back("Player");
+    arguments.push_back(game.romPath);
+
+    const pid_t child = fork();
+    if (child < 0) {
+        if (!bypassPath.empty()) unlink(bypassPath.c_str());
+        return false;
+    }
+
+    if (child == 0) {
+        std::vector<char*> argv;
+        argv.reserve(arguments.size() + 1);
+        for (auto& argument : arguments)
+            argv.push_back(const_cast<char*>(argument.c_str()));
+        argv.push_back(nullptr);
+        execv(RetroArch, argv.data());
+        _exit(127);
+    }
+
+    int status = 0;
+    while (waitpid(child, &status, 0) < 0) {
+        if (errno == EINTR) continue;
+        if (!bypassPath.empty()) unlink(bypassPath.c_str());
+        return false;
+    }
+
+    if (!bypassPath.empty()) unlink(bypassPath.c_str());
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+} // namespace KiddosMultiplayer
