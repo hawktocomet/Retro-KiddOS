@@ -31,6 +31,7 @@
 #include "../services/PowerService.hpp"
 #include "../services/LibraryData.hpp"
 #include "../services/MultiplayerSession.hpp"
+#include "../services/MultiplayerLauncher.hpp"
 #include <filesystem>
 #include <vector>
 
@@ -121,6 +122,8 @@ int Application::run() {
         bool launchTVShow = false;
         bool launch = false;
         bool launchMovie = false;
+        bool launchMultiplayer = false;
+        std::optional<KiddosMultiplayer::GameDefinition> multiplayerGame;
 
         KiddosApp::NavigationController navigationController({
             navigation,
@@ -141,7 +144,8 @@ int Application::run() {
         bool hardwareMusicActive = false;
         auto lastMusicHeartbeat = std::chrono::steady_clock::now();
 
-        while (running && !launch && !launchMovie && !launchTVShow) {
+        while (running && !launch && !launchMovie && !launchTVShow &&
+               !launchMultiplayer) {
             SDL_Event event;
             while (SDL_PollEvent(&event)) {
                 if (event.type == SDL_QUIT) {
@@ -150,8 +154,24 @@ int Application::run() {
                 }
 
                 if (event.type == SDL_JOYBUTTONDOWN) {
-                    switch (navigationController.handleAction(
-                        KiddosInput::fromJoystickButton(event.jbutton.button))) {
+                    const KiddosInput::Action inputAction =
+                        KiddosInput::fromJoystickButton(event.jbutton.button);
+                    if (screen == Multiplayer &&
+                        inputAction == KiddosInput::Action::Up) {
+                        multiplayerSession.moveSelection(-1);
+                        continue;
+                    }
+                    if (screen == Multiplayer &&
+                        inputAction == KiddosInput::Action::Down) {
+                        multiplayerSession.moveSelection(1);
+                        continue;
+                    }
+                    if (screen == Multiplayer &&
+                        inputAction == KiddosInput::Action::Confirm) {
+                        multiplayerSession.launchSelected();
+                        continue;
+                    }
+                    switch (navigationController.handleAction(inputAction)) {
                         case KiddosApp::NavigationCommand::LaunchGame:
                             launch = true;
                             break;
@@ -184,6 +204,11 @@ int Application::run() {
             } else if (multiplayerActive) {
                 multiplayerSession.stop();
                 multiplayerActive = false;
+            }
+
+            if (const auto requested = multiplayerSession.takeLaunchRequest()) {
+                multiplayerGame = requested;
+                launchMultiplayer = true;
             }
 
             // Keep the hardware service informed while Now Playing is active.
@@ -269,7 +294,7 @@ int Application::run() {
             }
         }
 
-        if (multiplayerActive) {
+        if (multiplayerActive && !launchMultiplayer) {
             multiplayerSession.stop();
             multiplayerActive = false;
         }
@@ -302,6 +327,14 @@ int Application::run() {
                     mediaBrowser_.movies.selectedRow))
                 SDL_Delay(1500);
             screen = Home;
+        }
+        if (running && launchMultiplayer && multiplayerGame) {
+            const bool host =
+                multiplayerSession.status().state ==
+                KiddosMultiplayer::SessionState::Hosting;
+            if (!KiddosMultiplayer::launchGame(*multiplayerGame, host))
+                SDL_Delay(1500);
+            screen = Multiplayer;
         }
     }
 
