@@ -118,23 +118,6 @@ void terminateProcess(pid_t pid) {
     while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
 }
 
-bool peerResponds(const std::string& address) {
-    pid_t pid = fork();
-    if (pid < 0) return false;
-
-    if (pid == 0) {
-        execlp("ping", "ping", "-c", "1", "-W", "1",
-               address.c_str(), static_cast<char*>(nullptr));
-        _exit(127);
-    }
-
-    int status = 0;
-    while (waitpid(pid, &status, 0) < 0) {
-        if (errno != EINTR) return false;
-    }
-    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
-}
-
 bool writeConfig(int fd, const std::string& contents) {
     // mkstemp creates the file with restrictive permissions.
     if (fchmod(fd, S_IRUSR | S_IWUSR) != 0) return false;
@@ -218,6 +201,7 @@ DirectLinkConfig makeDirectLinkConfig(DirectLinkRole role) {
             "network={\n"
             "    ssid=\"RetroPixelDirect\"\n"
             "    mode=2\n"
+            "    frequency=2412\n"
             "    key_mgmt=WPA-PSK\n"
             "    psk=\"12345678\"\n"
             "}\n";
@@ -404,11 +388,11 @@ bool directLinkIsReady(DirectLinkSession& session) {
     if (!addressAssigned(session.interfaceName, session.localAddress))
         return false;
 
-    // A host has no single peer: clients register independently.
-    if (session.peerAddress.empty())
-        return true;
-
-    return peerResponds(session.peerAddress);
+    // This function validates only our local direct-link interface.
+    // Peer reachability is determined by the session's TCP control channel
+    // and its heartbeat protocol. A single missed ICMP packet must never tear
+    // down an otherwise healthy multiplayer session.
+    return true;
 }
 
 } // namespace KiddosMultiplayer
