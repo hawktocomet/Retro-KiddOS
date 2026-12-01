@@ -40,8 +40,8 @@ void testHostConfig() {
           "host WPA config puts AP scan mode before its network block");
     check(config.wpaConfig.find("mode=2") != std::string::npos,
           "host WPA config enables access point mode inside the network block");
-    check(config.wpaConfig.find("frequency=") == std::string::npos,
-          "host lets the driver choose its supported AP channel");
+    check(config.wpaConfig.find("frequency=2412") != std::string::npos,
+          "host uses the 2.4 GHz channel from the verified direct-link setup");
     check(config.wpaConfig.find("psk=\"12345678\"") != std::string::npos,
           "host WPA config contains the expected passphrase");
 }

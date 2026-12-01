@@ -47,6 +47,7 @@ public:
     void moveSelection(int direction);
     bool launchSelected();
     std::optional<GameDefinition> takeLaunchRequest();
+    void markHostReady();
 
 private:
     void run();
@@ -57,6 +58,8 @@ private:
     SessionStatus status_;
     std::string requestedLaunchId_;
     std::optional<GameDefinition> pendingLaunch_;
+    std::optional<GameDefinition> preparedLaunch_;
+    std::atomic<bool> hostReadyRequested_{false};
     std::atomic<bool> stopRequested_{false};
     std::thread worker_;
     DirectLinkSession link_;

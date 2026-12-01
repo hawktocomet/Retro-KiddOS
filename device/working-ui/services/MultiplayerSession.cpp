@@ -139,6 +139,15 @@ bool sendLine(int fd, const std::string& line) {
             fd, line.data() + sent, line.size() - sent, MSG_NOSIGNAL);
         if (count < 0) {
             if (errno == EINTR) continue;
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                pollfd writable{fd, POLLOUT, 0};
+                int ready;
+                do {
+                    ready = poll(&writable, 1, 1000);
+                } while (ready < 0 && errno == EINTR);
+                if (ready > 0 && (writable.revents & POLLOUT))
+                    continue;
+            }
             return false;
         }
         if (count == 0) return false;
@@ -312,6 +321,10 @@ bool MultiplayerSession::launchSelected() {
     return true;
 }
 
+void MultiplayerSession::markHostReady() {
+    hostReadyRequested_.store(true);
+}
+
 std::optional<GameDefinition> MultiplayerSession::takeLaunchRequest() {
     std::lock_guard<std::mutex> lock(mutex_);
     auto result = pendingLaunch_;
@@ -326,6 +339,8 @@ void MultiplayerSession::start() {
         std::lock_guard<std::mutex> lock(mutex_);
         requestedLaunchId_.clear();
         pendingLaunch_.reset();
+        preparedLaunch_.reset();
+        hostReadyRequested_.store(false);
     }
     publish(SessionState::Searching, 0, 0, "FINDING PLAYERS...");
     worker_ = std::thread(&MultiplayerSession::run, this);
@@ -338,6 +353,8 @@ void MultiplayerSession::stop() {
         std::lock_guard<std::mutex> lock(mutex_);
         requestedLaunchId_.clear();
         pendingLaunch_.reset();
+        preparedLaunch_.reset();
+        hostReadyRequested_.store(false);
     }
     publish(SessionState::Idle, 0, 0, "PRESS R TO PLAY TOGETHER");
 }
@@ -433,8 +450,11 @@ void MultiplayerSession::run() {
                                 const std::string line =
                                     peers[i].input.substr(0, newline);
                                 peers[i].input.erase(0, newline + 1);
-                                if (line == "PING" && peers[i].hasInventory)
+                                if (line == "PING" && peers[i].hasInventory) {
+                                    if (!sendLine(peers[i].fd, "PONG\n"))
+                                        remove = true;
                                     continue;
+                                }
 
                                 DeviceInventory inventory;
                                 if (peers[i].hasInventory ||
@@ -512,6 +532,11 @@ void MultiplayerSession::run() {
                                 : "NO GAMES MATCH ON EVERY DEVICE"));
                 }
 
+                if (hostReadyRequested_.exchange(false)) {
+                    for (auto& peer : peers)
+                        if (peer.hasInventory) sendLine(peer.fd, "READY\n");
+                }
+
                 std::string launchId;
                 {
                     std::lock_guard<std::mutex> lock(mutex_);
@@ -524,13 +549,14 @@ void MultiplayerSession::run() {
                             [&](const GameDefinition& item) {
                                 return item.id == launchId;
                             })) {
-                        const std::string command = "LAUNCH|" + launchId + "\n";
                         bool delivered = true;
                         for (auto& peer : peers)
-                            delivered = sendLine(peer.fd, command) && delivered;
+                            delivered = sendLine(peer.fd,
+                                "PREPARE|" + launchId + "\n") && delivered;
                         if (delivered) {
                             std::lock_guard<std::mutex> lock(mutex_);
                             pendingLaunch_ = game;
+                            hostReadyRequested_.store(false);
                         }
                     }
                 }
@@ -616,18 +642,15 @@ void MultiplayerSession::run() {
                 std::to_string(assignment.playerNumber));
 
     std::string input;
-    auto lastPeerCheck = std::chrono::steady_clock::now();
-    auto lastHeartbeat = lastPeerCheck;
+    auto lastHeartbeat = std::chrono::steady_clock::now();
+    auto lastHostResponse = lastHeartbeat;
     while (!stopRequested_.load()) {
         pollfd item{control, static_cast<short>(POLLIN | POLLHUP | POLLERR), 0};
         const int ready = poll(&item, 1, 180);
         const auto now = std::chrono::steady_clock::now();
-        if (now - lastPeerCheck >= std::chrono::seconds(3)) {
-            lastPeerCheck = now;
-            if (!directLinkIsReady(link_)) break;
-        }
         if (ready < 0 && errno != EINTR) break;
-        if (item.revents & (POLLHUP | POLLERR)) break;
+        if (item.revents & (POLLHUP | POLLERR | POLLNVAL)) break;
+        if (now - lastHostResponse > std::chrono::seconds(10)) break;
         if (now - lastHeartbeat >= std::chrono::seconds(2)) {
             if (!sendLine(control, "PING\n")) break;
             lastHeartbeat = now;
@@ -645,6 +668,11 @@ void MultiplayerSession::run() {
                 const std::string line = input.substr(0, newline);
                 input.erase(0, newline + 1);
 
+                if (line == "PONG") {
+                    lastHostResponse = std::chrono::steady_clock::now();
+                    continue;
+                }
+
                 std::vector<GameDefinition> games;
                 if (parseGamesLine(line, games)) {
                     std::lock_guard<std::mutex> lock(mutex_);
@@ -655,11 +683,20 @@ void MultiplayerSession::run() {
                     continue;
                 }
 
-                if (line.rfind("LAUNCH|", 0) == 0) {
+                if (line.rfind("PREPARE|", 0) == 0) {
                     GameDefinition game;
-                    if (findGame(line.substr(7), game)) {
+                    if (findGame(line.substr(8), game)) {
                         std::lock_guard<std::mutex> lock(mutex_);
-                        pendingLaunch_ = game;
+                        preparedLaunch_ = game;
+                    }
+                    continue;
+                }
+
+                if (line == "READY") {
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    if (preparedLaunch_) {
+                        pendingLaunch_ = preparedLaunch_;
+                        preparedLaunch_.reset();
                     }
                 }
             }

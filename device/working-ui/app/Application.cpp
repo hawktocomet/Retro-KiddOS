@@ -332,7 +332,11 @@ int Application::run() {
             const bool host =
                 multiplayerSession.status().state ==
                 KiddosMultiplayer::SessionState::Hosting;
-            if (!KiddosMultiplayer::launchGame(*multiplayerGame, host))
+            const auto hostReady = [&]() {
+                if (host) multiplayerSession.markHostReady();
+            };
+            if (!KiddosMultiplayer::launchGame(
+                    *multiplayerGame, host, hostReady))
                 SDL_Delay(1500);
             screen = Multiplayer;
         }
