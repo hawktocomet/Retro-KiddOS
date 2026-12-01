@@ -2,6 +2,7 @@
 // Copyright (C) 2026 hawktocomet
 
 #include "../ui/UI.hpp"
+#include "../services/MultiplayerSession.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -52,7 +53,8 @@ void drawSystemMenu(UI& ui, int selected) {
     SDL_RenderPresent(r);
 }
 
-void drawMultiplayer(UI& ui) {
+void drawMultiplayer(
+    UI& ui, const KiddosMultiplayer::SessionStatus& status) {
     SDL_Renderer* r = ui.renderer;
     drawSimplePanel(r);
     drawKiddosHeader(ui);
@@ -60,15 +62,34 @@ void drawMultiplayer(UI& ui) {
     const SDL_Color white = {245, 248, 255, 255};
     const SDL_Color blue = {80, 190, 255, 255};
     const SDL_Color muted = {155, 177, 215, 255};
+    const SDL_Color warning = {255, 190, 120, 255};
 
-    drawTextAt(r, ui.headingFont, "PLAY TOGETHER", 206, 205, blue);
-    drawTextAt(r, ui.labelFont, "Connect with nearby Retro Pixel players",
-               126, 310, white);
-    drawTextAt(r, ui.footerFont, "MULTIPLAYER SETUP IN PROGRESS",
-               192, 390, muted);
+    drawTextAt(r, ui.headingFont, "PLAY TOGETHER", 206, 190, blue);
+
+    SDL_Color messageColor = muted;
+    if (status.state == KiddosMultiplayer::SessionState::Hosting ||
+        status.state == KiddosMultiplayer::SessionState::Connected)
+        messageColor = white;
+    else if (status.state == KiddosMultiplayer::SessionState::Failed)
+        messageColor = warning;
+
+    drawTextAt(r, ui.labelFont, status.message, 80, 310, messageColor);
+
+    if (status.state == KiddosMultiplayer::SessionState::Hosting) {
+        const std::string players =
+            std::to_string(status.connectedPlayers) +
+            (status.connectedPlayers == 1 ? " PLAYER" : " PLAYERS");
+        drawTextAt(r, ui.footerFont, players, 300, 380, muted);
+    } else if (status.state == KiddosMultiplayer::SessionState::Connected) {
+        drawTextAt(r, ui.footerFont, "WAITING FOR THE HOST", 230, 380, muted);
+    } else if (status.state == KiddosMultiplayer::SessionState::Searching ||
+               status.state == KiddosMultiplayer::SessionState::Joining) {
+        drawTextAt(r, ui.footerFont, "KEEP THE OTHER DEVICE NEARBY",
+                   205, 380, muted);
+    }
+
     drawTextAt(r, ui.footerFont, "L  HOME     B  BACK",
                250, 620, muted);
-
     SDL_RenderPresent(r);
 }
 
