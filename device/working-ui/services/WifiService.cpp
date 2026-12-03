@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <fcntl.h>
 #include <signal.h>
 #include <cstdio>
@@ -13,6 +14,7 @@
 #include <utility>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <thread>
 #include <unistd.h>
 
 namespace KiddosServices {
@@ -292,8 +294,25 @@ void cancelWifiConnection(WifiConnection& connection) {
     if (connection.pid > 0) {
         kill(connection.pid, SIGTERM);
         int status = 0;
-        while (waitpid(connection.pid, &status, 0) < 0 &&
-               errno == EINTR) {}
+        const auto deadline = std::chrono::steady_clock::now() +
+            std::chrono::seconds(1);
+        bool reaped = false;
+        while (std::chrono::steady_clock::now() < deadline) {
+            const pid_t result = waitpid(connection.pid, &status, WNOHANG);
+            if (result == connection.pid ||
+                (result < 0 && errno == ECHILD)) {
+                reaped = true;
+                break;
+            }
+            if (result < 0 && errno != EINTR)
+                break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        if (!reaped) {
+            kill(connection.pid, SIGKILL);
+            while (waitpid(connection.pid, &status, 0) < 0 &&
+                   errno == EINTR) {}
+        }
         connection.pid = -1;
     }
     if (connection.outputFd >= 0) {

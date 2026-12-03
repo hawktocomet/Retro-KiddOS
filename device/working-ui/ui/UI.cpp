@@ -290,7 +290,7 @@ void pollWifiConnection(UI& ui) {
     if (result == KiddosServices::WifiConnectionResult::Connected)
         ui.wifi.listMessage = "CONNECTED";
     else
-        ui.wifi.listMessage = "CONNECTION FAILED - CHECK PASSWORD";
+        ui.wifi.listMessage = "CONNECTION FAILED - TRY AGAIN";
 }
 
 void cancelWifiConnection(UI& ui) {
