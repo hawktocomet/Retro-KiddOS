@@ -110,6 +110,9 @@ std::string buildNetplayOverrideConfig() {
         "run_ahead_enabled = \"false\"\n"
         "rewind_enable = \"false\"\n"
         "savestate_auto_load = \"false\"\n"
+        // Each handheld uses its local Player 1 bindings; RetroArch maps the
+        // client-side Player 1 controls to that session's assigned player.
+        "netplay_client_swap_input = \"true\"\n"
         "netplay_use_mitm_server = \"false\"\n"
         "netplay_nat_traversal = \"false\"\n"
         "netplay_public_announce = \"false\"\n"

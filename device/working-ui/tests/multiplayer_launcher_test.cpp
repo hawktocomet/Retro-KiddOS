@@ -35,6 +35,9 @@ void testOverrideConfig() {
           "override disables rewind");
     check(cfg.find("savestate_auto_load = \"false\"") != std::string::npos,
           "override disables savestate auto-load");
+    check(cfg.find("netplay_client_swap_input = \"true\"") !=
+              std::string::npos,
+          "client maps its local Player 1 controls to its assigned netplay slot");
     check(cfg.find("netplay_use_mitm_server = \"false\"") != std::string::npos,
           "override disables MITM relay");
     check(cfg.find("netplay_nat_traversal = \"false\"") != std::string::npos,
