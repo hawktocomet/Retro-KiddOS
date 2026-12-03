@@ -3,8 +3,10 @@
 # Copyright (C) 2026 hawktocomet
 
 import json
+import signal
 import subprocess
 import sys
+from datetime import datetime, timezone
 
 import dbus
 
@@ -15,7 +17,6 @@ def list_services():
         bus.get_object("net.connman", "/"),
         "net.connman.Manager",
     )
-
     services = []
 
     for path, props in manager.GetServices():
@@ -75,9 +76,45 @@ def print_ui_services(services):
 
 
 AGENT_PATH = "/org/retro_kiddos/ConnManAgent"
+SUPPLICANT_BUS = "fi.w1.wpa_supplicant1"
+SUPPLICANT_ROOT = "/fi/w1/wpa_supplicant1"
+SUPPLICANT_GLOBAL_INTERFACE = "fi.w1.wpa_supplicant1"
+SUPPLICANT_INTERFACE = "fi.w1.wpa_supplicant1.Interface"
+SUPPLICANT_NETWORK = "fi.w1.wpa_supplicant1.Network"
+CONNECTION_IN_PROGRESS_STATES = frozenset(
+    ("association", "configuration", "disconnect")
+)
+CONNECTED_STATES = frozenset(("ready", "online"))
+SUPPLICANT_IN_PROGRESS_STATES = frozenset((
+    "scanning", "authenticating", "associating", "associated",
+    "4way_handshake", "group_handshake",
+))
+CONNECTION_DEADLINE_SECONDS = 900.0
+CONNECTION_FAILURE_QUIET_SECONDS = 12.0
+
+
+def log_connection_event(event, **fields):
+    """Emit a timestamped, credential-free connection diagnostic."""
+    timestamp = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+    details = " ".join(
+        str(key) + "=" + str(value).replace("\n", " ")
+        for key, value in sorted(fields.items())
+    )
+    print(
+        "WIFI_CONNECT_EVENT utc=" + timestamp + " event=" + str(event) +
+        (" " + details if details else ""),
+        file=sys.stderr,
+        flush=True,
+    )
 
 
 def is_authentication_error(error):
+    """Return True only for explicit credential prompts or wrong-key text.
+
+    ConnMan's InvalidKey and wpa_supplicant's WRONG_KEY classifications are
+    also emitted after a timed-out WPA four-way handshake. They therefore do
+    not establish that the saved passphrase is wrong.
+    """
     name = ""
     get_name = getattr(error, "get_dbus_name", None)
     if callable(get_name):
@@ -90,20 +127,189 @@ def is_authentication_error(error):
     normalized = "".join(char for char in message if char.isalnum())
 
     markers = (
-        "invalidkey",
         "invalidpassword",
         "invalidpassphrase",
-        "authenticationfailed",
-        "authenticationfailure",
         "badpassword",
         "wrongpassword",
+        "incorrectpassword",
+        "incorrectpassphrase",
     )
     return any(marker in normalized for marker in markers)
 
 
+def connman_service_path_for_id(services, service_id):
+    """Find a current ConnMan Wi-Fi object for a stable service identifier."""
+    expected = str(service_id)
+    for path, properties in services:
+        path = str(path)
+        if path.rsplit("/", 1)[-1] != expected:
+            continue
+        if str(properties.get("Type", "wifi")) != "wifi":
+            continue
+        return path
+    return None
+
+
+def connman_service_id(service_path):
+    """Return the stable ConnMan service identifier from an object path."""
+    return str(service_path).rstrip("/").rsplit("/", 1)[-1]
+
+
+def is_connection_in_progress(state):
+    return str(state or "").lower() in CONNECTION_IN_PROGRESS_STATES
+
+
+def _decode_supplicant_ssid(value):
+    """Decode the quoted SSID string returned by wpa_supplicant D-Bus."""
+    if value is None:
+        return None
+    value = str(value)
+    if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
+        try:
+            decoded = json.loads(value)
+            return decoded if isinstance(decoded, str) else value[1:-1]
+        except (TypeError, ValueError):
+            return value[1:-1]
+    return value
+
+
+def read_supplicant_status():
+    """Read wlan0's active wpa_supplicant state without changing it."""
+    unknown = {
+        "ifname": None,
+        "state": "unknown",
+        "scanning": False,
+        "ssid": None,
+    }
+    try:
+        bus = dbus.SystemBus()
+        properties_interface = "org.freedesktop.DBus.Properties"
+        root = dbus.Interface(
+            bus.get_object(SUPPLICANT_BUS, SUPPLICANT_ROOT),
+            properties_interface,
+        )
+        interfaces = root.Get(
+            SUPPLICANT_GLOBAL_INTERFACE, "Interfaces", timeout=2
+        )
+        for path in interfaces:
+            interface = dbus.Interface(
+                bus.get_object(SUPPLICANT_BUS, str(path)),
+                properties_interface,
+            )
+            values = interface.GetAll(SUPPLICANT_INTERFACE, timeout=2)
+            if str(values.get("Ifname", "")) != "wlan0":
+                continue
+
+            status = {
+                "ifname": "wlan0",
+                "state": str(values.get("State", "unknown")).lower(),
+                "scanning": bool(values.get("Scanning", False)),
+                "ssid": None,
+            }
+            network_path = str(values.get("CurrentNetwork", "/"))
+            if network_path and network_path != "/":
+                try:
+                    network = dbus.Interface(
+                        bus.get_object(SUPPLICANT_BUS, network_path),
+                        properties_interface,
+                    )
+                    network_values = network.Get(
+                        SUPPLICANT_NETWORK, "Properties", timeout=2
+                    )
+                    status["ssid"] = _decode_supplicant_ssid(
+                        network_values.get("ssid")
+                    )
+                except Exception:
+                    pass
+            return status
+    except Exception:
+        pass
+    return unknown
+
+
+def supplicant_attempt_matches(status, service_name):
+    """Return True for targeted association work, not an unrelated scan."""
+    if not status:
+        return False
+    state = str(status.get("state", "unknown")).lower()
+    ssid = status.get("ssid")
+    matches_service = ssid is None or str(ssid) == str(service_name)
+    if not matches_service:
+        return False
+    # Scanning with no CurrentNetwork/SSID is common in background scan
+    # windows, including while connected. It does not prove a ConnMan Connect
+    # transaction exists. Do not let such scans block a user request forever.
+    if state == "scanning" and ssid is None:
+        return False
+    if bool(status.get("scanning")) and ssid is None:
+        return False
+    return state in SUPPLICANT_IN_PROGRESS_STATES or (
+        state == "completed" and ssid == service_name
+    ) or (bool(status.get("scanning")) and ssid == service_name)
+
+
+def should_retry_connection(state, error_name, needs_password,
+                            attempt, max_attempts=3):
+    """Retry only after ConnMan has left its active/connected states."""
+    state = str(state or "").lower()
+    if attempt >= max_attempts or needs_password:
+        return False
+    if state in CONNECTION_IN_PROGRESS_STATES or state in CONNECTED_STATES:
+        return False
+    if is_authentication_error(error_name):
+        return False
+    return True
+
+
+def should_scan_after_settled_failure(state, error_name, needs_password,
+                                      attempt, scan_already_done):
+    """Allow one scan after a settled, recoverable failed association."""
+    state = str(state or "").lower()
+    if scan_already_done or needs_password or attempt >= 3:
+        return False
+    if state in CONNECTION_IN_PROGRESS_STATES or state in CONNECTED_STATES:
+        return False
+    return not is_authentication_error(error_name)
+
+
+
+def interface_has_ipv4(interface="wlan0"):
+    """Return True once the given interface has an assigned IPv4 address."""
+    try:
+        result = subprocess.run(
+            ["ip", "-4", "-o", "addr", "show", "dev", interface],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+        return result.returncode == 0 and " inet " in result.stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def wait_for_service_ip(service, timeout_seconds=20.0):
+    """Wait briefly until ConnMan reports an IPv4 address or wlan0 gets one."""
+    import time
+
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        try:
+            props = service.GetProperties()
+            ipv4 = props.get("IPv4", {})
+            if ipv4.get("Address"):
+                return True
+        except Exception:
+            pass
+        if interface_has_ipv4("wlan0"):
+            return True
+        time.sleep(0.2)
+    return interface_has_ipv4("wlan0")
+
 
 def disable_wifi_power_save():
-    """Disable wlan0 power save after ConnMan completes a connection."""
+    """Disable wlan0 power save after wlan0 connects and obtains an IP."""
     try:
         result = subprocess.run(
             ["iw", "dev", "wlan0", "set", "power_save", "off"],
@@ -113,17 +319,140 @@ def disable_wifi_power_save():
             timeout=3,
             check=False,
         )
-        if result.returncode != 0:
-            print(
-                "Could not disable wlan0 power save: " +
-                result.stderr.strip(),
-                file=sys.stderr,
-            )
+        if result.returncode == 0:
+            return True
+        detail = result.stderr.strip() or f"exit {result.returncode}"
+        print(f"Could not disable wlan0 power save: {detail}", file=sys.stderr)
+        return False
     except (OSError, subprocess.TimeoutExpired) as exc:
-        print(
-            "Could not disable wlan0 power save: " + str(exc),
-            file=sys.stderr,
+        print(f"Could not disable wlan0 power save: {exc}", file=sys.stderr)
+        return False
+
+
+def wait_for_connection_state(service, timeout_seconds=900.0,
+                              result=None, service_name=None):
+    """Wait until both ConnMan and wpa_supplicant settle the current attempt.
+
+    ConnMan 1.41 can report ``idle`` while wpa_supplicant is still scanning,
+    associating, or completing a four-way handshake. Returning at that point
+    lets another UI request issue Connect during the existing attempt.
+    """
+    import time
+
+    deadline = time.monotonic() + timeout_seconds
+    next_report = time.monotonic() + 30.0
+    state = "unknown"
+    supplicant = {"state": "unknown", "scanning": False, "ssid": None}
+    settled_since = None
+    while time.monotonic() < deadline:
+        if result and result.get("cancelled"):
+            raise ConnectionCancelled("Connection cancelled")
+        try:
+            state = str(service.GetProperties().get("State", "unknown"))
+        except Exception:
+            state = "unknown"
+        if state in CONNECTED_STATES:
+            return state
+        supplicant = read_supplicant_status()
+        if service_name is None:
+            try:
+                service_name = str(service.GetProperties().get("Name", ""))
+            except Exception:
+                service_name = ""
+        connman_pending = is_connection_in_progress(state)
+        supplicant_pending = supplicant_attempt_matches(
+            supplicant, service_name
         )
+        if connman_pending or supplicant_pending:
+            settled_since = None
+        elif settled_since is None:
+            # Avoid treating ConnMan's idle state or the gap between
+            # supplicant retry scans as terminal. Captures show scans can be
+            # spaced 6-7 seconds apart, so require two full scan intervals of
+            # quiet before classifying a recoverable failure.
+            settled_since = time.monotonic()
+        elif time.monotonic() - settled_since >= CONNECTION_FAILURE_QUIET_SECONDS:
+            return state
+        now = time.monotonic()
+        if now >= next_report:
+            log_connection_event(
+                "pending",
+                connman_state=state,
+                supplicant_state=supplicant.get("state", "unknown"),
+                supplicant_scanning=str(
+                    bool(supplicant.get("scanning"))
+                ).lower(),
+                elapsed_s=int(timeout_seconds - max(0, deadline - now)),
+            )
+            next_report = now + 30.0
+        time.sleep(1.0)
+    raise TimeoutError(
+        "Connection remained pending (ConnMan state " + state +
+        ", wpa_supplicant state " + str(supplicant.get("state", "unknown")) +
+        ") for " + str(int(timeout_seconds)) +
+        " seconds"
+    )
+
+
+def run_glib_until_connect_result(glib, loop, service, result,
+                                  timeout_seconds):
+    """Pump D-Bus callbacks while bounding ConnMan's asynchronous Connect.
+
+    ConnMan may leave its Connect method pending while the supplicant retries
+    association.  A normal D-Bus callback ends the wait.  Otherwise, pump the
+    GLib loop in one-second slices, checking ConnMan state between slices so a
+    successful connection is recognized even if the method reply is delayed.
+    The caller must not issue another Connect when this deadline expires.
+    """
+    import ctypes
+    import time
+
+    deadline = time.monotonic() + max(0.0, float(timeout_seconds))
+    callback_type = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p)
+    glib.g_timeout_add.restype = ctypes.c_uint
+    glib.g_timeout_add.argtypes = [
+        ctypes.c_uint, callback_type, ctypes.c_void_p
+    ]
+    glib.g_source_remove.restype = ctypes.c_int
+    glib.g_source_remove.argtypes = [ctypes.c_uint]
+
+    def observe_connected_state():
+        try:
+            state = str(service.GetProperties(timeout=2).get("State", ""))
+        except Exception:
+            state = "unknown"
+        if state in CONNECTED_STATES:
+            result["connection_observed"] = True
+            return True
+        return False
+
+    while not result.get("done"):
+        if observe_connected_state():
+            return True
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            result["connect_reply_timeout"] = True
+            return False
+
+        timer_fired = [False]
+
+        def wake_loop(_data):
+            timer_fired[0] = True
+            glib.g_main_loop_quit(loop)
+            return 0
+
+        wake_callback = callback_type(wake_loop)
+        timeout_ms = max(1, min(1000, int(remaining * 1000)))
+        source_id = glib.g_timeout_add(timeout_ms, wake_callback, None)
+        try:
+            glib.g_main_loop_run(loop)
+        finally:
+            # The timeout source removes itself when it fires. Calling
+            # g_source_remove on that expired ID emits a GLib critical.
+            if source_id and not timer_fired[0]:
+                glib.g_source_remove(source_id)
+
+    return True
 
 
 def connect_service(service_path, password):
@@ -138,6 +467,7 @@ def connect_service(service_path, password):
         bus.get_object("net.connman", "/"),
         "net.connman.Manager",
     )
+    service_id = connman_service_id(service_path)
 
     glib = ctypes.CDLL("libglib-2.0.so.0")
     glib.g_main_loop_new.restype = ctypes.c_void_p
@@ -145,6 +475,66 @@ def connect_service(service_path, password):
     glib.g_main_loop_run.argtypes = [ctypes.c_void_p]
     glib.g_main_loop_quit.argtypes = [ctypes.c_void_p]
     loop = glib.g_main_loop_new(None, False)
+    connection_started = time.monotonic()
+    connection_deadline = connection_started + CONNECTION_DEADLINE_SECONDS
+
+    def remaining_seconds():
+        return max(0.0, connection_deadline - time.monotonic())
+
+    def refresh_service(timeout_seconds=0.0):
+        """Reacquire ConnMan's current object after service rediscovery."""
+        deadline = time.monotonic() + max(0.0, timeout_seconds)
+        last_refresh_error = "service-id-not-published"
+        while True:
+            try:
+                services = manager.GetServices(timeout=2)
+                path = connman_service_path_for_id(services, service_id)
+                if path:
+                    candidate = dbus.Interface(
+                        bus.get_object("net.connman", path),
+                        "net.connman.Service",
+                    )
+                    properties = candidate.GetProperties(timeout=2)
+                    return candidate, properties
+            except Exception as exc:
+                # Preserve an actionable failure class instead of silently
+                # hiding programming errors (which previously masked an
+                # uninitialized service_id as an empty service list).
+                last_refresh_error = type(exc).__name__
+            if time.monotonic() >= deadline:
+                log_connection_event(
+                    "service-refresh-empty",
+                    service_id=service_id,
+                    reason=last_refresh_error,
+                )
+                return None
+            time.sleep(min(1.0, max(0.0, deadline - time.monotonic())))
+
+    def request_wifi_scan(reason):
+        """Refresh ConnMan's service list only after the current attempt settles."""
+        log_connection_event("service-refresh-scan-start", reason=reason)
+        scan_started = time.monotonic()
+        try:
+            scan_result = subprocess.run(
+                ["connmanctl", "scan", "wifi"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                timeout=45,
+                check=False,
+            )
+            log_connection_event(
+                "service-refresh-scan-finished",
+                returncode=scan_result.returncode,
+                elapsed_s=round(time.monotonic() - scan_started, 2),
+            )
+            return scan_result.returncode == 0
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            log_connection_event(
+                "service-refresh-scan-failed",
+                error=type(exc).__name__,
+            )
+            return False
 
     result = {
         "done": False,
@@ -152,7 +542,20 @@ def connect_service(service_path, password):
         "error_name": "",
         "needs_password": False,
         "already_connected": False,
+        "cancelled": False,
     }
+    previous_sigterm = signal.getsignal(signal.SIGTERM)
+
+    def handle_cancel(_signum, _frame):
+        result["cancelled"] = True
+        result["error"] = "Connection cancelled"
+        result["done"] = True
+        try:
+            glib.g_main_loop_quit(loop)
+        except Exception:
+            pass
+
+    signal.signal(signal.SIGTERM, handle_cancel)
 
     class Agent(dbus.service.Object):
         @dbus.service.method(
@@ -161,7 +564,8 @@ def connect_service(service_path, password):
             out_signature="a{sv}",
         )
         def RequestInput(self, requested_path, fields):
-            if str(requested_path) != service_path:
+            requested_id = str(requested_path).rstrip("/").rsplit("/", 1)[-1]
+            if requested_id != service_id:
                 raise dbus.DBusException("Unexpected service request")
 
             response = {}
@@ -180,7 +584,7 @@ def connect_service(service_path, password):
             "net.connman.Agent", in_signature="os", out_signature=""
         )
         def ReportError(self, requested_path, error):
-            result["error"] = "Network authentication failed: " + str(error)
+            result["error"] = "Connection failed: " + str(error)
             if is_authentication_error(error):
                 result["needs_password"] = True
             result["done"] = True
@@ -228,7 +632,7 @@ def connect_service(service_path, password):
         if error_name:
             result["error"] = "D-Bus error " + error_name + ": " + str(error)
         else:
-            result["error"] = str(error)
+            result["error"] = "Connection failed: " + str(error)
 
         if error_name == "net.connman.Error.AlreadyConnected":
             result["already_connected"] = True
@@ -241,65 +645,274 @@ def connect_service(service_path, password):
         manager.RegisterAgent(AGENT_PATH)
         registered = True
 
-        service = dbus.Interface(
-            bus.get_object("net.connman", service_path),
-            "net.connman.Service",
-        )
+        resolved = refresh_service(min(5.0, remaining_seconds()))
+        if not resolved:
+            request_wifi_scan("initial-service-object-missing")
+            resolved = refresh_service(min(20.0, remaining_seconds()))
+        if not resolved:
+            raise RuntimeError(
+                "ConnMan did not publish the selected Wi-Fi service after scan"
+            )
+        service, service_properties = resolved
+        service_name = str(service_properties.get("Name", ""))
 
-        # Respect ConnMan's existing connection attempt.
-        state = str(service.GetProperties().get("State", ""))
-        if state in ("ready", "online"):
+        def finalize_connected():
+            refreshed = refresh_service(5.0)
+            if refreshed:
+                final_service, final_properties = refreshed
+            else:
+                final_service = service
+                try:
+                    final_properties = final_service.GetProperties(timeout=2)
+                except Exception:
+                    final_properties = {}
+            state = str(final_properties.get("State", ""))
+            if state not in CONNECTED_STATES:
+                state = wait_for_connection_state(
+                    final_service, result=result, service_name=service_name
+                )
+            if state not in CONNECTED_STATES:
+                raise RuntimeError(
+                    "ConnMan finished the connection attempt in state " +
+                    state
+                )
+            if not wait_for_service_ip(final_service):
+                raise RuntimeError(
+                    "Wi-Fi associated but did not receive an IPv4 address"
+                )
             disable_wifi_power_save()
+            log_connection_event(
+                "connected",
+                connman_state=state,
+                ipv4=interface_has_ipv4("wlan0"),
+                elapsed_s=round(time.monotonic() - connection_started, 2),
+            )
             return True
 
-        if state in ("association", "configuration", "disconnect"):
-            deadline = time.monotonic() + 30.0
-            while time.monotonic() < deadline:
-                time.sleep(0.5)
-                state = str(service.GetProperties().get("State", ""))
-                if state in ("ready", "online"):
-                    disable_wifi_power_save()
-                    return True
-                if state not in ("association", "configuration", "disconnect"):
-                    break
-            else:
-                raise RuntimeError(
-                    "Existing Wi-Fi connection attempt timed out"
+        # Respect an attempt already in progress in either state machine.
+        # ConnMan can briefly report idle while wpa_supplicant still owns
+        # the active scan/association; another Connect then interrupts it.
+        state = str(service_properties.get("State", ""))
+        if state in ("ready", "online"):
+            return finalize_connected()
+
+        # Establish a quiet window before asking ConnMan to start a new
+        # attempt. ConnMan can report idle between lower-level retries, and a
+        # one-time snapshot can miss that transition. This also avoids
+        # restarting a legitimate asynchronous association after a UI retry.
+        state = wait_for_connection_state(
+            service, timeout_seconds=remaining_seconds(), result=result,
+            service_name=service_name
+        )
+        if state in CONNECTED_STATES:
+            return finalize_connected()
+
+        connect_errors = []
+        recovery_scan_done = False
+        for attempt in range(1, 4):
+            if result["cancelled"]:
+                raise ConnectionCancelled("Connection cancelled")
+            refreshed = refresh_service(2.0)
+            if not refreshed:
+                request_wifi_scan("service-object-missing-before-connect")
+                refreshed = refresh_service(
+                    min(20.0, remaining_seconds())
+                )
+            if not refreshed:
+                connect_errors.append(
+                    "ConnMan did not republish the selected Wi-Fi service"
+                )
+                log_connection_event(
+                    "service-refresh-failed",
+                    attempt=attempt,
+                    service_id=service_id,
+                )
+                break
+            service, service_properties = refreshed
+            service_name = str(service_properties.get("Name", service_name))
+            state = str(service_properties.get("State", "unknown"))
+            if state in CONNECTED_STATES:
+                return finalize_connected()
+            state = wait_for_connection_state(
+                service,
+                timeout_seconds=remaining_seconds(),
+                result=result,
+                service_name=service_name,
+            )
+            if state in CONNECTED_STATES:
+                return finalize_connected()
+            remaining = remaining_seconds()
+            if remaining <= 0:
+                raise TimeoutError(
+                    "Wi-Fi connection deadline expired before a new request"
+                )
+            result.update({
+                "done": False,
+                "error": None,
+                "error_name": "",
+                "needs_password": False,
+                "already_connected": False,
+                "connect_reply_timeout": False,
+                "connection_observed": False,
+            })
+            log_connection_event(
+                "request-start",
+                attempt=attempt,
+                state=state,
+                remaining_s=int(remaining),
+            )
+            service.Connect(reply_handler=connected, error_handler=failed)
+            run_glib_until_connect_result(
+                glib, loop, service, result, remaining
+            )
+
+            # A local deadline means the D-Bus request never completed.  The
+            # request may still be active in ConnMan, so do not create a
+            # second overlapping request or conceal the unanswered attempt.
+            if result["connect_reply_timeout"]:
+                log_connection_event(
+                    "request-timeout",
+                    attempt=attempt,
+                    deadline_s=int(CONNECTION_DEADLINE_SECONDS),
+                )
+                raise TimeoutError(
+                    "ConnMan Connect remained unanswered for the bounded "
+                    "Wi-Fi connection deadline; no overlapping retry issued"
                 )
 
-        service.Connect(
-            reply_handler=connected,
-            error_handler=failed,
-        )
-        glib.g_main_loop_run(loop)
+            if result["needs_password"]:
+                raise PasswordRequired("Password required")
 
-        if result["already_connected"]:
-            state = str(service.GetProperties().get("State", ""))
-            if state in ("ready", "online"):
-                disable_wifi_power_save()
-                return True
+            refreshed = refresh_service(2.0)
+            if refreshed:
+                service, service_properties = refreshed
+                service_name = str(service_properties.get("Name", service_name))
+                state = str(service_properties.get("State", "unknown"))
+            else:
+                state = "unknown"
+            if state in CONNECTED_STATES or result["connection_observed"]:
+                return finalize_connected()
+            # Wait for both state machines to remain quiet before classifying
+            # this as a completed failure. In particular, ConnMan's idle
+            # state alone is not terminal while wpa_supplicant is scanning or
+            # retrying association.
+            state = wait_for_connection_state(
+                service, timeout_seconds=remaining_seconds(), result=result,
+                service_name=service_name
+            )
+            if state in CONNECTED_STATES:
+                return finalize_connected()
 
-        # ConnMan may complete a Wi-Fi handoff after its D-Bus
-        # Connect() request times out. Verify the requested service.
-        if result["error_name"] == "org.freedesktop.DBus.Error.NoReply":
-            deadline = time.monotonic() + 15.0
-            while time.monotonic() < deadline:
-                try:
-                    state = str(service.GetProperties().get("State", ""))
-                    if state in ("ready", "online"):
-                        disable_wifi_power_save()
-                        return True
-                except Exception:
-                    pass
-                time.sleep(0.5)
+            error_name = result["error_name"]
+            error_text = result["error"] or (
+                "ConnMan connection request ended in state " + state
+            )
+            connect_errors.append(error_text)
+            log_connection_event(
+                "request-failed",
+                attempt=attempt,
+                state=state or "unknown",
+                error_name=error_name or "none",
+                authentication_evidence=is_authentication_error(
+                    error_name + " " + error_text
+                ),
+            )
 
-        if result["needs_password"]:
-            raise PasswordRequired("Password required")
-        if result["error"]:
-            raise RuntimeError(result["error"])
+            # ConnMan can remove a service object after a failed association
+            # or WPA four-way handshake. Once both state machines are quiet,
+            # refresh the object list. If the selected object disappeared,
+            # perform one explicit Wi-Fi scan, then reacquire it by its
+            # stable service id before considering another Connect request.
+            refreshed = refresh_service(0.0)
+            if refreshed:
+                service, service_properties = refreshed
+                service_name = str(service_properties.get("Name", service_name))
+                state = str(service_properties.get("State", state))
+            else:
+                request_wifi_scan(
+                    "service-object-missing-after-settled-failure"
+                )
+                refreshed = refresh_service(
+                    min(20.0, remaining_seconds())
+                )
+                if not refreshed:
+                    connect_errors.append(
+                        "ConnMan did not republish the selected Wi-Fi service after scan"
+                    )
+                    log_connection_event(
+                        "service-refresh-failed",
+                        attempt=attempt,
+                        service_id=service_id,
+                    )
+                    break
+                service, service_properties = refreshed
+                service_name = str(service_properties.get("Name", service_name))
+                state = str(service_properties.get("State", state))
+                if state in CONNECTED_STATES:
+                    return finalize_connected()
+                state = wait_for_connection_state(
+                    service,
+                    timeout_seconds=remaining_seconds(),
+                    result=result,
+                    service_name=service_name,
+                )
+                if state in CONNECTED_STATES:
+                    return finalize_connected()
 
-        disable_wifi_power_save()
-        return True
+            if not should_retry_connection(
+                state, error_name, result["needs_password"], attempt
+            ):
+                break
+
+            # A settled WPA association or handshake failure can leave the
+            # ConnMan service visible but the supplicant idle. The captured
+            # device recovered only after a later scan republished AZKABAN.
+            # Trigger one bounded scan before retrying the service, even when
+            # its object path still exists, then reacquire by stable ID.
+            if should_scan_after_settled_failure(
+                state, error_name, result["needs_password"], attempt,
+                recovery_scan_done,
+            ):
+                recovery_scan_done = True
+                request_wifi_scan("after-settled-connection-failure")
+                refreshed = refresh_service(
+                    min(20.0, remaining_seconds())
+                )
+                if not refreshed:
+                    connect_errors.append(
+                        "ConnMan did not republish the selected Wi-Fi service after recovery scan"
+                    )
+                    log_connection_event(
+                        "service-refresh-failed-after-recovery-scan",
+                        attempt=attempt,
+                        service_id=service_id,
+                    )
+                    break
+                service, service_properties = refreshed
+                service_name = str(service_properties.get("Name", service_name))
+                state = str(service_properties.get("State", state))
+                if state in CONNECTED_STATES:
+                    return finalize_connected()
+                state = wait_for_connection_state(
+                    service,
+                    timeout_seconds=remaining_seconds(),
+                    result=result,
+                    service_name=service_name,
+                )
+                if state in CONNECTED_STATES:
+                    return finalize_connected()
+            time.sleep(min(2 * attempt, 5, remaining_seconds()))
+            # Re-read both managers immediately before a retry. If ConnMan or
+            # wpa_supplicant started another association, wait instead.
+            state = wait_for_connection_state(
+                service, timeout_seconds=remaining_seconds(), result=result,
+                service_name=service_name
+            )
+            if state in CONNECTED_STATES:
+                return finalize_connected()
+
+        raise RuntimeError(connect_errors[-1] if connect_errors else
+                           "Wi-Fi connection failed")
     finally:
         if registered:
             try:
@@ -307,8 +920,13 @@ def connect_service(service_path, password):
             except Exception:
                 pass
         agent.remove_from_connection()
+        signal.signal(signal.SIGTERM, previous_sigterm)
 
 class PasswordRequired(Exception):
+    pass
+
+
+class ConnectionCancelled(Exception):
     pass
 
 
@@ -325,6 +943,9 @@ def main():
         except PasswordRequired:
             print("NEEDS_PASSWORD", flush=True)
             return 3
+        except ConnectionCancelled:
+            print("CANCELLED", flush=True)
+            return 4
         except Exception as exc:
             print("CONNECTION FAILED: " + str(exc), file=sys.stderr, flush=True)
             return 1
