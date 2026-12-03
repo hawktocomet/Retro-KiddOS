@@ -45,7 +45,6 @@ static void drawRoundedRectFilled(SDL_Renderer* r, const SDL_Rect& rect,
 
 void drawHome(UI& ui, int selected) {
     SDL_Renderer* r = ui.renderer;
-    const SDL_Color white = {245, 248, 255, 255};
     const SDL_Color muted = {155, 177, 215, 255};
 
     SDL_SetRenderDrawColor(r, 12, 18, 42, 255);

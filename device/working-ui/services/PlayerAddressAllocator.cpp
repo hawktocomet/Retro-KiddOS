@@ -12,7 +12,8 @@ std::optional<PlayerLease> PlayerAddressAllocator::acquire(
     const auto existing = leases.find(clientId);
     if (existing != leases.end()) return existing->second;
 
-    for (unsigned int player = 2; player <= 254; ++player) {
+    // Player 1 hosts; two joining devices preserve three-device support.
+    for (unsigned int player = 2; player <= 3; ++player) {
         bool occupied = false;
 
         for (const auto& entry : leases) {

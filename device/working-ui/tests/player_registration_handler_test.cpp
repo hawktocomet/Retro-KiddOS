@@ -47,9 +47,8 @@ void testConnectionOrder() {
               second.address == "10.0.0.3",
           "second joining client receives Player 3");
 
-    check(third.accepted && third.playerNumber == 4 &&
-              third.address == "10.0.0.4",
-          "third joining client receives Player 4");
+    check(!third.accepted,
+          "host rejects a fourth device beyond the three-player session");
 }
 
 void testReconnect() {

@@ -14,6 +14,7 @@ namespace KiddosPin { class PinWorkflow; }
 namespace KiddosServices {
 class MusicWorkflow;
 class MediaPlaybackWorkflow;
+class MultiplayerWorkflow;
 }
 
 class Application {
@@ -34,6 +35,7 @@ private:
     std::unique_ptr<KiddosPin::PinWorkflow> pinWorkflow_;
     std::unique_ptr<KiddosServices::MusicWorkflow> musicWorkflow_;
     std::unique_ptr<KiddosServices::MediaPlaybackWorkflow> mediaPlaybackWorkflow_;
+    std::unique_ptr<KiddosServices::MultiplayerWorkflow> multiplayerWorkflow_;
     KiddosScreens::MediaBrowserState mediaBrowser_;
     bool running_ = true;
 };

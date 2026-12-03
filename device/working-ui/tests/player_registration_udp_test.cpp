@@ -51,12 +51,11 @@ void testUdpRegistration() {
               second.address == "10.0.0.3",
           "second UDP client receives Player 3 assignment");
 
-    check(third.accepted && third.playerNumber == 4 &&
-              third.address == "10.0.0.4",
-          "third UDP client receives Player 4 assignment");
+    check(!third.accepted,
+          "UDP registration rejects a fourth device");
 
-    check(allocator.activeLeases() == 3,
-          "host tracks all three UDP client leases");
+    check(allocator.activeLeases() == 2,
+          "host tracks the two joining-device leases");
 }
 
 void testInvalidClient() {

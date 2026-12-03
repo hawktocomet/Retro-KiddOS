@@ -29,9 +29,8 @@ void testSequentialAssignments() {
     check(second && second->playerNumber == 3 &&
               second->address == "10.0.0.3",
           "second client receives Player 3 address");
-    check(third && third->playerNumber == 4 &&
-              third->address == "10.0.0.4",
-          "third client receives Player 4 address");
+    check(!third && allocator.activeLeases() == 2,
+          "host plus two joining devices is the three-player limit");
 }
 
 void testExistingLease() {

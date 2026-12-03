@@ -77,6 +77,9 @@ void testInvalidResponse() {
     check(encodeRegistrationResponse({true, 1, "10.0.0.1"}).empty(),
           "reserved player number cannot be assigned");
 
+    check(encodeRegistrationResponse({true, 4, "10.0.0.4"}).empty(),
+          "registration protocol enforces the three-player product limit");
+
     check(encodeRegistrationResponse({true, 2, "not-an-ip"}).empty(),
           "invalid assigned IP cannot be encoded");
 

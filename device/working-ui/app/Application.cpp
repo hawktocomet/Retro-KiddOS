@@ -30,8 +30,7 @@
 #include "../services/MusicWorkflow.hpp"
 #include "../services/PowerService.hpp"
 #include "../services/LibraryData.hpp"
-#include "../services/MultiplayerSession.hpp"
-#include "../services/MultiplayerLauncher.hpp"
+#include "../services/MultiplayerWorkflow.hpp"
 #include <filesystem>
 #include <vector>
 
@@ -39,7 +38,8 @@ Application::Application()
     : pinWorkflow_(std::make_unique<KiddosPin::PinWorkflow>(
           "/storage/.config/kiddos")),
       musicWorkflow_(std::make_unique<KiddosServices::MusicWorkflow>()),
-      mediaPlaybackWorkflow_(std::make_unique<KiddosServices::MediaPlaybackWorkflow>()) {}
+      mediaPlaybackWorkflow_(std::make_unique<KiddosServices::MediaPlaybackWorkflow>()),
+      multiplayerWorkflow_(std::make_unique<KiddosServices::MultiplayerWorkflow>()) {}
 
 Application::~Application() = default;
 
@@ -75,8 +75,8 @@ int Application::run() {
 
     KiddosInput::GamepadChordMonitor gamepadChordMonitor;
     KiddosServices::HardwareServiceClient hardwareService;
-    KiddosMultiplayer::MultiplayerSession multiplayerSession;
-    bool multiplayerActive = false;
+    KiddosServices::MultiplayerWorkflow& multiplayerWorkflow =
+        *multiplayerWorkflow_;
 
     if (!parentCenter.initialize())
         std::fprintf(stderr, "KiddOS: native Parent Center slots unavailable or invalid.\n");
@@ -158,17 +158,17 @@ int Application::run() {
                         KiddosInput::fromJoystickButton(event.jbutton.button);
                     if (screen == Multiplayer &&
                         inputAction == KiddosInput::Action::Up) {
-                        multiplayerSession.moveSelection(-1);
+                        multiplayerWorkflow.moveSelection(-1);
                         continue;
                     }
                     if (screen == Multiplayer &&
                         inputAction == KiddosInput::Action::Down) {
-                        multiplayerSession.moveSelection(1);
+                        multiplayerWorkflow.moveSelection(1);
                         continue;
                     }
                     if (screen == Multiplayer &&
                         inputAction == KiddosInput::Action::Confirm) {
-                        multiplayerSession.launchSelected();
+                        multiplayerWorkflow.launchSelected();
                         continue;
                     }
                     switch (navigationController.handleAction(inputAction)) {
@@ -196,17 +196,9 @@ int Application::run() {
 
             // Entering Play Together starts discovery; leaving it tears down
             // only KiddOS's own direct-link session and its child process.
-            if (screen == Multiplayer) {
-                if (!multiplayerActive) {
-                    multiplayerSession.start();
-                    multiplayerActive = true;
-                }
-            } else if (multiplayerActive) {
-                multiplayerSession.stop();
-                multiplayerActive = false;
-            }
+            multiplayerWorkflow.syncScreen(screen == Multiplayer);
 
-            if (const auto requested = multiplayerSession.takeLaunchRequest()) {
+            if (const auto requested = multiplayerWorkflow.takeLaunchRequest()) {
                 multiplayerGame = requested;
                 launchMultiplayer = true;
             }
@@ -249,7 +241,8 @@ int Application::run() {
             musicPlaybackController.advanceIfFinished(ui);
             screen = musicPlaybackController.closeIfPlaybackEnded(screen);
 
-            if (running && !launch && !launchMovie && !launchTVShow) {
+            if (running && !launch && !launchMovie && !launchTVShow &&
+                !launchMultiplayer) {
                 updateBattery(ui);
                 pollWifiConnection(ui);
                 if (ui.wifi.needsPassword) {
@@ -266,7 +259,7 @@ int Application::run() {
                     }
                 }
                 if (screen == Home) drawHome(ui, homeSelected);
-                else if (screen == Multiplayer) drawMultiplayer(ui, multiplayerSession.status());
+                else if (screen == Multiplayer) drawMultiplayer(ui, multiplayerWorkflow.status());
                 else if (screen == Games) drawUI(ui, selected);
                 else if (screen == Movies) drawMovies(ui);
                 else if (screen == TVShows) drawTVShows(ui);
@@ -294,9 +287,8 @@ int Application::run() {
             }
         }
 
-        if (multiplayerActive && !launchMultiplayer) {
-            multiplayerSession.stop();
-            multiplayerActive = false;
+        if (!launchMultiplayer) {
+            multiplayerWorkflow.stop();
         }
 
         if (hardwareMusicActive) {
@@ -307,8 +299,10 @@ int Application::run() {
         cancelWifiConnection(ui);
         std::fill(ui.wifi.password.begin(), ui.wifi.password.end(), '\0');
 
-        if (!running)
+        if (!running) {
             musicWorkflow.stop();
+            multiplayerWorkflow.stop();
+        }
 
         closeUI(ui);
         if (running && launch && KiddosServices::games()[selected].available) {
@@ -329,14 +323,7 @@ int Application::run() {
             screen = Home;
         }
         if (running && launchMultiplayer && multiplayerGame) {
-            const bool host =
-                multiplayerSession.status().state ==
-                KiddosMultiplayer::SessionState::Hosting;
-            const auto hostReady = [&]() {
-                if (host) multiplayerSession.markHostReady();
-            };
-            if (!KiddosMultiplayer::launchGame(
-                    *multiplayerGame, host, hostReady))
+            if (!multiplayerWorkflow.launchGameSession(*multiplayerGame))
                 SDL_Delay(1500);
             screen = Multiplayer;
         }

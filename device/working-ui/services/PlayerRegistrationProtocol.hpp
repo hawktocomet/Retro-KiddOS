@@ -9,6 +9,8 @@
 
 namespace KiddosMultiplayer {
 
+inline constexpr unsigned int MaximumPlayerNumber = 3;
+
 struct RegistrationRequest {
     std::string clientId;
 };

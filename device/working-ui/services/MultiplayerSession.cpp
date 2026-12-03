@@ -4,6 +4,7 @@
 #include "MultiplayerSession.hpp"
 
 #include "MultiplayerInventory.hpp"
+#include "MultiplayerWifiOwnership.hpp"
 #include "PlayerAddressAllocator.hpp"
 #include "PlayerRegistrationUdp.hpp"
 
@@ -89,11 +90,10 @@ bool runIp(const std::vector<std::string>& args) {
 
 bool assignClientAddress(DirectLinkSession& link,
                          const std::string& address) {
-    if (address.rfind("10.0.0.", 0) != 0 ||
-        address == "10.0.0.1" || address == "10.0.0.254")
+    if (address != "10.0.0.2" && address != "10.0.0.3")
         return false;
 
-    if (!runIp({"address", "del", "10.0.0.254/24",
+    if (!runIp({"address", "del", link.localAddress + "/24",
                 "dev", link.interfaceName}))
         return false;
 
@@ -325,6 +325,18 @@ void MultiplayerSession::markHostReady() {
     hostReadyRequested_.store(true);
 }
 
+void MultiplayerSession::cancelHostLaunch() {
+    cancelLaunchRequested_.store(true);
+}
+
+void MultiplayerSession::setGameplayActive(bool active) {
+    gameplayActive_.store(active);
+}
+
+bool MultiplayerSession::isRunning() const {
+    return workerRunning_.load();
+}
+
 std::optional<GameDefinition> MultiplayerSession::takeLaunchRequest() {
     std::lock_guard<std::mutex> lock(mutex_);
     auto result = pendingLaunch_;
@@ -333,7 +345,10 @@ std::optional<GameDefinition> MultiplayerSession::takeLaunchRequest() {
 }
 
 void MultiplayerSession::start() {
-    if (worker_.joinable()) return;
+    if (worker_.joinable()) {
+        if (workerRunning_.load()) return;
+        worker_.join();
+    }
     stopRequested_.store(false);
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -341,7 +356,10 @@ void MultiplayerSession::start() {
         pendingLaunch_.reset();
         preparedLaunch_.reset();
         hostReadyRequested_.store(false);
+        cancelLaunchRequested_.store(false);
+        gameplayActive_.store(false);
     }
+    workerRunning_.store(true);
     publish(SessionState::Searching, 0, 0, "FINDING PLAYERS...");
     worker_ = std::thread(&MultiplayerSession::run, this);
 }
@@ -349,32 +367,77 @@ void MultiplayerSession::start() {
 void MultiplayerSession::stop() {
     stopRequested_.store(true);
     if (worker_.joinable()) worker_.join();
+    workerRunning_.store(false);
     {
         std::lock_guard<std::mutex> lock(mutex_);
         requestedLaunchId_.clear();
         pendingLaunch_.reset();
         preparedLaunch_.reset();
         hostReadyRequested_.store(false);
+        cancelLaunchRequested_.store(false);
+        gameplayActive_.store(false);
     }
     publish(SessionState::Idle, 0, 0, "PRESS R TO PLAY TOGETHER");
 }
 
 void MultiplayerSession::run() {
+    struct RunningGuard {
+        std::atomic<bool>& flag;
+        ~RunningGuard() { flag.store(false); }
+    } runningGuard{workerRunning_};
+
+    MultiplayerWifiOwnership wifiOwnership(systemWifiOwnershipBackend());
+    publish(SessionState::Joining, 0, 0, "PREPARING MULTIPLAYER...");
+    if (!wifiOwnership.acquire()) {
+        publish(SessionState::Failed, 0, 0, "CAN'T START MULTIPLAYER");
+        return;
+    }
+
     publish(SessionState::Joining, 0, 0, "LOOKING FOR AN EXISTING GAME...");
     bool clientLinkStarted =
         startDirectLink(link_, DirectLinkRole::Client, 4000, &stopRequested_);
 
-    // When two devices start together, both first look for an existing host.
-    // A short random stagger makes one retry first; the other remains in
-    // client mode long enough to discover and join the first access point.
+    // A client association failure is not evidence that a room is absent.
+    // If the scan saw an AP (or it completed a WPA association that did not
+    // remain ready), retry client mode and never fall back to an independent
+    // host. This prevents a failed join from producing a second room.
     if (!clientLinkStarted && !stopRequested_.load()) {
-        std::random_device random;
-        const unsigned int stagger = 100 + (random() % 500);
-        waitForStopOrDelay(
-            stopRequested_, std::chrono::milliseconds(stagger));
-        if (!stopRequested_.load())
+        if (link_.peerObserved) {
+            publish(SessionState::Joining, 0, 0,
+                    "ROOM FOUND  •  RETRYING CONNECTION");
             clientLinkStarted =
-                startDirectLink(link_, DirectLinkRole::Client, 7000, &stopRequested_);
+                startDirectLink(link_, DirectLinkRole::Client, 5000,
+                                &stopRequested_);
+        } else {
+            // Empty-room starts use a small random stagger. The loser keeps
+            // scanning in client mode and can observe the first AP before it
+            // considers hosting.
+            std::random_device random;
+            const unsigned int stagger = 150 + (random() % 850);
+            waitForStopOrDelay(
+                stopRequested_, std::chrono::milliseconds(stagger));
+            if (!stopRequested_.load())
+                clientLinkStarted = startDirectLink(
+                    link_, DirectLinkRole::Client, 7000, &stopRequested_);
+        }
+    }
+
+    // Give a concurrently starting peer time to expose its AP. The final
+    // bounded client scan lets one device see the other's beacon before
+    // either creates a competing host room.
+    if (!clientLinkStarted && !link_.peerObserved &&
+        !stopRequested_.load()) {
+        waitForStopOrDelay(stopRequested_, std::chrono::milliseconds(250));
+        if (!stopRequested_.load())
+            clientLinkStarted = startDirectLink(
+                link_, DirectLinkRole::Client, 4000, &stopRequested_);
+    }
+
+    if (!clientLinkStarted && link_.peerObserved &&
+        !stopRequested_.load()) {
+        publish(SessionState::Failed, 0, 0,
+                "ROOM FOUND  •  COULDN'T JOIN");
+        return;
     }
 
     if (!clientLinkStarted && !stopRequested_.load() &&
@@ -396,6 +459,7 @@ void MultiplayerSession::run() {
             publish(SessionState::Hosting, 1, 1,
                     "PLAYER 1  •  WAITING FOR FRIENDS");
 
+            bool wasGameplayActive = false;
             while (!stopRequested_.load() && directLinkIsReady(link_)) {
                 pollfd base[2] = {
                     {registration, POLLIN, 0},
@@ -403,6 +467,14 @@ void MultiplayerSession::run() {
                 };
                 const int ready = poll(base, 2, 120);
                 if (ready < 0 && errno != EINTR) break;
+
+                const bool inGameplay = gameplayActive_.load();
+                const auto loopNow = std::chrono::steady_clock::now();
+                if (wasGameplayActive && !inGameplay) {
+                    for (auto& peer : peers)
+                        peer.lastSeen = loopNow;
+                }
+                wasGameplayActive = inGameplay;
 
                 if (base[0].revents & POLLIN)
                     processRegistrationDatagram(registration, allocator);
@@ -468,8 +540,8 @@ void MultiplayerSession::run() {
                         }
                     }
 
-                    if (!remove &&
-                        std::chrono::steady_clock::now() - peers[i].lastSeen >
+                    if (!remove && !inGameplay &&
+                        loopNow - peers[i].lastSeen >
                             std::chrono::seconds(10))
                         remove = true;
 
@@ -536,6 +608,10 @@ void MultiplayerSession::run() {
                     for (auto& peer : peers)
                         if (peer.hasInventory) sendLine(peer.fd, "READY\n");
                 }
+                if (cancelLaunchRequested_.exchange(false)) {
+                    for (auto& peer : peers)
+                        if (peer.hasInventory) sendLine(peer.fd, "CANCEL\n");
+                }
 
                 std::string launchId;
                 {
@@ -557,6 +633,7 @@ void MultiplayerSession::run() {
                             std::lock_guard<std::mutex> lock(mutex_);
                             pendingLaunch_ = game;
                             hostReadyRequested_.store(false);
+                            cancelLaunchRequested_.store(false);
                         }
                     }
                 }
@@ -566,6 +643,9 @@ void MultiplayerSession::run() {
             close(registration);
             close(listener);
             stopDirectLink(link_);
+            if (!wifiOwnership.release())
+                std::fprintf(stderr,
+                    "KiddOS: normal Wi-Fi restoration did not complete cleanly\n");
             if (!stopRequested_.load())
                 publish(SessionState::Failed, 0, 0, "CONNECTION LOST");
             return;
@@ -592,7 +672,10 @@ void MultiplayerSession::run() {
         waitForStopOrDelay(stopRequested_, std::chrono::milliseconds(250));
     }
 
-    if (!assignment.accepted ||
+    if (!assignment.accepted || assignment.playerNumber < 2 ||
+        assignment.playerNumber > MaximumPlayerNumber ||
+        assignment.address !=
+            "10.0.0." + std::to_string(assignment.playerNumber) ||
         !assignClientAddress(link_, assignment.address)) {
         stopDirectLink(link_);
         if (!stopRequested_.load())
@@ -644,15 +727,22 @@ void MultiplayerSession::run() {
     std::string input;
     auto lastHeartbeat = std::chrono::steady_clock::now();
     auto lastHostResponse = lastHeartbeat;
+    bool wasGameplayActive = false;
     while (!stopRequested_.load()) {
         pollfd item{control, static_cast<short>(POLLIN | POLLHUP | POLLERR), 0};
         const int ready = poll(&item, 1, 180);
         const auto now = std::chrono::steady_clock::now();
+        const bool inGameplay = gameplayActive_.load();
+        if (wasGameplayActive && !inGameplay)
+            lastHostResponse = now;
+        wasGameplayActive = inGameplay;
+
         if (ready < 0 && errno != EINTR) break;
         if (item.revents & (POLLHUP | POLLERR | POLLNVAL)) break;
-        if (now - lastHostResponse > std::chrono::seconds(10)) break;
+        if (!inGameplay &&
+            now - lastHostResponse > std::chrono::seconds(10)) break;
         if (now - lastHeartbeat >= std::chrono::seconds(2)) {
-            if (!sendLine(control, "PING\n")) break;
+            if (!sendLine(control, "PING\n") && !inGameplay) break;
             lastHeartbeat = now;
         }
 
@@ -689,6 +779,12 @@ void MultiplayerSession::run() {
                         std::lock_guard<std::mutex> lock(mutex_);
                         preparedLaunch_ = game;
                     }
+                    continue;
+                }
+
+                if (line == "CANCEL") {
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    preparedLaunch_.reset();
                     continue;
                 }
 

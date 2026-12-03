@@ -40,8 +40,12 @@ void testHostConfig() {
           "host WPA config puts AP scan mode before its network block");
     check(config.wpaConfig.find("mode=2") != std::string::npos,
           "host WPA config enables access point mode inside the network block");
-    check(config.wpaConfig.find("frequency=2412") != std::string::npos,
-          "host uses the 2.4 GHz channel from the verified direct-link setup");
+    check(config.wpaConfig.find("frequency=2432") != std::string::npos,
+          "host shares channel 5 with the concurrent home Wi-Fi radio");
+    check(config.wpaConfig.find("proto=RSN") != std::string::npos &&
+              config.wpaConfig.find("pairwise=CCMP") != std::string::npos &&
+              config.wpaConfig.find("group=CCMP") != std::string::npos,
+          "host WPA config matches the validated RSN/CCMP setup");
     check(config.wpaConfig.find("psk=\"12345678\"") != std::string::npos,
           "host WPA config contains the expected passphrase");
 }
@@ -60,10 +64,44 @@ void testClientConfig() {
     check(config.wpaConfig.find("psk=\"12345678\"") !=
               std::string::npos,
           "client WPA config contains the expected passphrase");
+    check(config.wpaConfig.find("frequency=2432") != std::string::npos,
+          "client scans on the host and home-radio channel");
+    check(config.wpaConfig.find("proto=RSN") != std::string::npos &&
+              config.wpaConfig.find("pairwise=CCMP") != std::string::npos &&
+              config.wpaConfig.find("group=CCMP") != std::string::npos,
+          "client WPA config matches the validated RSN/CCMP setup");
+    check(config.wpaConfig.find("scan_ssid=1") != std::string::npos,
+          "client explicitly scans for the multiplayer SSID");
     check(config.wpaConfig.find("mode=2") == std::string::npos,
           "client WPA config does not enable AP mode");
     check(config.wpaConfig.find("ap_scan=2") == std::string::npos,
           "client WPA config omits AP scan mode");
+}
+
+void testClientPeerDetection() {
+    check(!clientAssociationSawPeer("No suitable network found"),
+          "does not infer a host from a scan with no matching network");
+    check(clientAssociationSawPeer("Trying to associate with 02:00:00:00:00:01"),
+          "records a discovered host while association is attempted");
+    check(clientAssociationSawPeer("BSS: Add new id 0 SSID 'RetroPixelDirect'"),
+          "records a visible host beacon before association is attempted");
+    check(clientAssociationSawPeer("CTRL-EVENT-ASSOC-REJECT status_code=1"),
+          "treats an association rejection as evidence that a host exists");
+    check(clientAssociationSawPeer("CTRL-EVENT-CONNECTED - Connection to peer"),
+          "treats a completed WPA association as evidence that a host exists");
+}
+
+void testProvisionalAddresses() {
+    const std::string blue =
+        provisionalClientAddress("54:e4:bd:cc:b3:8b");
+    const std::string purple =
+        provisionalClientAddress("54:e4:bd:cc:b3:a1");
+    check(!blue.empty() && !purple.empty() && blue != purple,
+          "joining devices receive distinct provisional addresses");
+    check(blue.rfind("10.0.0.", 0) == 0 && purple.rfind("10.0.0.", 0) == 0,
+          "provisional addresses stay on the direct-link subnet");
+    check(provisionalClientAddress("invalid").empty(),
+          "rejects malformed provisional-address identities");
 }
 
 
@@ -335,6 +373,8 @@ void testPartialSessionCleanup() {
 int main() {
     testHostConfig();
     testClientConfig();
+    testClientPeerDetection();
+    testProvisionalAddresses();
     testExitedSupplicantCleanup();
     testExplicitStopCleanup();
     testPartialSessionCleanup();

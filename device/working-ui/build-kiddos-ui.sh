@@ -54,7 +54,9 @@ build_kiddos() {
         "$SCRIPT_DIR/services/MultiplayerInventory.cpp"
         "$SCRIPT_DIR/services/MultiplayerNetwork.cpp"
         "$SCRIPT_DIR/services/MultiplayerSession.cpp"
+        "$SCRIPT_DIR/services/MultiplayerWifiOwnership.cpp"
         "$SCRIPT_DIR/services/MultiplayerLauncher.cpp"
+        "$SCRIPT_DIR/services/MultiplayerWorkflow.cpp"
         "$SCRIPT_DIR/services/PlayerAddressAllocator.cpp"
         "$SCRIPT_DIR/services/PlayerRegistrationProtocol.cpp"
         "$SCRIPT_DIR/services/PlayerRegistrationHandler.cpp"
@@ -108,6 +110,7 @@ build_kiddos() {
     echo "===== COMPILING ARM64 ====="
     if ! aarch64-linux-gnu-g++ \
         -std=c++17 -O2 -mcpu=cortex-a35 \
+        -Wall -Wextra -Werror \
         -DKIDDOS_VERSION=\"0.1.0\" \
         -I"$SDL/include" \
         -I"$CONFIG" \

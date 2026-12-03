@@ -48,6 +48,10 @@ public:
     bool launchSelected();
     std::optional<GameDefinition> takeLaunchRequest();
     void markHostReady();
+    void cancelHostLaunch();
+    void setGameplayActive(bool active);
+    bool isRunning() const;
+    std::string hostAddress() const { return "10.0.0.1"; }
 
 private:
     void run();
@@ -60,6 +64,9 @@ private:
     std::optional<GameDefinition> pendingLaunch_;
     std::optional<GameDefinition> preparedLaunch_;
     std::atomic<bool> hostReadyRequested_{false};
+    std::atomic<bool> cancelLaunchRequested_{false};
+    std::atomic<bool> gameplayActive_{false};
+    std::atomic<bool> workerRunning_{false};
     std::atomic<bool> stopRequested_{false};
     std::thread worker_;
     DirectLinkSession link_;

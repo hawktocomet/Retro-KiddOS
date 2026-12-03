@@ -3,18 +3,21 @@
 
 #include "MultiplayerNetwork.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <fcntl.h>
 #include <ifaddrs.h>
+#include <iterator>
 #include <net/if.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <thread>
 #include <chrono>
 #include <signal.h>
+#include <sstream>
 #include <string>
 #include <sys/stat.h>
 #include <sys/ioctl.h>
@@ -26,12 +29,16 @@
 namespace KiddosMultiplayer {
 namespace {
 
-bool disableInterfacePowerSave(const std::string& interfaceName) {
+bool runPowerSaveCommand(const std::vector<const char*>& args) {
     const pid_t child = fork();
     if (child < 0) return false;
     if (child == 0) {
-        execlp("iw", "iw", "dev", interfaceName.c_str(),
-               "set", "power_save", "off", static_cast<char*>(nullptr));
+        std::vector<char*> argv;
+        argv.reserve(args.size() + 1);
+        for (const char* arg : args)
+            argv.push_back(const_cast<char*>(arg));
+        argv.push_back(nullptr);
+        execvp(argv[0], argv.data());
         _exit(127);
     }
     int status = 0;
@@ -39,6 +46,11 @@ bool disableInterfacePowerSave(const std::string& interfaceName) {
         if (errno != EINTR) return false;
     }
     return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+bool disableInterfacePowerSave(const std::string& interfaceName) {
+    return runPowerSaveCommand(
+        {"iw", "dev", interfaceName.c_str(), "set", "power_save", "off"});
 }
 
 bool runIp(const std::vector<std::string>& args) {
@@ -86,12 +98,49 @@ bool addressAssigned(const std::string& interfaceName,
     return found;
 }
 
+std::string interfaceMacAddress(const std::string& interfaceName) {
+    const int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd < 0) return {};
+
+    ifreq request{};
+    std::strncpy(request.ifr_name, interfaceName.c_str(),
+                 sizeof(request.ifr_name) - 1);
+    if (ioctl(fd, SIOCGIFHWADDR, &request) != 0) {
+        close(fd);
+        return {};
+    }
+    close(fd);
+
+    const auto* bytes = reinterpret_cast<const unsigned char*>(
+        request.ifr_hwaddr.sa_data);
+    char text[18]{};
+    std::snprintf(text, sizeof(text), "%02x:%02x:%02x:%02x:%02x:%02x",
+                  bytes[0], bytes[1], bytes[2],
+                  bytes[3], bytes[4], bytes[5]);
+    return text;
+}
+
 bool processExited(pid_t pid) {
     siginfo_t info{};
     if (waitid(P_PID, static_cast<id_t>(pid), &info,
                WEXITED | WNOHANG | WNOWAIT) != 0)
         return errno == ECHILD;
     return info.si_pid != 0;
+}
+
+bool p2p0HasWirelessAssociation() {
+    FILE* command = popen("iw dev p2p0 link", "r");
+    if (!command) return false;
+    char output[256];
+    bool connected = false;
+    while (std::fgets(output, sizeof(output), command)) {
+        if (std::strstr(output, "Connected to ")) {
+            connected = true;
+            break;
+        }
+    }
+    pclose(command);
+    return connected;
 }
 
 void terminateProcess(pid_t pid) {
@@ -216,9 +265,12 @@ DirectLinkConfig makeDirectLinkConfig(DirectLinkRole role) {
             "network={\n"
             "    ssid=\"RetroPixelDirect\"\n"
             "    mode=2\n"
-            "    frequency=2412\n"
+            "    frequency=2432\n"
             "    key_mgmt=WPA-PSK\n"
             "    psk=\"12345678\"\n"
+            "    proto=RSN\n"
+            "    pairwise=CCMP\n"
+            "    group=CCMP\n"
             "}\n";
     } else {
         config.localAddress = "10.0.0.254";
@@ -226,12 +278,50 @@ DirectLinkConfig makeDirectLinkConfig(DirectLinkRole role) {
         config.wpaConfig =
             "network={\n"
             "    ssid=\"RetroPixelDirect\"\n"
+            "    frequency=2432\n"
             "    key_mgmt=WPA-PSK\n"
             "    psk=\"12345678\"\n"
+            "    proto=RSN\n"
+            "    pairwise=CCMP\n"
+            "    group=CCMP\n"
+            "    scan_ssid=1\n"
             "}\n";
     }
 
     return config;
+}
+
+std::string provisionalClientAddress(const std::string& interfaceMac) {
+    unsigned int octets[6]{};
+    char trailing = 0;
+    if (std::sscanf(interfaceMac.c_str(), "%2x:%2x:%2x:%2x:%2x:%2x%c",
+                    &octets[0], &octets[1], &octets[2],
+                    &octets[3], &octets[4], &octets[5], &trailing) != 6 ||
+        std::any_of(std::begin(octets), std::end(octets),
+                    [](unsigned int value) { return value > 255; }))
+        return {};
+
+    // Provisional addresses are only used to reach the host registration
+    // service. Their MAC-derived values avoid two joining devices claiming
+    // the same temporary address; the host assigns final Player 2/3 addresses
+    // by registration arrival order.
+    const unsigned int suffix = (octets[3] << 16) |
+                                (octets[4] << 8) | octets[5];
+    return "10.0.0." + std::to_string(100 + (suffix % 155));
+}
+
+bool clientAssociationSawPeer(const std::string& supplicantLog) {
+    return supplicantLog.find("Trying to associate with ") !=
+               std::string::npos ||
+           supplicantLog.find("SSID 'RetroPixelDirect'") !=
+               std::string::npos ||
+           supplicantLog.find("SSID=\"RetroPixelDirect\"") !=
+               std::string::npos ||
+           supplicantLog.find("Associated with ") != std::string::npos ||
+           supplicantLog.find("CTRL-EVENT-ASSOC-REJECT") !=
+               std::string::npos ||
+           supplicantLog.find("CTRL-EVENT-CONNECTED") !=
+               std::string::npos;
 }
 
 bool startDirectLink(DirectLinkSession& session, DirectLinkRole role,
@@ -242,10 +332,16 @@ bool startDirectLink(DirectLinkSession& session, DirectLinkRole role,
         timeoutMilliseconds <= 0)
         return false;
 
-    const DirectLinkConfig config = makeDirectLinkConfig(role);
+    DirectLinkConfig config = makeDirectLinkConfig(role);
 
     if (if_nametoindex(config.interfaceName.c_str()) == 0)
         return false;
+
+    if (role == DirectLinkRole::Client) {
+        config.localAddress =
+            provisionalClientAddress(interfaceMacAddress(config.interfaceName));
+        if (config.localAddress.empty()) return false;
+    }
 
     // Do not claim or overwrite an address that may belong to another
     // process or an existing direct-link session.
@@ -277,6 +373,12 @@ bool startDirectLink(DirectLinkSession& session, DirectLinkRole role,
         restoreInterface(config.interfaceName, interfaceWasUp);
         unlink(path);
         return false;
+    }
+
+    if (!disableInterfacePowerSave(config.interfaceName)) {
+        std::fprintf(stderr,
+            "KiddOS: warning: could not disable %s power save before association\n",
+            config.interfaceName.c_str());
     }
 
     char logPath[] = "/tmp/kiddos-direct-link-log-XXXXXX";
@@ -315,7 +417,7 @@ bool startDirectLink(DirectLinkSession& session, DirectLinkRole role,
         dup2(logFd, STDERR_FILENO);
         close(logFd);
 
-        execlp("wpa_supplicant", "wpa_supplicant",
+        execlp("wpa_supplicant", "wpa_supplicant", "-dd",
                "-Dnl80211", "-i", config.interfaceName.c_str(),
                "-c", path, static_cast<char*>(nullptr));
         _exit(127);
@@ -330,20 +432,40 @@ bool startDirectLink(DirectLinkSession& session, DirectLinkRole role,
                                timeoutMilliseconds, cancel);
     close(logFd);
 
-    if (!linkReady) {
+    bool associationReady = linkReady;
+    if (linkReady && role == DirectLinkRole::Client) {
+        const auto associationDeadline =
+            std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
+        associationReady = false;
+        while (std::chrono::steady_clock::now() < associationDeadline) {
+            if ((cancel && cancel->load()) || processExited(pid)) break;
+            if (p2p0HasWirelessAssociation()) {
+                associationReady = true;
+                break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+    }
+
+    if (!associationReady) {
         terminateProcess(pid);
+        if (role == DirectLinkRole::Client) {
+            std::ifstream log(logPath);
+            std::ostringstream contents;
+            contents << log.rdbuf();
+            session.peerObserved = session.peerObserved ||
+                clientAssociationSawPeer(contents.str());
+            std::fprintf(stderr,
+                "KiddOS: client association incomplete within %d ms; peer_observed=%s\n",
+                timeoutMilliseconds,
+                session.peerObserved ? "true" : "false");
+        }
         runIp({"address", "del", config.localAddress + "/24",
                "dev", config.interfaceName});
         restoreInterface(config.interfaceName, interfaceWasUp);
         unlink(path);
         unlink(logPath);
         return false;
-    }
-
-    if (!disableInterfacePowerSave(config.interfaceName)) {
-        std::fprintf(stderr,
-            "KiddOS: warning: could not disable %s power save\\n",
-            config.interfaceName.c_str());
     }
 
     session.processId = static_cast<int>(pid);
@@ -354,6 +476,8 @@ bool startDirectLink(DirectLinkSession& session, DirectLinkRole role,
     session.interfaceName = config.interfaceName;
     session.interfaceWasUp = interfaceWasUp;
     session.active = true;
+    if (role == DirectLinkRole::Client)
+        session.peerObserved = true;
     return true;
 }
 
@@ -390,6 +514,7 @@ void resetDirectLinkSession(DirectLinkSession& session,
     session.interfaceName.clear();
     session.interfaceWasUp = false;
     session.active = false;
+    session.peerObserved = false;
 }
 
 } // namespace

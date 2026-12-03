@@ -87,7 +87,8 @@ bool decodeRegistrationRequest(
 std::vector<std::uint8_t> encodeRegistrationResponse(
     const RegistrationResponse& response) {
     if (response.accepted &&
-        (response.playerNumber < 2 || response.playerNumber > 254))
+        (response.playerNumber < 2 ||
+         response.playerNumber > MaximumPlayerNumber))
         return {};
 
     std::uint8_t address[4] = {};
@@ -133,7 +134,7 @@ bool decodeRegistrationResponse(
         return true;
     }
 
-    if (player < 2 || player > 254) return false;
+    if (player < 2 || player > MaximumPlayerNumber) return false;
 
     char address[INET_ADDRSTRLEN] = {};
     if (!inet_ntop(AF_INET, packet.data() + 9,
