@@ -96,8 +96,8 @@ void drawHome(UI& ui, int selected) {
     };
     // Fixed home-screen slots: Game, Movie, Music, TV Show.
     SDL_Texture* art[4] = {
-        ui.images[0], ui.movieImages[0],
-        ui.musicImages[0], ui.tvImages[0]
+        ui.homeArtwork[0], ui.homeArtwork[1],
+        ui.homeArtwork[2], ui.homeArtwork[3]
     };
 
     for (int i = 0; i < 4; ++i) {
@@ -105,7 +105,18 @@ void drawHome(UI& ui, int selected) {
         SDL_SetRenderDrawColor(r, 28, 38, 68, 255);
         SDL_RenderFillRect(r, &tile);
 
-        if (art[i]) {
+        if (ui.homeChooseMode[i]) {
+            if (ui.homeIcons[i]) {
+                SDL_Rect categoryIcon{
+                    tile.x + (tile.w - 116) / 2,
+                    tile.y + 50,
+                    116, 116
+                };
+                SDL_RenderCopy(r, ui.homeIcons[i], nullptr, &categoryIcon);
+            }
+            drawText(r, ui.homeLabels[i], tile.x + tile.w / 2,
+                     tile.y + 192);
+        } else if (art[i]) {
             int w = 0, h = 0;
             if (SDL_QueryTexture(art[i], nullptr, nullptr, &w, &h) == 0 &&
                 w > 0 && h > 0) {
@@ -126,7 +137,7 @@ void drawHome(UI& ui, int selected) {
 
         maskHomeTileCorners(r, tile, 16);
 
-        if (ui.homeIcons[i]) {
+        if (!ui.homeChooseMode[i] && ui.homeIcons[i]) {
             SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
             SDL_SetRenderDrawColor(r, 12, 18, 42, 220);
             SDL_Rect badge = {

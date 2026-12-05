@@ -10,39 +10,38 @@ namespace KiddosServices {
 namespace {
 constexpr const char* kRoot = "/storage/roms";
 constexpr const char* kSlots = "/storage/.config/kiddos/slots.conf";
-std::array<Game, 4> gameItems{};
+constexpr const char* kExperience = "/storage/.config/kiddos/experience.conf";
+const std::vector<std::filesystem::path> kCoreRoots = {
+    "/storage/cores", "/usr/lib/libretro"
+};
+std::vector<Game> gameItems;
 
 }
 
-const std::array<Game, 4>& games() { return gameItems; }
+const std::vector<Game>& games() { return gameItems; }
 
 bool loadGameSlots() {
-    KiddosLibrary::Slots slots{};
-    if (!KiddosLibrary::loadSlots(kSlots, slots)) {
-        std::fprintf(stderr, "KiddOS: unable to load native game slots\n");
+    std::vector<KiddosLibrary::Item> items;
+    if (!KiddosLibrary::loadConfiguredItems(
+            kRoot, kSlots, kExperience,
+            KiddosLibrary::Category::Games, items, kCoreRoots)) {
+        std::fprintf(stderr, "KiddOS: unable to load configured games\n");
         return false;
     }
 
-    const auto items = KiddosLibrary::discover(
-        kRoot, KiddosLibrary::Category::Games);
-
-    const auto resolved = KiddosLibrary::resolveSlots(
-        kRoot, slots, KiddosLibrary::Category::Games, items);
-
-    std::array<Game, 4> next{};
-    for (std::size_t i = 0; i < next.size(); ++i) {
-        if (i == 0 && resolved[i]) {
-            const auto& item = *resolved[i];
-            next[i].name = item.title;
-            next[i].rom = item.path;
-            next[i].platform = item.platform;
-            next[i].image = item.artwork;
-            next[i].available = true;
-        }
-        std::printf("KiddOS: game slot %zu: %s\n", i + 1,
-                    next[i].available ? next[i].name.c_str() : "(empty)");
+    std::vector<Game> next;
+    next.reserve(items.size());
+    for (const auto& item : items) {
+        Game game;
+        game.name = item.title;
+        game.rom = item.path;
+        game.platform = item.platform;
+        game.image = item.artwork;
+        game.available = true;
+        next.push_back(std::move(game));
+        std::printf("KiddOS: configured game %s (%s)\n",
+                    item.title.c_str(), item.platform.c_str());
     }
-
     gameItems = std::move(next);
     return true;
 }

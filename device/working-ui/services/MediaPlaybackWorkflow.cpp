@@ -42,13 +42,13 @@ int MediaPlaybackWorkflow::moveTVSelection(
 }
 
 bool MediaPlaybackWorkflow::hasMovie(int selectedIndex) const {
-    return selectedIndex >= 0 && selectedIndex < 4 &&
+    return selectedIndex >= 0 &&
         selectedIndex < static_cast<int>(movies().size()) &&
         !movies()[static_cast<std::size_t>(selectedIndex)].path.empty();
 }
 
 bool MediaPlaybackWorkflow::hasTVShow(int selectedIndex) const {
-    return selectedIndex >= 0 && selectedIndex < 4 &&
+    return selectedIndex >= 0 &&
         selectedIndex < static_cast<int>(tvShows().size()) &&
         !tvShows()[static_cast<std::size_t>(selectedIndex)].directory.empty();
 }

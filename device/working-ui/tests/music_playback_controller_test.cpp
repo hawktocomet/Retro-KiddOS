@@ -8,6 +8,7 @@
 #include "../ui/UI.hpp"
 
 #include <cstdlib>
+#include <algorithm>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -42,7 +43,7 @@ namespace KiddosServices {
 bool loadMusic() { return true; }
 const std::vector<KiddosMusicPlaylist>& musicPlaylists() { return playlists; }
 
-bool launchMusic(const MusicTrack&) {
+bool launchMusic(const MusicTrack&, double) {
     isPlaying = true;
     isPaused = false;
     return true;
@@ -65,6 +66,17 @@ bool resumeMusic() {
 }
 bool musicPaused() { return isPaused; }
 bool musicPlaying() { return isPlaying; }
+bool queryMusicPlaybackState(MusicPlaybackState& state) {
+    if (!isPlaying && !isPaused) return false;
+    state.positionSeconds = 12.0;
+    state.durationSeconds = 120.0;
+    state.artist = "Test Artist";
+    state.album = "Test Album";
+    state.hasPosition = true;
+    state.hasDuration = true;
+    return true;
+}
+bool seekMusic(double) { return true; }
 } // namespace KiddosServices
 
 Text makeText(SDL_Renderer*, TTF_Font*, const char* value, SDL_Color) {
@@ -89,26 +101,31 @@ int main() {
 
     check(controller.playSelectedTrack(ui, 0, 0),
           "starts a selected track and refreshes Now Playing resources");
-    check(madeText.size() == 2 &&
-              madeText[0] == "Test Playlist" &&
-              madeText[1] == "Track One",
-          "refreshes playlist and track labels");
+    check(madeText.size() >= 4 &&
+              madeText[0] == "PLAYLIST / ALBUM: Test Playlist" &&
+              madeText[1] == "Track One" &&
+              madeText[2] == "TRACK 1 OF 2",
+          "refreshes playlist, track, count, and progress labels on track changes");
+    check(std::find(madeText.begin(), madeText.end(),
+                    "Test Artist  /  Test Album") != madeText.end(),
+          "displays embedded artist and album metadata when available");
     check(artworkPaths.size() == 1 &&
               artworkPaths.back() == "/music/playlist.jpg",
           "loads playlist artwork");
 
     check(controller.nextTrack(ui) && controller.currentTrackIndex() == 1,
           "next track changes playback and refreshes resources");
-    check(madeText.back() == "Track Two",
+    check(std::find(madeText.begin(), madeText.end(), "Track Two") !=
+              madeText.end(),
           "next track refreshes the displayed title");
 
-    check(controller.togglePause() && controller.paused(),
+    check(controller.togglePause(ui) && controller.paused(),
           "pause is forwarded to MusicWorkflow");
     check(controller.closeIfPlaybackEnded(KiddosNavigation::NowPlaying) ==
               KiddosNavigation::NowPlaying,
           "paused playback does not close Now Playing");
 
-    check(controller.togglePause() && controller.playing(),
+    check(controller.togglePause(ui) && controller.playing(),
           "playback resumes");
     isPlaying = false;
     check(controller.advanceIfFinished(ui),

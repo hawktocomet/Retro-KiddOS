@@ -11,36 +11,33 @@ namespace KiddosServices {
 namespace {
 constexpr const char* kRoot = "/storage/roms";
 constexpr const char* kSlots = "/storage/.config/kiddos/slots.conf";
+constexpr const char* kExperience = "/storage/.config/kiddos/experience.conf";
 std::vector<TVShow> showItems;
 }
 
 const std::vector<TVShow>& tvShows() { return showItems; }
 
 bool loadTVShows() {
-    KiddosLibrary::Slots slots{};
-    if (!KiddosLibrary::loadSlots(kSlots, slots)) {
-        std::fprintf(stderr, "KiddOS: unable to load native TV slots\n");
+    std::vector<KiddosLibrary::Item> items;
+    if (!KiddosLibrary::loadConfiguredItems(
+            kRoot, kSlots, kExperience,
+            KiddosLibrary::Category::TVShows, items)) {
+        std::fprintf(stderr, "KiddOS: unable to load configured TV seasons\n");
         return false;
     }
-
-    const auto discovered =
-        KiddosLibrary::discover(kRoot, KiddosLibrary::Category::TVShows);
-    const auto resolved = KiddosLibrary::resolveSlots(
-        kRoot, slots, KiddosLibrary::Category::TVShows, discovered);
     std::vector<TVShow> next;
-
-    if (resolved[0]) {
-        const auto* item = resolved[0];
+    next.reserve(items.size());
+    for (const auto& item : items) {
         TVShow show;
-        show.title = item->title;
-        show.directory = item->path;
-        show.artwork = item->artwork;
-        show.episodes = item->files;
+        show.title = item.title;
+        show.directory = item.path;
+        show.artwork = item.artwork;
+        show.episodes = item.files;
         next.push_back(std::move(show));
     }
 
     showItems = std::move(next);
-    std::printf("KiddOS: loaded four TV show slot positions\n");
+    std::printf("KiddOS: loaded %zu configured TV seasons\n", showItems.size());
     return true;
 }
 }

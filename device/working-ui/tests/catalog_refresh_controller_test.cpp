@@ -58,7 +58,10 @@ int main() {
     }
 
     const std::string path = std::string(directory) + "/slots.conf";
+    const std::string experiencePath =
+        std::string(directory) + "/experience.conf";
     writeFile(path, "initial");
+    writeFile(experiencePath, "initial experience");
 
     {
         KiddosApp::CatalogRefreshController controller(path, 100);
@@ -89,6 +92,15 @@ int main() {
               "retry reloads all four catalogs");
 
         check(!controller.poll(5100), "successful retry records the new file version");
+
+        replaceFile(experiencePath, "choose mode update");
+        check(controller.poll(6100),
+              "experience mode replacement triggers catalog reload");
+        check(gameLoads == 4 && movieLoads == 3 &&
+              musicLoads == 3 && tvLoads == 3,
+              "experience refresh reloads every category catalog");
+        check(!controller.poll(7100),
+              "experience refresh records the new file version");
     }
 
     {

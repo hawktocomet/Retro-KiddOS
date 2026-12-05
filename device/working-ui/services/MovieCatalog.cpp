@@ -10,35 +10,32 @@ namespace KiddosServices {
 namespace {
 constexpr const char* kRoot = "/storage/roms";
 constexpr const char* kSlots = "/storage/.config/kiddos/slots.conf";
+constexpr const char* kExperience = "/storage/.config/kiddos/experience.conf";
 std::vector<Movie> movieItems;
 }
 
 const std::vector<Movie>& movies() { return movieItems; }
 
 bool loadMovies() {
-    KiddosLibrary::Slots slots{};
-    if (!KiddosLibrary::loadSlots(kSlots, slots)) {
-        std::fprintf(stderr, "KiddOS: unable to load native movie slots\n");
+    std::vector<KiddosLibrary::Item> items;
+    if (!KiddosLibrary::loadConfiguredItems(
+            kRoot, kSlots, kExperience,
+            KiddosLibrary::Category::Movies, items)) {
+        std::fprintf(stderr, "KiddOS: unable to load configured movies\n");
         return false;
     }
-
-    const auto discovered =
-        KiddosLibrary::discover(kRoot, KiddosLibrary::Category::Movies);
-    const auto resolved = KiddosLibrary::resolveSlots(
-        kRoot, slots, KiddosLibrary::Category::Movies, discovered);
     std::vector<Movie> next;
-
-    if (resolved[0]) {
-        const auto* item = resolved[0];
+    next.reserve(items.size());
+    for (const auto& item : items) {
         Movie movie;
-        movie.title = item->title;
-        movie.path = item->path;
-        movie.artwork = item->artwork;
+        movie.title = item.title;
+        movie.path = item.path;
+        movie.artwork = item.artwork;
         next.push_back(std::move(movie));
     }
 
     movieItems = std::move(next);
-    std::printf("KiddOS: loaded four movie slot positions\n");
+    std::printf("KiddOS: loaded %zu configured movies\n", movieItems.size());
     return true;
 }
 }

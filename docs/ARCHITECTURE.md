@@ -1,275 +1,126 @@
 # Retro KiddOS frontend architecture
 
-This document describes the device-first SDL frontend after the November 2026
-architecture refactor. It records current responsibility boundaries and
-distinguishes implemented behavior from prepared extension points.
-
-This is the **KiddOS application architecture**, not the architecture of the
-entire device platform. Project ownership and the intended separation from
-Retro Pixel Foundation are documented in
-[PROJECT-BOUNDARIES.md](PROJECT-BOUNDARIES.md).
-
-The current frontend still contains stock-firmware-specific service
-integrations. Their presence is part of the compatibility baseline; this
-document does not claim that the platform interfaces have already been
-fully separated or implemented by Foundation.
+This describes the Phase 3 native SDL/C++ frontend in `device/working-ui` and
+its responsibilities on the Christmas release branch. It is the application
+architecture, not a claim that all firmware services have been separated from
+the stock device platform.
 
 ## Application flow
 
-`main.cpp` is intentionally a small entry point. `Application` owns the
-application-level state and runs the established lifecycle:
+`main.cpp` starts `Application`. The application initializes PIN and catalog
+state, creates SDL/UI resources, dispatches controller and hardware-service
+events, coordinates screen transitions, and tears down SDL before handing a
+game or media item to its existing playback service. Games run through
+RetroArch; movies, TV, and music retain their existing MPV/ALSA paths.
 
-1. Initialize the PIN store.
-2. Create SDL/UI resources.
-3. Process input, navigation, screen actions, and asynchronous service results.
-4. Destroy UI resources before launching a selected game.
-5. Return to the Games library after the emulator exits.
+The application returns to KiddOS Home after a game, movie, or TV launch ends.
+Music runs only in Now Playing and is stopped when Home is reached. The
+hardware service continues to own volume, mute, brightness, and the Home hold.
 
-The existing firmware, emulator launcher, and service processes remain in
-place. This refactor does not replace the operating system or emulator stack.
+## Main source responsibilities
 
-## Source responsibilities
-
-| Source | Responsibility |
+| Component | Responsibility |
 |---|---|
-| `main.cpp` | Process entry point only |
-| `Application.hpp/.cpp` | Application lifecycle, SDL event polling/dispatch, screen coordination, shared application state, top-level error handling, external media handoff, and game launch/return lifecycle |
-| `Input.hpp` | Translate physical joystick button IDs into semantic actions |
-| `Navigation.hpp` | Current screen and System Menu return destination |
-| `LibraryGrid.hpp` | Two-column grid selection and bounds handling |
-| `LibraryNavigator.hpp` | Games/Music/Movies section order and selection reset; no shared media-item model |
-| `app/ParentCenter.hpp/.cpp` | Parent Center menu and feature state: category, slot and library selection, artwork-backed discovery, assignment, clearing, and slot persistence orchestration |
-| `security/PinWorkflow.hpp/.cpp` | Parent PIN unlock/change state machine |
-| `security/pin_store.h/.cpp` | PIN persistence and hash verification |
-| `services/MusicWorkflow.hpp/.cpp` | Music playlist playback orchestration, track navigation, looping, pause/resume, and player handoff |
-| `services/MediaPlaybackWorkflow.hpp/.cpp` | Movie and TV selection bounds, validation, and launch orchestration |
-| `UI.hpp/.cpp` | SDL resource ownership, UI initialization/cleanup, shared status, and device-service/UI coordination |
-| `screens/GameScreens.cpp` | Games carousel, selected-game screen, game information, and artwork refresh |
-| `services/GameCatalog.cpp/.hpp` | Loads the shared device-side Python catalog and maps its four slot assignments into frontend game models |
-| `screens/SystemScreens.cpp` | System Menu, shutdown confirmation, and PIN rendering |
-| `screens/ParentScreen.cpp` | Parent Center menu, slot, and library rendering |
-| `screens/WifiScreen.cpp` | Wi-Fi settings/password rendering and on-screen keyboard interaction |
-| `screens/ScreenState.hpp` | Wi-Fi screen state, media browser selections, and shared status-bar state |
-| `app/NavigationController.hpp/.cpp` | Screen-specific semantic input handling and navigation decisions; returns commands for game/movie/TV launch and shutdown while leaving SDL event polling and application lifecycle in `Application` |
-| `app/PinScreenController.hpp/.cpp` | PIN screen interaction around `PinWorkflow`: unlock/change setup, digit and cursor input, submission, error state, and prompt resource refresh |
-| `app/MusicBrowserController.hpp/.cpp` | Music playlist and track selection movement, scrolling, playlist opening, and selection preservation/reset |
-| `app/MusicPlaybackController.hpp/.cpp` | Music playback UI coordination: selected-track playback, previous/next/automatic advancement, pause, Now Playing return-screen state, and playback text/artwork refresh |
-| `app/CatalogRefreshController.hpp/.cpp` | Polls the slots file for changes and reloads game, movie, music, and TV catalogs; presentation refresh remains in `Application` |
-| `services/*` | Device operations: game launch, battery, Wi-Fi, parent management, and power |
+| `app/Application.cpp` | SDL lifecycle, input dispatch, controller coordination, hardware event handling, catalog refresh, player handoff, Home return |
+| `app/NavigationController.cpp` | Semantic screen input, category paging, Parent Center and playback navigation |
+| `app/ParentCenter.cpp` | Category modes, approved-item order, music options, per-game progress and assistance controls, parent library and persistence orchestration |
+| `input/Input.hpp` | Physical joystick-button IDs to semantic actions; X's progress action is handled only in Parent Library |
+| `navigation/CollectionGrid.hpp` | Four-item collection pages, edge paging, clamping and incomplete-page behavior |
+| `services/LibraryData.cpp` | Safe SD catalog discovery, artwork eligibility, slot/experience configuration, legacy migration, TV season enumeration |
+| `services/GamePlatform.hpp` | Seven supported platform groups, folder-authoritative extensions, preferred core candidates and Kid Mode profile selection |
+| `services/GameCatalog.cpp` | Loads the active Direct Play item or parent-approved game collection |
+| `services/GameLauncher.cpp` | Runtime core selection, isolated RetroArch profile, controller exit handling, progress-state and ROM-matched assistance launch policy |
+| `services/GameProgressStore.cpp` | Stable per-ROM Resume/Fresh Start preferences, automatic-state fingerprints and targeted reset |
+| `services/GameAssistanceStore.cpp` | Exact-ROM cheat catalog resolution, parent-selected cheat persistence and isolated RetroArch game-specific cheat files |
+| `services/MovieCatalog.cpp`, `services/TVShowCatalog.cpp`, `services/MusicCatalog.cpp` | Loads active media assignments/collections and preserves item identity |
+| `services/MediaPlaybackWorkflow.cpp` | Movie and TV selection validation and launch coordination |
+| `services/MovieLauncher.cpp`, `services/TVShowLauncher.cpp` | Existing MPV/ALSA video engine, resume, controls and season-local episode playback |
+| `services/MusicWorkflow.cpp`, `services/MusicLauncher.cpp` | Track navigation, pause/seek, playlist bookmarks, MPV IPC and natural completion |
+| `app/MusicPlaybackController.cpp` | Now Playing UI state, metadata, progress refresh, album art and playback controls |
+| `screens/*.cpp`, `ui/UI.cpp` | SDL presentation and UI resource ownership |
+| `device/hardware-service` and `device/shared` | Physical audio/brightness/Home policies and control protocol; unchanged in Phase 3 |
 
-## Input contract
+## Navigation and catalog contract
 
-The handheld's physical controls are represented as semantic actions:
+Home remains four category tiles: Games, Movies, Music playlists, and TV
+seasons. Each category independently uses Direct Play or Choose & Play. Direct
+Play resolves the legacy featured item. Choose & Play resolves an ordered
+parent-approved collection and presents four items per page. Child navigation
+has no file browser, search, sort, or platform filters.
 
-- D-pad: `Up`, `Down`, `Left`, `Right`
-- A: `Confirm`
-- B: `Back`
-- Start: `Start`
+`slots.conf` remains backward compatible. `experience.conf` stores category
+modes and ordered relative paths; version 2 also stores music shuffle/repeat.
+The first creation migrates legacy featured assignments to the experience
+model without changing the original slot file. Catalog refresh watches both
+files. See [SD Card Data Contract v1](SD-CARD-DATA-CONTRACT-v1.md) for exact
+folders and persistence rules.
 
-`Input.hpp` contains the physical joystick-button translation. The SDL keyboard
-event path remains a desktop/development compatibility path; it is not part
-of the handheld's physical input abstraction. The Wi-Fi password keyboard is an
-on-screen UI operated with the D-pad and A. `SDL_QUIT` remains a runtime/window
-safety event. The existing PIN joystick-hat path is preserved.
+TV season directories are independent catalog items. Episodes sort naturally
+within their season; the existing playback engine keeps per-season resume and
+returns Home at season completion. Legacy show-root episode layouts remain
+available as one item.
 
-The verified physical button IDs are B=0, A=1, Up=8, Down=9, Left=10,
-Right=11, and Start=13. No L/R shoulder IDs are assumed.
+## Game runtime and progress
 
-## Navigation and library boundaries
+Game discovery covers exactly seven platform groups. The ROM directory is
+authoritative for ambiguous extensions such as ZIP and BIN. A game must have
+recognizable adjacent artwork and an installed readable core. Blue has the
+seven preferred candidate cores, but each newly enabled core's gameplay,
+physical mapping, stretch, and save-state behavior still needs handheld review.
 
-`Navigation` owns the current screen and remembers the screen that opened
-the System Menu. `NavigationController` handles semantic screen-specific
-actions and navigation decisions. `Application` remains responsible for SDL
-event polling and dispatch, applying screen transitions, coordinating
-application-wide state, and acting on launch/shutdown commands returned by
-the controller.
+The Kid Mode overlay isolates RetroArch configuration/state/cheat hotkeys and
+routes audio through the existing KiddOS guard. Other supported systems reuse
+the GB safety overlay until a core-specific profile is justified. A generated
+per-launch config sets only the selected game's progress options; the launcher
+passes a stable per-game state path and leaves native save-file routing intact.
+Existing state files are reused only when ROM, core, and state fingerprints
+match. Mismatched states are preserved and automatic state loading/saving is
+disabled until a parent resets that game's progress. Native `.srm` saves are
+not removed by Reset Progress, and the SRAM overwrite guard is enabled for the
+state path.
 
-`LibraryGrid` owns selection behavior. `LibraryNavigator` owns the order
-Games → Music → Movies and resets the grid selection when changing sections.
-Each section owns its own content model and rendering; no generic media model
-is introduced. Games, Music, and Movies are represented in the library
-navigation, with TV Shows available through the media experience. The
-navigation model remains separate from the individual media workflows. Physical L/R section switching remains unwired until the handheld's
-shoulder-button IDs are identified and verified.
+## Music and video
 
-## Device-side game catalog integration
+Now Playing owns large playlist/album artwork, track and artist/album text,
+progress/time, track count, and play state. Textures are cached and progress is
+refreshed once per second. Tap-versus-hold navigation is handled by
+`MusicSeekGesture`; music bookmarks are stored per playlist and resolved by
+track path after catalog reorder. Parent settings default to ordered playback
+with repeat-all enabled; shuffle and repeat-off are persisted independently.
 
-The native `KiddosLibrary` service in
-`device/working-ui/services/LibraryData.cpp` discovers eligible content
-directly beneath `/storage/roms`. It validates resolved paths against the ROM
-root, ignores hidden paths, and requires the category's artwork and content
-requirements before an item appears in Parent Center.
+The video engine and its MPV configuration were not redesigned. Movie and TV
+pause, seek, resume, L/R episode controls, guarded ALSA output, and hardware
+controls continue through existing paths. The music player retains existing
+automatic dimming. Music-specific screen-off playback was not deployed because
+power-key interception and long-press behavior have not been validated.
 
-The current native game reader offers raw `.gb` and `.gbc` files with
-matching artwork. Movies are individual files in `movies/`; music playlists
-and TV shows are immediate child directories in `music/` and `tvshows/`.
-Playlist tracks and show episodes are discovered recursively inside their
-respective containers.
+## Parent and child boundaries
 
-Four stable slot references per category are persisted in
-`/storage/.config/kiddos/slots.conf`. The file begins with
-`KIDDOS_SLOTS_V1`; references are relative to the ROM root. The native slot
-manager loads and saves these references without maintaining a second
-catalog database. Parent Center assignment operations do not move or delete
-media files.
+Parent Center remains PIN-protected. X opens per-game progress settings only
+from the Parent Library; child-facing screens ignore it. Reset Progress uses a
+separate confirmation screen. RetroArch menus stay disabled during gameplay.
+The game settings page also controls the Easy Mode master switch and opens the
+per-game assistance manager. Parents filter the exact-match cheat list by
+Recommended, All, or Enabled and toggle choices. The global default is Off;
+turning it off retains each game's choices. During launch, the frontend writes a
+game-specific RetroArch `.cht` file and uses `apply_cheats_after_load` only when
+Easy Mode and at least one selection are both enabled. The standard RetroArch
+menu and cheat hotkeys remain disabled in Kid Mode.
 
-The legacy browser Remote Management service and Python catalog are not
-part of the current architecture. Wi-Fi remains a separate device service.
+Six installed raw GB/GBC ROMs match region-labelled No-Intro entries by MD5
+and have corresponding `.cht` files from the same pinned libretro-database
+revision. The current arcade ZIP and any other unmatched revision receive no
+cheat data. Runtime application is wired to Gambatte only. Cheat effects,
+other-core support, and interactions with automatic states remain unverified
+until owner evaluation; no compatibility is claimed for them. The broader
+Parent Center redesign remains Phase 4 work.
 
-## State and resource ownership
+## Verification boundaries
 
-Wi-Fi interaction state is grouped in `KiddosScreens::WifiState`; battery and
-connection indicator values are grouped in `StatusBarState`. Device operations
-remain in the existing service layer. Screens render and coordinate those
-services without taking ownership of their process or system lifecycle.
-
-SDL windows, renderers, joystick handles, fonts, textures, and text textures
-remain owned by `UI`. `openUI()` and `closeUI()` remain the single lifecycle
-boundary for those resources. Screen renderer modules do not initialize or
-shut down SDL independently.
-
-## PIN workflow
-
-`PinWorkflow` owns the four-digit entry state, cursor, error state, and the
-Unlock → Current PIN → New PIN → Confirm PIN flow. `PinScreenController`
-coordinates PIN screen input, workflow submission, and prompt-resource
-refresh. `Application` retains screen transitions and application lifecycle
-decisions. `pin_store.h` remains the persistence boundary and was not rewritten.
-
-## Extracted workflows and controller boundaries
-
-`ParentCenterController` in `app/ParentCenter.hpp/.cpp` owns Parent Center
-menu selection and feature state and operations: loading and saving the four
-slot assignments, category selection, slot/library selection and scrolling,
-artwork-backed library discovery, assignment, and clearing.
-`ParentScreen.cpp` renders the Parent Center menu, slots, and library.
-`Application` coordinates the screen and retains SDL event dispatch,
-application-wide state, Wi-Fi handling, and lifecycle responsibilities.
-
-`PinWorkflow` in `security/PinWorkflow.hpp/.cpp` owns PIN entry and change
-state transitions. `PinScreenController` coordinates screen input, workflow
-submission, and prompt-resource refresh. `pin_store.h/.cpp` remains the
-persistence and verification boundary. `Application` coordinates screen
-transitions based on workflow outcomes.
-
-`MusicWorkflow` in `services/MusicWorkflow.hpp/.cpp` owns music playback
-orchestration, including playlist/track state, launching, resume and
-navigation behavior, looping, pause, and player handoff.
-`MusicBrowserController` owns playlist/track selection and playlist-opening
-behavior. `MusicPlaybackController` coordinates playback actions with Now
-Playing screen state and refreshes playback text/artwork resources.
-`Application` retains SDL resource lifecycle, rendering, screen transitions,
-and external media handoff orchestration.
-
-`MediaPlaybackWorkflow` in
-`services/MediaPlaybackWorkflow.hpp/.cpp` owns movie and TV selection
-movement, selection validation, and launch dispatch. Catalog loading,
-SDL rendering, screen transitions, and music handoff remain with their
-existing owners. TV selection remains limited to the four Parent Center
-slots; movie selection retains the existing catalog validation behavior.
-
-`CatalogRefreshController` polls the slots file at a one-second interval,
-detects file replacement/modification, and reloads the four catalogs. A
-failed reload is retried; only a successful reload updates the remembered
-file version. `Application` performs the corresponding artwork/text refresh
-and selected-game screen correction after a successful poll.
-
-`NavigationController` handles screen-specific semantic actions, including
-Back/Confirm/directional/Start behavior and PIN hat input. It returns
-high-level launch/shutdown commands; `Application` performs external launch,
-shutdown, SDL event dispatch, and lifecycle work.
-
-These boundaries are deliberately focused. They do not introduce a generic
-media framework or move SDL/UI ownership into service classes.
-
-## Build and verification
-
-The refactored frontend was built successfully for ARM64 using the project's
-external build workspace and the `aarch64-linux-gnu-g++` cross-compiler. The
-build output was an AArch64 ELF executable with the expected SDL2, SDL2_image,
-and SDL2_ttf runtime dependencies.
-
-The host-side test suite includes eleven focused runners:
-- `tests/run-architecture-tests.sh` — input mappings, navigation, grid
-  behavior, and architecture boundaries.
-- `tests/run-library-data-tests.sh` — SD-card library discovery and data
-  behavior.
-- `tests/run-pin-store-tests.sh` — PIN persistence and verification.
-- `tests/run-music-workflow-tests.sh` — music playback workflow behavior.
-- `tests/run-media-playback-workflow-tests.sh` — movie and TV playback
-  selection, validation, and launch behavior.
-- `tests/run-music-browser-controller-tests.sh` — playlist and track selection.
-- `tests/run-parent-center-menu-tests.sh` — Parent Center menu selection.
-- `tests/run-pin-screen-controller-tests.sh` — PIN screen controller behavior.
-- `tests/run-music-playback-controller-tests.sh` — music playback controller behavior.
-- `tests/run-navigation-controller-tests.sh` — navigation command policy and navigation behavior.
-- `tests/run-catalog-refresh-controller-tests.sh` — catalog polling, reload, and retry behavior.
-
-All eleven runners passed during the November 28, 2026 controller extraction
-milestone. The NavigationController runner covers its static command policy
-and navigation behavior; the ARM64 build additionally verifies that the
-controller implementation compiles and links.
-
-The earlier refactored executable was deployed to RPPBLUE on November 19,
-2026. The device checksum matched that milestone's local ARM64 build:
-
-`1238648b823a2f09342bb646d5aee6f135a8d426647ea2b7bd6c7b5825bb3508`
-
-On-device regression checks covered startup/rendering, navigation, System Menu
-and return behavior, game launch/return, shutdown confirmation, Parent Mode
-and PIN workflows, Wi-Fi settings/password keyboard, and battery/charging
-indication. All reported checks passed.
-
-This validates the blue device's configuration at that historical milestone,
-not portability to other devices or firmware versions. The deployment
-script's automated health check only verifies that the systemd service
-remains active after launch; it does not replace visual, controller, or
-workflow testing on the handheld.
-
-### November 28, 2026 — media playback workflow extraction
-
-Commit `20500fb` (`Extract media playback workflow`) extracted movie and TV
-playback orchestration into `MediaPlaybackWorkflow`. The five host-side test
-suites passed (118 checks), and the ARM64 build completed with no GCC
-warnings. The build was deployed to RPPBLUE using the existing build and
-deployment scripts.
-
-The deployed executable SHA-256 was:
-
-`dc447d614793ba570b0efebb15f70405894617b0f7194f47aecb4affd7bc95e9`
-
-The device executable checksum matched the local build. On-device smoke
-testing passed for startup and controls, Parent Center PIN entry, Movies
-and TV Shows navigation, movie and TV launch/return behavior, music
-playback, and game launching. This verification applies to RPPBLUE and the
-tested firmware/device configuration.
-
-### November 28, 2026 — application controller extraction
-
-Commit `2966380` (`Extract application feature controllers`) extracted
-navigation, PIN screen, music browser, music playback, and catalog refresh
-responsibilities into focused controllers. Parent Center menu behavior and
-Parent Slots/Library rendering were also moved out of `Application`.
-
-All eleven host test runners passed. The ARM64 build completed successfully
-using the existing build script. The executable was deployed to RPPBLUE
-using the existing deployment script; its SHA-256 was
-`b6a4f50cef5a21e4f48bb4b3e5667009210c76ac0603516e65e538a295b83e45`.
-The deployment script verified the staged and installed checksums, and
-on-device smoke testing was confirmed successful. This verification applies
-to RPPBLUE and the tested firmware/device configuration.
-
-## Deployment boundaries and remaining work
-
-The deployment target is the blue device RPPBLUE. The deployment script backs
-up the existing executable before replacement and verifies the staged SHA-256.
-Keep the printed backup path for manual rollback if a visual or input
-regression is found.
-
-The following remain outside the current implementation:
-- Multiplayer workflows, including Pokémon trading and head-to-head play.
-- A graphical parent-side SD-card preparation/organizer application.
-
-Do not add generic frameworks or media abstractions ahead of a concrete
-user-facing need. Preserve existing firmware services and prioritize changes
-that make it easier for the children to play games together.
+Host and ARM64 builds, catalog/navigation/music/progress tests, shared audio
+policy tests, the hardware-service tests, RetroArch input/profile checks, and
+incremental deployment checks are tracked in
+[Phase 3 Handoff](PHASE3-HANDOFF.md). Automated results and passive Blue
+health checks are not physical acceptance. The owner performs one consolidated
+handheld evaluation before newly enabled cores or player behavior are called
+accepted.

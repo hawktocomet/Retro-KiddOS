@@ -19,12 +19,13 @@ void drawMovies(UI& ui) {
     };
 
     const auto& movieList = KiddosServices::movies();
-    const int itemCount = std::min(4, static_cast<int>(movieList.size()));
+    const int pageStart = ui.mediaBrowser->movies.scrollOffset;
     const SDL_Color muted = {155, 177, 215, 255};
 
     for (int i = 0; i < 4; ++i) {
-        const bool occupied = i < itemCount &&
-            !movieList[static_cast<std::size_t>(i)].path.empty();
+        const int itemIndex = pageStart + i;
+        const bool occupied = itemIndex < static_cast<int>(movieList.size()) &&
+            !movieList[static_cast<std::size_t>(itemIndex)].path.empty();
         if (!occupied)
             continue;
 
@@ -49,7 +50,7 @@ void drawMovies(UI& ui) {
                          tile.x + 70, tile.y + 85, muted);
         }
 
-        if (i == ui.mediaBrowser->movies.selectedRow && occupied) {
+        if (itemIndex == ui.mediaBrowser->movies.selectedRow && occupied) {
             SDL_SetRenderDrawColor(r, 80, 190, 255, 255);
             for (int n = 0; n < 5; ++n) {
                 SDL_Rect outline = {

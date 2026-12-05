@@ -110,12 +110,26 @@ int main() {
 
     parent.openLibrary();
     parent.moveLibrary(1);
-    check(parent.librarySelection() == 0 && parent.libraryScroll() == 0,
-          "empty library cannot scroll down");
+    check(parent.librarySelection() == 1 && parent.libraryScroll() == 0,
+          "empty library exposes the clear action after the mode row");
 
     parent.moveLibrary(-1);
     check(parent.librarySelection() == 0 && parent.libraryScroll() == 0,
-          "empty library cannot scroll above clear assignment");
+          "empty library keeps the mode row at the top");
+
+    parent.openCategory(Category::Music);
+    check(parent.libraryItemOffset() == 4,
+          "music settings add shuffle and repeat rows before playlist items");
+    parent.openLibrary();
+    parent.moveLibrary(3);
+    check(parent.librarySelection() == 3,
+          "music settings rows are navigable in an empty playlist library");
+    parent.moveLibrary(1);
+    check(parent.librarySelection() == 3,
+          "empty music library clamps after its four parent settings rows");
+    parent.openCategory(Category::Games);
+    check(parent.libraryItemOffset() == 2,
+          "non-music categories retain only mode and clear rows");
 
     return failures == 0 ? 0 : 1;
 }

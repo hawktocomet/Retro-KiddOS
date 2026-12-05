@@ -11,32 +11,28 @@ namespace KiddosServices {
 namespace {
 constexpr const char* kRoot = "/storage/roms";
 constexpr const char* kSlots = "/storage/.config/kiddos/slots.conf";
+constexpr const char* kExperience = "/storage/.config/kiddos/experience.conf";
 std::vector<KiddosMusicPlaylist> playlistItems;
 }
 
 const std::vector<KiddosMusicPlaylist>& musicPlaylists() { return playlistItems; }
 
 bool loadMusic() {
-    KiddosLibrary::Slots slots{};
-    if (!KiddosLibrary::loadSlots(kSlots, slots)) {
-        std::fprintf(stderr, "KiddOS: unable to load native music slots\n");
+    std::vector<KiddosLibrary::Item> items;
+    if (!KiddosLibrary::loadConfiguredItems(
+            kRoot, kSlots, kExperience,
+            KiddosLibrary::Category::Music, items)) {
+        std::fprintf(stderr, "KiddOS: unable to load configured music\n");
         return false;
     }
-
-    const auto discovered =
-        KiddosLibrary::discover(kRoot, KiddosLibrary::Category::Music);
-
-    const auto resolved = KiddosLibrary::resolveSlots(
-        kRoot, slots, KiddosLibrary::Category::Music, discovered);
     std::vector<KiddosMusicPlaylist> nextPlaylists;
-
-    if (resolved[0]) {
-        const auto* item = resolved[0];
+    nextPlaylists.reserve(items.size());
+    for (const auto& item : items) {
         KiddosMusicPlaylist playlist;
-        playlist.title = item->title;
-        playlist.path = item->path;
-        playlist.artwork = item->artwork;
-        for (const auto& path : item->files) {
+        playlist.title = item.title;
+        playlist.path = item.path;
+        playlist.artwork = item.artwork;
+        for (const auto& path : item.files) {
             playlist.tracks.push_back({
                 std::filesystem::path(path).stem().string(), path
             });
@@ -45,7 +41,7 @@ bool loadMusic() {
     }
 
     playlistItems = std::move(nextPlaylists);
-    std::printf("KiddOS: loaded %zu music playlist slots\n",
+    std::printf("KiddOS: loaded %zu configured music playlists\n",
                 playlistItems.size());
     return true;
 }

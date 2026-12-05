@@ -3,6 +3,7 @@
 
 #include "../ui/UI.hpp"
 #include "../app/ParentCenter.hpp"
+#include "../services/GamePlatform.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -227,7 +228,11 @@ void drawParentLibrary(UI& ui, const ParentCenterController& parentCenter) {
     drawSimplePanel(r);
     drawKiddosHeader(ui);
     const std::string category = parentCenter.categoryName();
-    const std::string instruction = "CHOOSE ONE FEATURED ITEM";
+    const bool chooseMode = parentCenter.playMode() ==
+        KiddosLibrary::PlayMode::Choose;
+    const std::string instruction = chooseMode
+        ? "APPROVE AND ORDER ITEMS"
+        : "CHOOSE THE DIRECT PLAY ITEM";
     int instructionWidth = 0;
     TTF_SizeUTF8(ui.footerFont, instruction.c_str(), &instructionWidth, nullptr);
     drawTextAt(r, ui.parentLibraryFont, category, 32, 96,
@@ -239,21 +244,61 @@ void drawParentLibrary(UI& ui, const ParentCenterController& parentCenter) {
         drawTextAt(r, ui.labelFont, "SLOT FILE UNAVAILABLE - NO CHANGES SAVED",
                      75, 240, {255,115,115,255});
     } else {
-        SDL_Rect clearRow{32, 142, 656, 54};
+        const bool musicCategory = parentCenter.category() ==
+            KiddosLibrary::Category::Music;
+        SDL_Rect modeRow{32, 138, 656, 48};
         if (parentCenter.librarySelection() == 0) {
             SDL_SetRenderDrawColor(r, 42, 58, 88, 255);
-            drawParentRoundedRect(r, clearRow, 10);
+            drawParentRoundedRect(r, modeRow, 10);
         } else {
             SDL_SetRenderDrawColor(r, 28, 38, 68, 255);
-            drawParentRoundedRect(r, clearRow, 10);
+            drawParentRoundedRect(r, modeRow, 10);
         }
-        drawTextAt(r, ui.labelFont, "CLEAR FEATURED ITEM",
-                     52, 159, {255,190,110,255});
+        const std::string modeLabel = std::string("MODE: ") +
+            (chooseMode ? "CHOOSE & PLAY" : "DIRECT PLAY") +
+            "     A TO CHANGE";
+        drawTextAt(r, ui.labelFont, modeLabel, 52, 151,
+                   {245,248,255,255});
+
+        SDL_Rect clearRow{32, 192, 656, 48};
+        SDL_SetRenderDrawColor(r,
+            parentCenter.librarySelection() == 1 ? 42 : 28,
+            parentCenter.librarySelection() == 1 ? 58 : 38,
+            parentCenter.librarySelection() == 1 ? 88 : 68, 255);
+        drawParentRoundedRect(r, clearRow, 10);
+        drawTextAt(r, ui.labelFont,
+            chooseMode ? "CLEAR APPROVED COLLECTION" : "CLEAR DIRECT PLAY ITEM",
+            52, 205, {255,190,110,255});
+
+        const int firstItemY = musicCategory ? 354 : 248;
+        const int rowStep = musicCategory ? 92 : 96;
+        const int rowHeight = musicCategory ? 84 : 92;
+        if (musicCategory) {
+            for (int row = 0; row < 2; ++row) {
+                const int selection = row + 2;
+                const int y = 246 + row * 52;
+                SDL_Rect settingRow{32, y, 656, 46};
+                SDL_SetRenderDrawColor(r,
+                    parentCenter.librarySelection() == selection ? 42 : 28,
+                    parentCenter.librarySelection() == selection ? 58 : 38,
+                    parentCenter.librarySelection() == selection ? 88 : 68,
+                    255);
+                drawParentRoundedRect(r, settingRow, 10);
+                const std::string label = row == 0
+                    ? std::string("SHUFFLE: ") +
+                        (parentCenter.musicShuffle() ? "ON" : "OFF")
+                    : std::string("REPEAT PLAYLIST: ") +
+                        (parentCenter.musicRepeatPlaylist() ? "ON" : "OFF");
+                drawTextAt(r, ui.labelFont, label + "     A TO CHANGE",
+                           52, y + 11, {245,248,255,255});
+            }
+        }
 
         const auto& items = parentCenter.items();
         const int scroll = parentCenter.libraryScroll();
+        const int visibleRows = musicCategory ? 3 : 4;
 
-        for (int row = 0; row < 4; ++row) {
+        for (int row = 0; row < visibleRows; ++row) {
             const int itemIndex = scroll + row;
             const bool visible = itemIndex < static_cast<int>(items.size());
             const KiddosLibrary::Item* item =
@@ -280,9 +325,9 @@ void drawParentLibrary(UI& ui, const ParentCenterController& parentCenter) {
 
             if (!visible) continue;
 
-            const int selection = itemIndex + 1;
-            const int y = 208 + row * 112;
-            SDL_Rect line{32, y, 656, 108};
+            const int y = firstItemY + row * rowStep;
+            SDL_Rect line{32, y, 656, rowHeight};
+            const int selection = itemIndex + parentCenter.libraryItemOffset();
             if (selection == parentCenter.librarySelection()) {
                 SDL_SetRenderDrawColor(r, 42, 58, 88, 255);
                 drawParentRoundedRect(r, line, 12);
@@ -291,7 +336,8 @@ void drawParentLibrary(UI& ui, const ParentCenterController& parentCenter) {
                 drawParentRoundedRect(r, line, 12);
             }
 
-            SDL_Rect thumbnail{48, y + 6, 96, 96};
+            const int thumbnailSize = musicCategory ? 76 : 84;
+            SDL_Rect thumbnail{48, y + 4, thumbnailSize, thumbnailSize};
             SDL_SetRenderDrawColor(r, 12, 18, 42, 255);
             SDL_RenderFillRect(r, &thumbnail);
 
@@ -303,10 +349,11 @@ void drawParentLibrary(UI& ui, const ParentCenterController& parentCenter) {
                                      &imageWidth, &imageHeight) == 0 &&
                     imageWidth > 0 && imageHeight > 0) {
                     const float scale = std::min(
-                        96.0f / imageWidth, 96.0f / imageHeight);
+                        static_cast<float>(thumbnailSize) / imageWidth,
+                        static_cast<float>(thumbnailSize) / imageHeight);
                     SDL_Rect destination{
-                        thumbnail.x + (96 - static_cast<int>(imageWidth * scale)) / 2,
-                        thumbnail.y + (96 - static_cast<int>(imageHeight * scale)) / 2,
+                        thumbnail.x + (thumbnailSize - static_cast<int>(imageWidth * scale)) / 2,
+                        thumbnail.y + (thumbnailSize - static_cast<int>(imageHeight * scale)) / 2,
                         static_cast<int>(imageWidth * scale),
                         static_cast<int>(imageHeight * scale)
                     };
@@ -314,7 +361,7 @@ void drawParentLibrary(UI& ui, const ParentCenterController& parentCenter) {
                 }
             } else {
                 drawTextAt(r, ui.footerFont, "NO ART",
-                             48, y + 42, {155,177,215,255});
+                             48, y + 38, {155,177,215,255});
             }
 
             std::string title = item->title;
@@ -335,17 +382,175 @@ void drawParentLibrary(UI& ui, const ParentCenterController& parentCenter) {
                 title += "...";
             }
 
-            drawTextAt(r, ui.parentLibraryFont, title, 164, y + 39,
+            drawTextAt(r, ui.parentLibraryFont, title, 152, y + (musicCategory ? 16 : 25),
                          {245,248,255,255});
+            std::string status;
+            const int order = parentCenter.approvedOrder(*item);
+            if (chooseMode)
+                status = order > 0 ? "APPROVED #" + std::to_string(order)
+                                   : "AVAILABLE";
+            else {
+                const auto& direct = parentCenter.slots()[
+                    static_cast<std::size_t>(parentCenter.category())][0];
+                status = parentCenter.itemReference(*item) == direct
+                    ? "DIRECT PLAY ITEM" : "TAP A TO ASSIGN";
+            }
+            if (!item->platform.empty() && !item->requiredCore.empty()) {
+                const auto* system =
+                    KiddosGames::platformForDirectory(item->platform);
+                status += "   SYSTEM: ";
+                status +=
+                    (system ? system->title : item->platform.c_str()) +
+                    std::string("   CORE: ") + item->requiredCore;
+            }
+            drawTextAt(r, ui.footerFont, status, 152, y + (musicCategory ? 48 : 58),
+                       {155,177,215,255});
         }
 
         char count[64];
-        std::snprintf(count, sizeof(count), "%zu ITEMS",
-                      items.size());
-        drawTextAt(r, ui.parentLibraryFont, count, 32, 670,
+        const int approvedCount = static_cast<int>(std::count_if(
+            items.begin(), items.end(), [&](const KiddosLibrary::Item& item) {
+                return parentCenter.approvedOrder(item) > 0;
+            }));
+        if (chooseMode)
+            std::snprintf(count, sizeof(count), "%d APPROVED  /  %zu AVAILABLE",
+                          approvedCount, items.size() - approvedCount);
+        else
+            std::snprintf(count, sizeof(count), "%zu GAMES AND MEDIA ITEMS",
+                          items.size());
+        drawTextAt(r, ui.parentLibraryFont, count, 32, 654,
                      {190,195,210,255});
+        drawTextAt(r, ui.footerFont,
+            "UP/DOWN BROWSE   A SELECT / TOGGLE   L/R ORDER   B BACK",
+            72, 688, {155,177,215,255});
+        if (parentCenter.category() == KiddosLibrary::Category::Games)
+            drawTextAt(r, ui.footerFont, "X GAME PROGRESS SETTINGS",
+                       430, 654, {155,190,230,255});
     }
 
+    drawHardwareNotice(ui);
+    SDL_RenderPresent(r);
+}
+
+void drawParentGameProgress(
+    UI& ui, const ParentCenterController& parentCenter) {
+    SDL_Renderer* r = ui.renderer;
+    drawSimplePanel(r);
+    drawKiddosHeader(ui);
+    drawTextAt(r, ui.headingFont, "GAME SETTINGS", 50, 112,
+               {245,248,255,255});
+    drawTextAt(r, ui.parentLibraryFont,
+               parentCenter.selectedProgressGameName(), 50, 166,
+               {155,190,230,255});
+
+    const char* labels[] = {
+        "RESUME AUTOMATIC PROGRESS",
+        "FRESH START",
+        "RESET THIS GAME'S PROGRESS",
+        parentCenter.easyMode() ? "EASY MODE: ON" : "EASY MODE: OFF",
+        "CONFIGURE GAME ASSISTANCE"
+    };
+    for (int row = 0; row < 5; ++row) {
+        const int y = 224 + row * 70;
+        SDL_Rect box{42, y, 636, 56};
+        SDL_SetRenderDrawColor(r,
+            row == parentCenter.gameProgressSelection() ? 42 : 28,
+            row == parentCenter.gameProgressSelection() ? 58 : 38,
+            row == parentCenter.gameProgressSelection() ? 88 : 68, 255);
+        drawParentRoundedRect(r, box, 12);
+        std::string label = labels[row];
+        if (row == 0 && parentCenter.selectedGameProgressMode() ==
+                            KiddosGames::ProgressMode::Resume)
+            label += "  [ON]";
+        if (row == 1 && parentCenter.selectedGameProgressMode() ==
+                            KiddosGames::ProgressMode::FreshStart)
+            label += "  [ON]";
+        drawTextAt(r, ui.labelFont, label, 66, y + 17,
+                   row == 2 ? SDL_Color{255,190,110,255}
+                            : SDL_Color{245,248,255,255});
+    }
+    drawTextAt(r, ui.footerFont, "A SELECT   B BACK", 270, 660,
+               {190,195,210,255});
+    drawHardwareNotice(ui);
+    SDL_RenderPresent(r);
+}
+
+void drawParentGameAssistance(
+    UI& ui, const ParentCenterController& parentCenter) {
+    SDL_Renderer* r = ui.renderer;
+    drawSimplePanel(r);
+    drawKiddosHeader(ui);
+    drawTextAt(r, ui.headingFont, "GAME ASSISTANCE", 42, 98,
+               {245,248,255,255});
+    drawTextAt(r, ui.parentLibraryFont,
+               parentCenter.selectedProgressGameName(), 42, 144,
+               {155,190,230,255});
+
+    const char* filters[] = {"RECOMMENDED", "ALL CHEATS", "ENABLED"};
+    const int filter = static_cast<int>(parentCenter.assistanceFilter());
+    drawTextAt(r, ui.footerFont,
+        std::string("FILTER: ") + filters[std::clamp(filter, 0, 2)] +
+            "    L/R CHANGE",
+        42, 186, {190,195,210,255});
+
+    if (!parentCenter.assistanceAvailable()) {
+        drawTextAt(r, ui.labelFont,
+            "NO VERIFIED CHEATS FOR THIS ROM REVISION",
+            44, 302, {255,190,110,255});
+        drawTextAt(r, ui.footerFont,
+            "OTHER SYSTEMS AND UNMATCHED ROMS STAY DISABLED",
+            44, 346, {155,177,215,255});
+    } else if (parentCenter.assistanceCheats().empty()) {
+        const char* message = filter == 2
+            ? "NO CHEATS ENABLED" : "NO CHEATS IN THIS FILTER";
+        drawTextAt(r, ui.labelFont, message, 44, 302,
+                   {190,195,210,255});
+    } else {
+        const auto& cheats = parentCenter.assistanceCheats();
+        const int scroll = parentCenter.assistanceScroll();
+        const int end = std::min(static_cast<int>(cheats.size()), scroll + 6);
+        for (int row = scroll; row < end; ++row) {
+            const int y = 214 + (row - scroll) * 62;
+            SDL_Rect box{32, y, 656, 54};
+            SDL_SetRenderDrawColor(r,
+                row == parentCenter.assistanceSelection() ? 42 : 28,
+                row == parentCenter.assistanceSelection() ? 58 : 38,
+                row == parentCenter.assistanceSelection() ? 88 : 68, 255);
+            drawParentRoundedRect(r, box, 10);
+            const auto& cheat = cheats[static_cast<std::size_t>(row)];
+            drawTextAt(r, ui.labelFont,
+                cheat.enabled ? "[X]" : "[ ]", 48, y + 15,
+                cheat.enabled ? SDL_Color{150,230,175,255}
+                              : SDL_Color{155,177,215,255});
+            drawTextAt(r, ui.footerFont, cheat.description, 108, y + 18,
+                {245,248,255,255});
+        }
+    }
+    drawTextAt(r, ui.footerFont,
+        "UP/DOWN MOVE   A TOGGLE   L/R FILTER   B BACK",
+        94, 660, {190,195,210,255});
+    drawHardwareNotice(ui);
+    SDL_RenderPresent(r);
+}
+
+void drawParentGameProgressResetConfirm(
+    UI& ui, const ParentCenterController& parentCenter) {
+    SDL_Renderer* r = ui.renderer;
+    drawSimplePanel(r);
+    drawKiddosHeader(ui);
+    drawTextAt(r, ui.headingFont, "RESET GAME PROGRESS?", 52, 128,
+               {255,190,110,255});
+    drawTextAt(r, ui.parentLibraryFont,
+               parentCenter.selectedProgressGameName(), 52, 208,
+               {245,248,255,255});
+    drawTextAt(r, ui.labelFont,
+               "ONLY THIS GAME'S AUTOMATIC SAVE STATE WILL BE REMOVED.",
+               52, 302, {245,248,255,255});
+    drawTextAt(r, ui.labelFont,
+               "IN-GAME NATIVE SAVES WILL BE KEPT.",
+               52, 350, {155,190,230,255});
+    drawTextAt(r, ui.footerFont, "A CONFIRM RESET   B CANCEL", 234, 660,
+               {190,195,210,255});
     drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 hawktocomet
 
 #include "LibraryData.hpp"
+#include "GamePlatform.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -108,7 +109,59 @@ bool validRelativeReference(const std::string& value) {
 }
 
 bool naturalLess(const std::string& a, const std::string& b) {
-    return lower(a) < lower(b);
+    const std::string left = lower(a);
+    const std::string right = lower(b);
+    std::size_t i = 0;
+    std::size_t j = 0;
+    while (i < left.size() && j < right.size()) {
+        const bool leftDigit = left[i] >= '0' && left[i] <= '9';
+        const bool rightDigit = right[j] >= '0' && right[j] <= '9';
+        if (leftDigit && rightDigit) {
+            std::size_t leftEnd = i;
+            std::size_t rightEnd = j;
+            while (leftEnd < left.size() && left[leftEnd] >= '0' &&
+                   left[leftEnd] <= '9') ++leftEnd;
+            while (rightEnd < right.size() && right[rightEnd] >= '0' &&
+                   right[rightEnd] <= '9') ++rightEnd;
+            std::size_t leftNumber = i;
+            std::size_t rightNumber = j;
+            while (leftNumber < leftEnd && left[leftNumber] == '0') ++leftNumber;
+            while (rightNumber < rightEnd && right[rightNumber] == '0') ++rightNumber;
+            const std::size_t leftDigits = leftEnd - leftNumber;
+            const std::size_t rightDigits = rightEnd - rightNumber;
+            if (leftDigits != rightDigits) return leftDigits < rightDigits;
+            const int order = left.compare(leftNumber, leftDigits,
+                                           right, rightNumber, rightDigits);
+            if (order != 0) return order < 0;
+            const std::size_t leftRun = leftEnd - i;
+            const std::size_t rightRun = rightEnd - j;
+            if (leftRun != rightRun) return leftRun < rightRun;
+            i = leftEnd;
+            j = rightEnd;
+            continue;
+        }
+        if (left[i] != right[j]) return left[i] < right[j];
+        ++i;
+        ++j;
+    }
+    if (left.size() != right.size()) return left.size() < right.size();
+    return a < b;
+}
+
+std::string seasonNumber(const fs::path& path) {
+    const std::string name = lower(path.filename().string());
+    constexpr const char* prefix = "season ";
+    if (name.compare(0, 7, prefix) != 0 || name.size() <= 7)
+        return {};
+    const std::string digits = name.substr(7);
+    if (!std::all_of(digits.begin(), digits.end(),
+            [](unsigned char c) { return c >= '0' && c <= '9'; }))
+        return {};
+    std::size_t first = digits.find_first_not_of('0');
+    const std::string significant = first == std::string::npos
+        ? "0" : digits.substr(first);
+    if (significant.size() == 1) return "0" + significant;
+    return significant;
 }
 
 bool hasExtension(const fs::path& path,
@@ -147,31 +200,31 @@ std::vector<fs::path> recursiveFiles(const fs::path& root,
 
 } // namespace
 
-std::vector<Item> discover(const fs::path& rootPath, Category category) {
+std::vector<Item> discover(const fs::path& rootPath, Category category,
+                           const std::vector<fs::path>& coreRoots) {
     std::vector<Item> items;
     std::error_code ec;
     fs::path root = fs::canonical(rootPath, ec);
     if (ec || !fs::is_directory(root)) return items;
 
     if (category == Category::Games) {
-        const struct {
-            const char* folder;
-            const char* extension;
-        } platforms[] = {
-            {"gb", ".gb"},
-            {"gbc", ".gbc"},
-        };
+        for (const auto& platform : KiddosGames::platforms()) {
+            const std::string platformId = platform.platform;
+            const auto core = coreRoots.empty()
+                ? fs::path(platform.coreFiles.front())
+                : KiddosGames::installedCore(coreRoots, platformId);
+            if (core.empty()) continue;
 
-        for (const auto& platform : platforms) {
             fs::path safeBase;
-            if (!directoryInside(root, root / platform.folder, safeBase))
+            if (!directoryInside(root, root / platform.directory, safeBase))
                 continue;
 
             fs::directory_iterator it(safeBase, ec), end;
             for (; !ec && it != end; it.increment(ec)) {
                 const fs::path path = it->path();
                 if (hidden(path.filename()) ||
-                    lower(path.extension().string()) != platform.extension)
+                    !KiddosGames::supportsExtension(
+                        platform, lower(path.extension().string())))
                     continue;
 
                 fs::path resolved;
@@ -187,7 +240,9 @@ std::vector<Item> discover(const fs::path& rootPath, Category category) {
                 item.title = path.stem().string();
                 item.path = resolved.string();
                 item.artwork = safeArt.string();
-                item.platform = platform.folder;
+                item.platform = platformId;
+                item.platformGroup = platform.group;
+                item.requiredCore = core.filename().string();
                 items.push_back(std::move(item));
             }
             ec.clear();
@@ -225,9 +280,9 @@ std::vector<Item> discover(const fs::path& rootPath, Category category) {
             fs::path safeArt;
             if (art.empty() || !regularInside(root, art, safeArt)) continue;
             items.push_back({path.stem().string(), resolved.string(),
-                             safeArt.string(), {}, {}});
+                             safeArt.string(), {}, {}, {}, {}});
         }
-    } else {
+    } else if (category == Category::Music) {
         fs::directory_iterator it(safeBase, ec), end;
         for (; !ec && it != end; it.increment(ec)) {
             const fs::path dir = it->path();
@@ -250,18 +305,64 @@ std::vector<Item> discover(const fs::path& rootPath, Category category) {
                 item.artwork = safeArt.string();
                 for (const auto& track : tracks)
                     item.files.push_back(track.string());
-            } else {
-                fs::path art = artworkForShow(safeDir);
-                fs::path safeArt;
-                if (art.empty() || !regularInside(root, art, safeArt)) continue;
-                auto episodes = recursiveFiles(root, safeDir,
-                    {".mp4", ".mkv", ".avi", ".mov", ".m4v", ".webm"});
-                if (episodes.empty()) continue;
-                item.artwork = safeArt.string();
-                for (const auto& episode : episodes)
-                    item.files.push_back(episode.string());
             }
             items.push_back(std::move(item));
+        }
+    } else {
+        fs::directory_iterator shows(safeBase, ec), showEnd;
+        for (; !ec && shows != showEnd; shows.increment(ec)) {
+            const fs::path showDir = shows->path();
+            if (hidden(showDir.filename())) continue;
+            fs::path safeShow;
+            if (!directoryInside(root, showDir, safeShow)) continue;
+
+            fs::path artwork = artworkForShow(safeShow);
+            fs::path safeArtwork;
+            if (artwork.empty() ||
+                !regularInside(root, artwork, safeArtwork)) continue;
+
+            bool foundSeason = false;
+            std::error_code seasonError;
+            fs::directory_iterator seasons(safeShow, seasonError), seasonEnd;
+            for (; !seasonError && seasons != seasonEnd;
+                 seasons.increment(seasonError)) {
+                const fs::path seasonDir = seasons->path();
+                if (hidden(seasonDir.filename())) continue;
+                const std::string number = seasonNumber(seasonDir);
+                if (number.empty()) continue;
+                fs::path safeSeason;
+                if (!directoryInside(root, seasonDir, safeSeason)) continue;
+
+                auto episodes = recursiveFiles(root, safeSeason,
+                    {".mp4", ".mkv", ".avi", ".mov", ".m4v", ".webm"});
+                if (episodes.empty()) continue;
+
+                Item item;
+                item.title = safeShow.filename().string() + " Season " + number;
+                item.path = safeSeason.string();
+                item.artwork = safeArtwork.string();
+                for (const auto& episode : episodes)
+                    item.files.push_back(episode.string());
+                items.push_back(std::move(item));
+                foundSeason = true;
+            }
+
+            // Older SD cards placed a show's episodes directly in its folder.
+            // Keep that content playable as one legacy season assignment.
+            if (!foundSeason) {
+                auto episodes = recursiveFiles(root, safeShow,
+                    {".mp4", ".mkv", ".avi", ".mov", ".m4v", ".webm"});
+                if (!episodes.empty()) {
+                    Item item;
+                    item.title = safeShow.filename().string();
+                    item.path = safeShow.string();
+                    item.artwork = safeArtwork.string();
+                    for (const auto& episode : episodes)
+                        item.files.push_back(episode.string());
+                    items.push_back(std::move(item));
+                }
+            }
+            ec.clear();
         }
     }
 
@@ -324,6 +425,138 @@ bool saveSlots(const fs::path& path, const Slots& slots) {
     return true;
 }
 
+bool loadExperience(const fs::path& path, Experience& experience) {
+    std::ifstream in(path);
+    if (!in) return false;
+
+    std::string magic;
+    if (!std::getline(in, magic) ||
+        (magic != "KIDDOS_EXPERIENCE_V1" &&
+         magic != "KIDDOS_EXPERIENCE_V2"))
+        return false;
+    const bool hasMusicOptions = magic == "KIDDOS_EXPERIENCE_V2";
+
+    Experience loaded{};
+    constexpr std::size_t kMaximumApprovedItems = 4096;
+    for (std::size_t category = 0; category < loaded.modes.size(); ++category) {
+        char mode = '\0';
+        std::size_t count = 0;
+        if (!(in >> mode >> count) || (mode != 'D' && mode != 'C') ||
+            count > kMaximumApprovedItems)
+            return false;
+        loaded.modes[category] =
+            mode == 'C' ? PlayMode::Choose : PlayMode::Direct;
+
+        auto& approved = loaded.approvedItems[category];
+        approved.reserve(count);
+        for (std::size_t index = 0; index < count; ++index) {
+            std::string pathValue;
+            if (!(in >> std::quoted(pathValue)) ||
+                !validRelativeReference(pathValue) ||
+                std::find(approved.begin(), approved.end(), pathValue) !=
+                    approved.end())
+                return false;
+            approved.push_back(std::move(pathValue));
+        }
+    }
+
+    if (hasMusicOptions) {
+        char shuffle = '\0';
+        char repeat = '\0';
+        if (!(in >> shuffle >> repeat) ||
+            (shuffle != '0' && shuffle != '1') ||
+            (repeat != '0' && repeat != '1'))
+            return false;
+        loaded.musicShuffle = shuffle == '1';
+        loaded.musicRepeatPlaylist = repeat == '1';
+    }
+
+    std::string extra;
+    if (in >> extra) return false;
+    experience = std::move(loaded);
+    return true;
+}
+
+bool saveExperience(const fs::path& path, const Experience& experience) {
+    constexpr std::size_t kMaximumApprovedItems = 4096;
+    for (const auto& approved : experience.approvedItems) {
+        if (approved.size() > kMaximumApprovedItems) return false;
+        for (std::size_t index = 0; index < approved.size(); ++index) {
+            if (!validRelativeReference(approved[index]) ||
+                std::find(approved.begin(), approved.begin() + index,
+                          approved[index]) != approved.begin() + index)
+                return false;
+        }
+    }
+
+    std::error_code ec;
+    if (!path.parent_path().empty())
+        fs::create_directories(path.parent_path(), ec);
+    if (ec) return false;
+
+    fs::path temp = path;
+    temp += ".tmp";
+    {
+        std::ofstream out(temp, std::ios::trunc);
+        if (!out) return false;
+        out << "KIDDOS_EXPERIENCE_V2\n";
+        for (std::size_t category = 0;
+             category < experience.modes.size(); ++category) {
+            const auto mode = experience.modes[category];
+            if (mode != PlayMode::Direct && mode != PlayMode::Choose) {
+                out.close();
+                fs::remove(temp, ec);
+                return false;
+            }
+            const auto& approved = experience.approvedItems[category];
+            out << (mode == PlayMode::Choose ? 'C' : 'D') << ' '
+                << approved.size() << '\n';
+            for (const auto& value : approved)
+                out << std::quoted(value) << '\n';
+        }
+        out << (experience.musicShuffle ? '1' : '0') << ' '
+            << (experience.musicRepeatPlaylist ? '1' : '0') << '\n';
+        if (!out) {
+            out.close();
+            fs::remove(temp, ec);
+            return false;
+        }
+    }
+    fs::rename(temp, path, ec);
+    if (ec) {
+        fs::remove(temp, ec);
+        return false;
+    }
+    return true;
+}
+
+bool loadOrMigrateExperience(const fs::path& path,
+                             const Slots& legacySlots,
+                             Experience& experience,
+                             bool* migrated) {
+    if (migrated) *migrated = false;
+    std::error_code error;
+    const bool exists = fs::exists(path, error);
+    if (error) return false;
+    if (exists) return loadExperience(path, experience);
+
+    Experience initial{};
+    for (std::size_t category = 0;
+         category < legacySlots.size(); ++category) {
+        auto& approved = initial.approvedItems[category];
+        for (const auto& reference : legacySlots[category]) {
+            if (!reference.empty() &&
+                std::find(approved.begin(), approved.end(), reference) ==
+                    approved.end())
+                approved.push_back(reference);
+        }
+    }
+    if (!saveExperience(path, initial)) return false;
+    experience = std::move(initial);
+    if (migrated) *migrated = true;
+    return true;
+}
+
 bool assign(Slots& slots, Category category, std::size_t slot,
             const std::string& relativePath) {
     const auto c = static_cast<std::size_t>(category);
@@ -363,6 +596,54 @@ std::array<const Item*, 4> resolveSlots(
         }
     }
     return resolved;
+}
+
+std::vector<Item> resolveExperience(
+    const fs::path& romRoot, const Slots& slots,
+    const Experience& experience, Category category,
+    const std::vector<Item>& items) {
+    std::vector<Item> resolved;
+    const auto index = static_cast<std::size_t>(category);
+    if (index >= experience.modes.size() || index >= slots.size())
+        return resolved;
+
+    std::vector<std::string> references;
+    if (experience.modes[index] == PlayMode::Direct) {
+        if (!slots[index][0].empty()) references.push_back(slots[index][0]);
+    } else {
+        references = experience.approvedItems[index];
+    }
+
+    for (const auto& reference : references) {
+        const auto found = std::find_if(items.begin(), items.end(),
+            [&](const Item& item) {
+                std::error_code error;
+                const auto relative = fs::relative(item.path, romRoot, error);
+                if (error) return false;
+                return relative.generic_string() == reference;
+            });
+        if (found != items.end()) resolved.push_back(*found);
+    }
+    return resolved;
+}
+
+bool loadConfiguredItems(const fs::path& romRoot,
+                         const fs::path& slotsPath,
+                         const fs::path& experiencePath,
+                         Category category,
+                         std::vector<Item>& items,
+                         const std::vector<fs::path>& coreRoots) {
+    Slots slots{};
+    Experience experience{};
+    if (!loadSlots(slotsPath, slots) ||
+        !loadExperience(experiencePath, experience))
+        return false;
+
+    const auto discovered = discover(romRoot, category, coreRoots);
+    auto resolved = resolveExperience(
+        romRoot, slots, experience, category, discovered);
+    items = std::move(resolved);
+    return true;
 }
 
 } // namespace KiddosLibrary

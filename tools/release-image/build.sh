@@ -175,6 +175,7 @@ echo '===== PREPARING KIDDOS PAYLOAD ====='
 PAYLOAD="$STAGE/usr/share/kiddos-release/payload"
 WIRELESS="$STAGE/usr/share/kiddos-release/wireless"
 mkdir -p "$PAYLOAD/storage/roms/.kiddos" \
+    "$PAYLOAD/storage/roms/.kiddos/cheat-data" \
     "$PAYLOAD/storage/roms/.kiddos-ui-assets" \
     "$PAYLOAD/storage/cores" \
     "$PAYLOAD/storage/joypads" \
@@ -204,6 +205,8 @@ install -m 0644 "$ROOT/device/working-ui/retroarch-profiles/GO-Super Gamepad.cfg
 install -m 0644 "$ROOT/device/working-ui/retroarch-profiles/Gambatte.rmp" \
     "$PAYLOAD/storage/.config/kiddos/retroarch/remaps/Gambatte/Gambatte.rmp"
 cp -a "$ROOT/device/working-ui/assets/." "$PAYLOAD/storage/roms/.kiddos-ui-assets/"
+cp -a "$ROOT/device/working-ui/cheat-data/." \
+    "$PAYLOAD/storage/roms/.kiddos/cheat-data/"
 install -m 0644 "$ROOT/firmware/boot/kiddos-early-start.sh" \
     "$PAYLOAD/storage/.config/kiddos-early-start.sh"
 cat > "$PAYLOAD/audio.conf" <<'EOF'

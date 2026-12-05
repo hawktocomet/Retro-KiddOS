@@ -148,6 +148,7 @@ static bool loadHomeIcons(UI& ui) {
 
 Text makeText(SDL_Renderer* r, TTF_Font* f, const char* value, SDL_Color color) {
     Text t;
+    if (!value || !*value) return t;
     SDL_Surface* s = TTF_RenderUTF8_Blended(f, value, color);
     if (!s) {
         std::fprintf(stderr, "KiddOS: text render failed: %s\n", TTF_GetError());
@@ -610,6 +611,13 @@ void closeUI(UI& ui) {
     destroyText(ui.musicFooter);
     destroyText(ui.musicNowPlayingPlaylist);
     destroyText(ui.musicNowPlayingTitle);
+    destroyText(ui.musicNowPlayingArtist);
+    destroyText(ui.musicNowPlayingTimes);
+    destroyText(ui.musicNowPlayingCount);
+    destroyText(ui.musicNowPlayingPlaying);
+    destroyText(ui.musicNowPlayingPaused);
+    destroyText(ui.musicNowPlayingFooter);
+    destroyText(ui.musicNowPlayingFooter2);
     if (ui.musicArtwork) SDL_DestroyTexture(ui.musicArtwork);
     if (ui.brandingEmblem) SDL_DestroyTexture(ui.brandingEmblem);
     if (ui.homeSelectionFrame) SDL_DestroyTexture(ui.homeSelectionFrame);
@@ -660,6 +668,7 @@ void closeUI(UI& ui) {
     for (int i = 0; i < 4; ++i) {
         destroyText(ui.slotLabels[i]);
         if (ui.images[i]) SDL_DestroyTexture(ui.images[i]);
+        if (ui.homeArtwork[i]) SDL_DestroyTexture(ui.homeArtwork[i]);
         if (ui.homeIcons[i]) SDL_DestroyTexture(ui.homeIcons[i]);
         if (ui.movieImages[i]) SDL_DestroyTexture(ui.movieImages[i]);
         if (ui.tvImages[i]) SDL_DestroyTexture(ui.tvImages[i]);
@@ -688,39 +697,62 @@ void refreshMediaArtwork(UI& ui) {
     const auto& movies = KiddosServices::movies();
     const auto& playlists = KiddosServices::musicPlaylists();
     const auto& shows = KiddosServices::tvShows();
+    const int movieStart = ui.mediaBrowser
+        ? ui.mediaBrowser->movies.scrollOffset : 0;
+    const int musicStart = ui.mediaBrowser
+        ? ui.mediaBrowser->music.scrollOffset : 0;
+    const int tvStart = ui.mediaBrowser
+        ? ui.mediaBrowser->tvShows.scrollOffset : 0;
 
     for (int i = 0; i < 4; ++i) {
+        const int movieIndex = movieStart + i;
+        const int musicIndex = musicStart + i;
+        const int tvIndex = tvStart + i;
         clear(ui.movieImages[i]);
         clear(ui.musicImages[i]);
         clear(ui.tvImages[i]);
 
-        if (i < static_cast<int>(movies.size()) &&
-            !movies[static_cast<std::size_t>(i)].artwork.empty()) {
-            const auto& path = movies[static_cast<std::size_t>(i)].artwork;
+        if (movieIndex < static_cast<int>(movies.size()) &&
+            !movies[static_cast<std::size_t>(movieIndex)].artwork.empty()) {
+            const auto& path = movies[static_cast<std::size_t>(movieIndex)].artwork;
             ui.movieImages[i] = IMG_LoadTexture(ui.renderer, path.c_str());
             if (!ui.movieImages[i])
                 std::fprintf(stderr, "KiddOS: movie artwork load failed (%s): %s\n",
                              path.c_str(), IMG_GetError());
         }
 
-        if (i < static_cast<int>(playlists.size()) &&
-            !playlists[static_cast<std::size_t>(i)].artwork.empty()) {
-            const auto& path = playlists[static_cast<std::size_t>(i)].artwork;
+        if (musicIndex < static_cast<int>(playlists.size()) &&
+            !playlists[static_cast<std::size_t>(musicIndex)].artwork.empty()) {
+            const auto& path = playlists[static_cast<std::size_t>(musicIndex)].artwork;
             ui.musicImages[i] = IMG_LoadTexture(ui.renderer, path.c_str());
             if (!ui.musicImages[i])
                 std::fprintf(stderr, "KiddOS: playlist artwork load failed (%s): %s\n",
                              path.c_str(), IMG_GetError());
         }
 
-        if (i < static_cast<int>(shows.size()) &&
-            !shows[static_cast<std::size_t>(i)].artwork.empty()) {
-            const auto& path = shows[static_cast<std::size_t>(i)].artwork;
+        if (tvIndex < static_cast<int>(shows.size()) &&
+            !shows[static_cast<std::size_t>(tvIndex)].artwork.empty()) {
+            const auto& path = shows[static_cast<std::size_t>(tvIndex)].artwork;
             ui.tvImages[i] = IMG_LoadTexture(ui.renderer, path.c_str());
             if (!ui.tvImages[i])
                 std::fprintf(stderr, "KiddOS: TV artwork load failed (%s): %s\n",
                              path.c_str(), IMG_GetError());
         }
     }
+
+    const auto replaceHomeArtwork = [&](std::size_t index,
+                                        const std::string& path) {
+        SDL_Texture* next = path.empty()
+            ? nullptr : IMG_LoadTexture(ui.renderer, path.c_str());
+        if (!path.empty() && !next)
+            std::fprintf(stderr, "KiddOS: Home media artwork unavailable (%s): %s\n",
+                         path.c_str(), IMG_GetError());
+        if (ui.homeArtwork[index]) SDL_DestroyTexture(ui.homeArtwork[index]);
+        ui.homeArtwork[index] = next;
+    };
+    replaceHomeArtwork(1, movies.empty() ? std::string() : movies[0].artwork);
+    replaceHomeArtwork(2, playlists.empty() ? std::string() : playlists[0].artwork);
+    replaceHomeArtwork(3, shows.empty() ? std::string() : shows[0].artwork);
 }
 
 bool openUI(UI& ui) {
@@ -841,11 +873,25 @@ bool openUI(UI& ui) {
         "", muted);
     ui.musicNowPlayingTitle = makeText(ui.renderer, ui.labelFont,
         "", white);
+    ui.musicNowPlayingArtist = makeText(ui.renderer, ui.footerFont,
+        "", muted);
+    ui.musicNowPlayingTimes = makeText(ui.renderer, ui.footerFont,
+        "0:00  /  0:00", muted);
+    ui.musicNowPlayingCount = makeText(ui.renderer, ui.footerFont,
+        "TRACK 1 OF 1", muted);
+    ui.musicNowPlayingPlaying = makeText(ui.renderer, ui.footerFont,
+        "PLAYING", {110,230,160,255});
+    ui.musicNowPlayingPaused = makeText(ui.renderer, ui.footerFont,
+        "PAUSED", {255,210,110,255});
+    ui.musicNowPlayingFooter = makeText(ui.renderer, ui.footerFont,
+        "A PLAY/PAUSE   D-PAD TAP TRACK   HOLD TO SEEK", muted);
+    ui.musicNowPlayingFooter2 = makeText(ui.renderer, ui.footerFont,
+        "L/R PREVIOUS/NEXT   UP/DOWN TRACK LIST   B HOME", muted);
     ui.homeSubtitle = makeText(ui.renderer, ui.footerFont,
         "CHOOSE SOMETHING TO PLAY", muted);
     ui.homeLabels[0] = makeText(ui.renderer, ui.labelFont, "GAMES", white);
-    ui.homeLabels[1] = makeText(ui.renderer, ui.labelFont, "MUSIC", white);
-    ui.homeLabels[2] = makeText(ui.renderer, ui.labelFont, "MOVIES", white);
+    ui.homeLabels[1] = makeText(ui.renderer, ui.labelFont, "MOVIES", white);
+    ui.homeLabels[2] = makeText(ui.renderer, ui.labelFont, "MUSIC", white);
     ui.homeLabels[3] = makeText(ui.renderer, ui.labelFont, "TV SHOWS", white);
     ui.homeComingSoon[0] = makeText(ui.renderer, ui.footerFont,
         "", muted);
@@ -889,8 +935,11 @@ bool openUI(UI& ui) {
         "UP/DOWN MOVE   A SELECT   B BACK", muted);
 
     const SDL_Color slotLabelColor = {155, 177, 215, 255};
+    const auto& games = KiddosServices::games();
     for (int i = 0; i < 4; ++i) {
-        const auto& game = KiddosServices::games()[i];
+        const Game emptyGame{};
+        const auto& game = i < static_cast<int>(games.size())
+            ? games[static_cast<std::size_t>(i)] : emptyGame;
         if (game.available && !game.image.empty()) {
             ui.images[i] = IMG_LoadTexture(ui.renderer, game.image.c_str());
             if (!ui.images[i]) {

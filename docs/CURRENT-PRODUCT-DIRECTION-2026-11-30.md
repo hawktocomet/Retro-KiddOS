@@ -1,5 +1,5 @@
 # Retro KiddOS — Current Product Direction
-_Last updated: November 30, 2026_
+_Updated: December 5, 2026_
 
 This document is the current source of truth for the product experience and development priorities. It supersedes older descriptions where they conflict.
 
@@ -17,32 +17,33 @@ The interface evolved through three stages:
 
 1. **Games-only:** Home displayed four game slots in a 2x2 grid. Selecting a game launched it.
 2. **Media categories:** Home displayed Games, Music, Movies, and TV Shows. Each category opened its own 2x2 content grid.
-3. **Current design — four featured items:** Home displays four directly assigned items in a 2x2 grid:
-   - One featured game
-   - One featured movie
-   - One featured music playlist
-   - One featured TV show season
+3. **Current design — four category tiles:** Home keeps Games, Movies, Music playlists, and TV seasons in a 2x2 grid. Each category can independently use Direct Play or Choose & Play.
 
-The current design is Stage 3. Do not reintroduce category browsing or multiple content slots per category without an explicit product decision.
+Direct Play uses the assigned item's artwork and launches it immediately.
+Choose & Play presents four items per page from the ordered parent-approved
+collection. The child has no file browser, search, sorting, or platform filters.
 
-Selecting a featured item should launch or play it directly. Home is not a general-purpose media browser.
+Home is not a general-purpose media browser.
 
 ## 3. Parent Center
 
-Parent Center is the adult-facing management interface, not part of child-facing navigation.
+Parent Center is PIN-protected and adult-facing, not part of child-facing
+navigation. Its Phase 3 controls independently select Direct Play or Choose &
+Play and maintain each category's item or ordered approved collection. The
+small progress controls are available from the parent game library. The broader
+Parent Center redesign remains Phase 4 work.
 
-Parents use the existing library discovery and assignment mechanisms to select the four Home features. Each category has one featured assignment.
-
-| Home feature | Assignment |
+| Home category | Direct Play assignment |
 |---|---|
 | Game | One game |
 | Movie | One movie |
 | Music | One playlist |
 | TV | One show season |
 
-The Parent Center UI, data model, and assignment/clearing operations must agree with this one-assignment-per-category model.
-
-Do not assume that hardcoding slot index zero is a bug: it may be correct for the current model. Conversely, do not leave a four-slot selection UI in place if only one assignment is supported. Make the UI and model consistent.
+Choose & Play stores an ordered collection per category while preserving the
+legacy featured assignment for backward compatibility. Replacing an
+assignment or approval changes references only; it does not alter SD-card
+content.
 
 ## 4. TV show library contract
 
@@ -62,7 +63,7 @@ Each season is independently assignable in Parent Center. Its display name shoul
 
 Selecting the featured TV item launches only the assigned season. The TV show root provides shared artwork; it is not itself the playable assignment.
 
-## 5. Multiplayer
+## 5. Multiplayer (outside the Christmas 2026 release)
 
 Multiplayer is a separate experience, not a fifth Home tile or a media category.
 
@@ -72,7 +73,9 @@ Multiplayer is a separate experience, not a fifth Home tile or a media category.
 - It must not simply expose every installed game.
 - Devices should present a consistent curated game list so players can find and join the same games.
 
-The Multiplayer page, discovery/connection flow, and child-friendly join experience still require implementation.
+The Christmas 2026 release explicitly excludes multiplayer. Existing multiplayer
+notes below are historical research only and do not authorize release-branch
+implementation or deployment.
 
 ### Networking status
 
@@ -86,9 +89,9 @@ Two-handheld direct peer-to-peer networking has been demonstrated:
 
 This proves a working two-device networking path and a two-player game test. It does **not** prove automated KiddOS discovery, pairing, joining, or three-player gameplay.
 
-### Christmas 2026 multiplayer goal
+### Historical Christmas 2026 multiplayer goal
 
-Three-player arcade multiplayer is a required goal for Christmas 2026:
+The former three-player arcade goal is superseded for this personal release:
 
 - Dada: Green
 - Daughter: Blue
@@ -106,17 +109,20 @@ TMNT is the aspirational first three-player game. One-host/two-client gameplay m
 
 ## 7. Supported media and systems
 
-The intended library includes:
+The Christmas 2026 release library includes:
 
 - Game Boy
 - Game Boy Color
 - Game Boy Advance
-- Arcade
+- Arcade using FinalBurn Neo
 - Super Nintendo
-- Sega Genesis / Master System
+- Sega Genesis / Mega Drive
 - Nintendo Entertainment System
+- Neo Geo Pocket / Neo Geo Pocket Color
 
-The exact initial game set may vary by device and child. The interface should hide unnecessary platform and system complexity.
+Master System, PlayStation, N64, Dreamcast, PSP, Nintendo DS, and all other
+additional systems are out of scope. The exact game set may vary by device and
+child. The interface hides platform complexity.
 
 ## 8. UX principles
 
@@ -125,22 +131,25 @@ The exact initial game set may vary by device and child. The interface should hi
 3. Keep the child-facing Home screen to four featured items.
 4. Use clear artwork and a consistent visual language.
 5. Keep parent configuration separate from child navigation.
-6. Make multiplayer easy to discover and join.
+6. Keep multiplayer out of the Christmas 2026 runtime.
 7. Avoid exposing technical settings and library complexity to children.
 
 ## 9. Implementation review checklist
 
 When reviewing changes, verify:
 
-- Home renders exactly four featured items, one per media category.
-- Each Home item launches or plays directly.
-- Parent Center assigns and clears the correct single item for each category.
-- Parent Center does not show misleading multi-slot controls.
+- Home renders exactly four category tiles.
+- Each category independently supports Direct Play or Choose & Play.
+- Collections page in groups of four, do not wrap between first and last pages,
+  and retain selection after playback.
+- Parent Center can set category modes, assign or clear Direct Play items, and
+  approve/order Choose & Play collections.
+- Per-game Resume/Fresh Start settings remain parent-only. Reset requires an
+  explicit confirmation and preserves native save files.
 - TV season assignments launch only the selected season.
-- Multiplayer is accessible with R and returns Home with L.
-- The multiplayer list is curated and consistent across devices.
-- Networking uses the proven direct P2P path rather than relying on router Wi-Fi for gameplay.
-- Two-device and three-device test results are documented separately.
+- Music playback remains dedicated to Now Playing, restores its playlist
+  position, and stops when Home is reached.
+- Multiplayer remains excluded from the Christmas 2026 runtime.
 - Blue remains the primary development and fallback device until cloning is appropriate.
 
 ## 10. Status language

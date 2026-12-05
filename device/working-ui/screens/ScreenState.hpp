@@ -44,11 +44,13 @@ struct BrowserSelectionState {
 
 // Persistent browsing state survives SDL UI teardown during external playback.
 struct MediaBrowserState {
+    BrowserSelectionState games;
     BrowserSelectionState movies;
     BrowserSelectionState tvShows;
     BrowserSelectionState music;       // Four playlist slots.
     BrowserSelectionState musicTracks;  // Tracks in the open playlist.
     int musicPlaylistIndex = -1;
+    bool musicTrackListFromNowPlaying = false;
 };
 
 // Battery and connection indicators are shared chrome, not screen workflow state.

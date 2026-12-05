@@ -19,11 +19,12 @@ void drawMusic(UI& ui) {
     };
 
     const auto& playlists = KiddosServices::musicPlaylists();
-    const int count = std::min(4, static_cast<int>(playlists.size()));
+    const int pageStart = ui.mediaBrowser->music.scrollOffset;
 
     for (int i = 0; i < 4; ++i) {
-        const bool occupied = i < count &&
-            !playlists[static_cast<std::size_t>(i)].tracks.empty();
+        const int itemIndex = pageStart + i;
+        const bool occupied = itemIndex < static_cast<int>(playlists.size()) &&
+            !playlists[static_cast<std::size_t>(itemIndex)].tracks.empty();
         if (!occupied)
             continue;
 
@@ -47,7 +48,7 @@ void drawMusic(UI& ui) {
             }
         }
 
-        if (i == ui.mediaBrowser->music.selectedRow) {
+        if (itemIndex == ui.mediaBrowser->music.selectedRow) {
             SDL_SetRenderDrawColor(r, 80, 190, 255, 255);
             for (int n = 0; n < 5; ++n) {
                 SDL_Rect outline = {
@@ -111,44 +112,77 @@ void drawNowPlaying(UI& ui) {
     drawText(r, ui.heading, 360, 68);
     drawBattery(ui);
 
-    const SDL_Color white = {245, 248, 255, 255};
-    const SDL_Color muted = {155, 177, 215, 255};
-    const SDL_Rect artwork = {225, 125, 270, 270};
+    const SDL_Rect artwork = {215, 112, 290, 290};
 
     if (ui.musicArtwork) {
         SDL_RenderCopy(r, ui.musicArtwork, nullptr, &artwork);
     } else {
-        SDL_Rect fallback = {225, 125, 270, 270};
+        SDL_Rect fallback = artwork;
         SDL_SetRenderDrawColor(r, 28, 38, 68, 255);
         SDL_RenderFillRect(r, &fallback);
         SDL_SetRenderDrawColor(r, 80, 190, 255, 255);
-        SDL_Rect stem = {340, 185, 12, 115};
+        SDL_Rect stem = {340, 174, 12, 138};
         SDL_RenderFillRect(r, &stem);
-        SDL_Rect flag = {350, 185, 62, 12};
+        SDL_Rect flag = {350, 174, 62, 12};
         SDL_RenderFillRect(r, &flag);
-        SDL_Rect note = {305, 280, 48, 30};
+        SDL_Rect note = {300, 288, 48, 30};
         SDL_RenderFillRect(r, &note);
-        SDL_Rect note2 = {350, 280, 48, 30};
+        SDL_Rect note2 = {350, 288, 48, 30};
         SDL_RenderFillRect(r, &note2);
     }
 
-    Text nowPlaying = makeText(r, ui.labelFont, "NOW PLAYING", white);
     const bool paused = KiddosServices::musicPaused();
-    Text indicator = makeText(
-        r, ui.footerFont, paused ? "Ⅱ  PAUSED" : "♪  PLAYING",
-        paused ? SDL_Color{255, 210, 110, 255}
-               : SDL_Color{110, 230, 160, 255});
-    drawText(r, nowPlaying, 360, 420);
-    drawText(r, ui.musicNowPlayingPlaylist, 360, 450);
-    drawText(r, ui.musicNowPlayingTitle, 360, 485);
-    drawText(r, indicator, 360, 535);
+    drawText(r, paused ? ui.musicNowPlayingPaused
+                       : ui.musicNowPlayingPlaying, 360, 420);
+    drawText(r, ui.musicNowPlayingPlaylist, 360, 455);
+    drawText(r, ui.musicNowPlayingTitle, 360, 484);
+    drawText(r, ui.musicNowPlayingArtist, 360, 509);
 
-    Text footer = makeText(r, ui.footerFont,
-        "A  PAUSE/RESUME     L/R  PREVIOUS/NEXT", muted);
-    drawText(r, footer, 360, 625);
-    destroyText(nowPlaying);
-    destroyText(indicator);
-    destroyText(footer);
+    SDL_Rect progressBackground{90, 540, 540, 12};
+    SDL_SetRenderDrawColor(r, 38, 51, 82, 255);
+    SDL_RenderFillRect(r, &progressBackground);
+    if (ui.musicProgressKnown) {
+        SDL_Rect progressFill = progressBackground;
+        progressFill.w = static_cast<int>(540.0 * ui.musicProgress);
+        if (progressFill.w > 0) {
+            SDL_SetRenderDrawColor(r, 80, 190, 255, 255);
+            SDL_RenderFillRect(r, &progressFill);
+        }
+    }
+    drawText(r, ui.musicNowPlayingTimes, 360, 559);
+
+    // Previous, play/pause, and next controls use simple geometry so the
+    // player redraws without making textures or surfaces per frame.
+    SDL_SetRenderDrawColor(r, 155, 177, 215, 255);
+    SDL_Rect previousBar{264, 595, 6, 30};
+    SDL_RenderFillRect(r, &previousBar);
+    SDL_Point previousTriangle[3] = {{258, 595}, {258, 625}, {238, 610}};
+    SDL_RenderDrawLines(r, previousTriangle, 3);
+    SDL_RenderDrawLine(r, previousTriangle[2].x, previousTriangle[2].y,
+                       previousTriangle[0].x, previousTriangle[0].y);
+
+    SDL_SetRenderDrawColor(r, 80, 190, 255, 255);
+    if (paused) {
+        SDL_Point playTriangle[3] = {{352, 593}, {352, 627}, {382, 610}};
+        SDL_RenderDrawLines(r, playTriangle, 3);
+        SDL_RenderDrawLine(r, playTriangle[2].x, playTriangle[2].y,
+                           playTriangle[0].x, playTriangle[0].y);
+    } else {
+        SDL_Rect pauseBars[2] = {{350, 595, 9, 30}, {370, 595, 9, 30}};
+        SDL_RenderFillRects(r, pauseBars, 2);
+    }
+
+    SDL_SetRenderDrawColor(r, 155, 177, 215, 255);
+    SDL_Point nextTriangle[3] = {{444, 595}, {444, 625}, {464, 610}};
+    SDL_RenderDrawLines(r, nextTriangle, 3);
+    SDL_RenderDrawLine(r, nextTriangle[2].x, nextTriangle[2].y,
+                       nextTriangle[0].x, nextTriangle[0].y);
+    SDL_Rect nextBar{466, 595, 6, 30};
+    SDL_RenderFillRect(r, &nextBar);
+
+    drawText(r, ui.musicNowPlayingCount, 360, 633);
+    drawText(r, ui.musicNowPlayingFooter, 360, 656);
+    drawText(r, ui.musicNowPlayingFooter2, 360, 678);
     drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }

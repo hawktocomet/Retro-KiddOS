@@ -19,12 +19,13 @@ void drawTVShows(UI& ui) {
     };
 
     const auto& shows = KiddosServices::tvShows();
-    const int count = std::min(4, static_cast<int>(shows.size()));
+    const int pageStart = ui.mediaBrowser->tvShows.scrollOffset;
     const SDL_Color muted = {155, 177, 215, 255};
 
     for (int i = 0; i < 4; ++i) {
-        const bool occupied = i < count &&
-            !shows[static_cast<std::size_t>(i)].directory.empty();
+        const int itemIndex = pageStart + i;
+        const bool occupied = itemIndex < static_cast<int>(shows.size()) &&
+            !shows[static_cast<std::size_t>(itemIndex)].directory.empty();
         if (!occupied)
             continue;
 
@@ -49,7 +50,7 @@ void drawTVShows(UI& ui) {
                          tile.x + 70, tile.y + 85, muted);
         }
 
-        if (i == ui.mediaBrowser->tvShows.selectedRow && occupied) {
+        if (itemIndex == ui.mediaBrowser->tvShows.selectedRow && occupied) {
             SDL_SetRenderDrawColor(r, 80, 190, 255, 255);
             for (int n = 0; n < 5; ++n) {
                 SDL_Rect outline = {

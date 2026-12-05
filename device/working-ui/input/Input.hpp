@@ -17,6 +17,7 @@ enum class Action {
     Right,
     PreviousSection,
     NextSection,
+    ParentSettings,
     Start
 };
 
@@ -28,6 +29,7 @@ constexpr Action fromJoystickButton(std::uint8_t button) {
         case 1:  return Action::Confirm; // A
         case 4:  return Action::PreviousSection; // L
         case 5:  return Action::NextSection;     // R
+        case 2:  return Action::ParentSettings;  // X, parent-only action
         case 8:  return Action::Up;
         case 9:  return Action::Down;
         case 10: return Action::Left;

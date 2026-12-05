@@ -93,9 +93,12 @@ private:
     void handleLeft();
     void handleRight();
     void handleStart();
+    void moveCollection(int direction);
+    void pageCollection(int direction);
     void beginPinChange();
     void cancelPinChange();
     void submitPin();
+    void handleParentSettings();
 
     NavigationContext context_;
 };

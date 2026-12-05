@@ -6,7 +6,11 @@
 #include "../services/MusicLauncher.hpp"
 
 #include <cstdio>
+#include <cstdlib>
+#include <algorithm>
+#include <filesystem>
 #include <string>
+#include <unistd.h>
 #include <vector>
 
 namespace {
@@ -14,6 +18,7 @@ std::vector<KiddosMusicPlaylist> playlists;
 bool isPlaying = false;
 bool isPaused = false;
 bool launchSucceeds = true;
+double position = 0.0;
 int launches = 0;
 int pauses = 0;
 int resumes = 0;
@@ -33,6 +38,7 @@ void resetPlayback() {
     isPlaying = false;
     isPaused = false;
     launchSucceeds = true;
+    position = 0.0;
     launches = pauses = resumes = stops = 0;
 }
 
@@ -58,11 +64,14 @@ namespace KiddosServices {
 bool loadMusic() { return true; }
 const std::vector<KiddosMusicPlaylist>& musicPlaylists() { return playlists; }
 
-bool launchMusic(const MusicTrack&) {
+double lastStartPosition = 0.0;
+bool launchMusic(const MusicTrack&, double startPosition) {
     ++launches;
     if (!launchSucceeds) return false;
     isPlaying = true;
     isPaused = false;
+    position = startPosition;
+    lastStartPosition = startPosition;
     return true;
 }
 void stopMusic() {
@@ -85,12 +94,25 @@ bool resumeMusic() {
 }
 bool musicPaused() { return isPaused; }
 bool musicPlaying() { return isPlaying; }
+bool queryMusicPlaybackState(MusicPlaybackState& state) {
+    if (!isPlaying && !isPaused) return false;
+    state.positionSeconds = position;
+    state.durationSeconds = 120.0;
+    state.hasPosition = true;
+    state.hasDuration = true;
+    return true;
+}
+bool seekMusic(double amount) { position = std::max(0.0, position + amount); return true; }
 }
 
 int main() {
     using KiddosServices::MusicWorkflow;
 
     setupCatalog();
+    std::string stateDirectory = "/tmp/kiddos-music-workflow-test-XXXXXX";
+    char* created = mkdtemp(stateDirectory.data());
+    if (!created) return 1;
+    setenv("KIDDOS_MUSIC_STATE_DIR", created, 1);
     resetPlayback();
     MusicWorkflow workflow;
 
@@ -168,6 +190,36 @@ int main() {
 
     workflow.stop();
     check(stops == 1, "stop delegates to music launcher");
+
+    resetPlayback();
+    MusicWorkflow bookmarkWorkflow;
+    check(bookmarkWorkflow.playTrack(0, 1),
+          "starts a track before saving a resume position");
+    position = 33.0;
+    bookmarkWorkflow.stop();
+    check(bookmarkWorkflow.resumeTrackIndex(0) == 1 &&
+          bookmarkWorkflow.resumePositionSeconds(0, 1) == 33.0,
+          "stopping music saves the selected track and playback position per playlist");
+    check(bookmarkWorkflow.playTrack(0, 1) &&
+          KiddosServices::lastStartPosition == 33.0,
+          "reopening a playlist restores the saved playback position");
+    bookmarkWorkflow.stop();
+
+    resetPlayback();
+    MusicWorkflow noRepeatWorkflow;
+    noRepeatWorkflow.setPlaybackOptions(false, false);
+    check(noRepeatWorkflow.playTrack(0, 0),
+          "starts a playlist with repeat disabled");
+    isPlaying = false;
+    check(noRepeatWorkflow.advanceIfFinished() &&
+          noRepeatWorkflow.currentTrackIndex() == 1,
+          "repeat-off playback advances within the playlist");
+    isPlaying = false;
+    check(!noRepeatWorkflow.advanceIfFinished() &&
+          noRepeatWorkflow.currentTrackIndex() == -1,
+          "repeat-off playback ends after the final track");
+
+    std::filesystem::remove_all(stateDirectory);
 
     return failures == 0 ? 0 : 1;
 }

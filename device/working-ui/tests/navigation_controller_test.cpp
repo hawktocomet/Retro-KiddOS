@@ -37,6 +37,7 @@ int main() {
     const Screen ineligible[] = {
         Screen::SystemMenu, Screen::PinEntry, Screen::ParentCenter,
         Screen::ParentSlots, Screen::ParentLibrary, Screen::NowPlaying,
+        Screen::ParentGameProgress, Screen::ConfirmGameProgressReset,
         Screen::WifiSettings,
         Screen::WifiPassword, Screen::ConfirmShutdown
     };

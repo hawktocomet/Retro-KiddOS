@@ -33,9 +33,13 @@ void drawUI(UI& ui, int selected) {
     };
 
     const auto& games = KiddosServices::games();
+    const int pageStart = ui.mediaBrowser
+        ? ui.mediaBrowser->games.scrollOffset : 0;
 
     for (int i = 0; i < 4; ++i) {
-        if (i >= static_cast<int>(games.size()) || !games[i].available)
+        const int gameIndex = pageStart + i;
+        if (gameIndex >= static_cast<int>(games.size()) ||
+            !games[static_cast<std::size_t>(gameIndex)].available)
             continue;
 
         SDL_Rect tile = tiles[i];
@@ -59,7 +63,7 @@ void drawUI(UI& ui, int selected) {
                      tile.y + tile.h / 2 - ui.slotLabels[i].h / 2);
         }
 
-        if (i == selected) {
+        if (gameIndex == selected) {
             SDL_SetRenderDrawColor(r, 80, 190, 255, 255);
             for (int n = 0; n < 5; ++n) {
                 SDL_Rect outline = {tile.x - n, tile.y - n,
@@ -77,6 +81,12 @@ void drawUI(UI& ui, int selected) {
 static const char* platformName(const std::string& platform) {
     if (platform == "gb") return "GAME BOY";
     if (platform == "gbc") return "GAME BOY COLOR";
+    if (platform == "gba") return "GAME BOY ADVANCE";
+    if (platform == "nes") return "NINTENDO ENTERTAINMENT SYSTEM";
+    if (platform == "snes") return "SUPER NINTENDO";
+    if (platform == "genesis") return "SEGA GENESIS / MEGA DRIVE";
+    if (platform == "ngp" || platform == "ngpc") return "NEO GEO POCKET";
+    if (platform == "arcade") return "ARCADE";
     return "GAME";
 }
 
@@ -86,8 +96,13 @@ void updateSelectedGameText(UI& ui, int selected) {
 
     destroyText(ui.selectedTitle);
     destroyText(ui.selectedPlatform);
-    const auto& game = KiddosServices::games()[selected];
-    const bool available = game.available;
+    const auto& games = KiddosServices::games();
+    const bool available = selected >= 0 &&
+        selected < static_cast<int>(games.size()) &&
+        games[static_cast<std::size_t>(selected)].available;
+    const Game emptyGame{};
+    const auto& game = available
+        ? games[static_cast<std::size_t>(selected)] : emptyGame;
     ui.selectedTitle = makeText(
         ui.renderer, ui.labelFont,
         available ? game.name.c_str() : "EMPTY SLOT", white);
@@ -99,12 +114,19 @@ void updateSelectedGameText(UI& ui, int selected) {
 
 void refreshGameArtwork(UI& ui) {
     SDL_Texture* nextImages[4] = {};
+    SDL_Texture* nextHomeArtwork = nullptr;
     Text nextLabels[4];
     const SDL_Color labelColor = {155, 177, 215, 255};
+    const auto& games = KiddosServices::games();
+    const int pageStart = ui.mediaBrowser
+        ? ui.mediaBrowser->games.scrollOffset : 0;
 
     // Prepare all replacement resources before touching the visible ones.
     for (int i = 0; i < 4; ++i) {
-        const auto& game = KiddosServices::games()[i];
+        const Game emptyGame{};
+        const int gameIndex = pageStart + i;
+        const auto& game = gameIndex < static_cast<int>(games.size())
+            ? games[static_cast<std::size_t>(gameIndex)] : emptyGame;
         if (game.available && !game.image.empty()) {
             nextImages[i] =
                 IMG_LoadTexture(ui.renderer, game.image.c_str());
@@ -122,6 +144,15 @@ void refreshGameArtwork(UI& ui) {
         }
     }
 
+    if (!games.empty() && games[0].available && !games[0].image.empty()) {
+        nextHomeArtwork = IMG_LoadTexture(
+            ui.renderer, games[0].image.c_str());
+        if (!nextHomeArtwork)
+            std::fprintf(stderr,
+                "KiddOS: Home game artwork unavailable for %s: %s\n",
+                games[0].name.c_str(), IMG_GetError());
+    }
+
     // Swap the complete set on the SDL/UI thread.
     for (int i = 0; i < 4; ++i) {
         if (ui.images[i])
@@ -131,6 +162,9 @@ void refreshGameArtwork(UI& ui) {
         ui.images[i] = nextImages[i];
         ui.slotLabels[i] = nextLabels[i];
     }
+
+    if (ui.homeArtwork[0]) SDL_DestroyTexture(ui.homeArtwork[0]);
+    ui.homeArtwork[0] = nextHomeArtwork;
 
     std::puts("KiddOS: game carousel artwork refreshed.");
     std::fflush(stdout);

@@ -2,6 +2,9 @@
 // Copyright (C) 2026 hawktocomet
 
 #include "GameLauncher.hpp"
+#include "GamePlatform.hpp"
+#include "GameProgressStore.hpp"
+#include "GameAssistanceStore.hpp"
 
 #include <cerrno>
 #include <chrono>
@@ -10,6 +13,7 @@
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
+#include <fstream>
 #include <linux/input.h>
 #include <poll.h>
 #include <signal.h>
@@ -23,7 +27,8 @@ namespace KiddosServices {
 namespace {
 
 constexpr const char* RETROARCH = "/usr/bin/retroarch";
-constexpr const char* CORE = "/storage/cores/gambatte_libretro.so";
+constexpr const char* CORE_DIR = "/storage/cores";
+constexpr const char* SYSTEM_CORE_DIR = "/usr/lib/libretro";
 constexpr const char* CONFIG =
     "/storage/.config/retroarch/retroarch.cfg";
 constexpr const char* ALSA_CONFIG =
@@ -166,14 +171,76 @@ void stopRetroArch(pid_t child, int& status, bool& reaped) {
     }
 }
 
+bool createRuntimeProfile(const std::string& baseProfile,
+                          const KiddosGames::ProgressLaunch& progress,
+                          const KiddosGames::AssistanceLaunch& assistance,
+                          std::string& runtimeProfile) {
+    std::ifstream input(baseProfile);
+    if (!input) return false;
+    std::string profile((std::istreambuf_iterator<char>(input)),
+                        std::istreambuf_iterator<char>());
+    if (!input.eof() && input.fail()) return false;
+
+    std::error_code error;
+    std::filesystem::create_directories(
+        progress.statePath.parent_path(), error);
+    if (error) return false;
+
+    const std::string path = "/tmp/kiddos-retroarch-" +
+        std::to_string(static_cast<long long>(getpid())) + ".cfg";
+    std::ofstream output(path, std::ios::trunc);
+    if (!output) return false;
+    output << profile << "\n"
+           << "savestate_auto_load = \""
+           << (progress.autoLoad ? "true" : "false") << "\"\n"
+           << "savestate_auto_save = \""
+           << (progress.autoSave ? "true" : "false") << "\"\n"
+           << "savestate_auto_index = \"false\"\n"
+           << "block_sram_overwrite = \"true\"\n";
+    if (assistance.compatible) {
+        std::string path = assistance.databasePath.string();
+        std::string escaped;
+        escaped.reserve(path.size());
+        for (char c : path) {
+            if (c == '\\' || c == '"') escaped.push_back('\\');
+            escaped.push_back(c);
+        }
+        output << "cheat_database_path = \"" << escaped << "\"\n"
+               << "apply_cheats_after_load = \""
+               << (assistance.applyAfterLoad ? "true" : "false")
+               << "\"\n";
+    } else {
+        output << "cheat_database_path = \"/storage/.config/kiddos/disabled-cheats\"\n"
+               << "apply_cheats_after_load = \"false\"\n";
+    }
+    output.flush();
+    if (!output) {
+        output.close();
+        std::filesystem::remove(path, error);
+        return false;
+    }
+    runtimeProfile = path;
+    return true;
+}
+
 } // namespace
 
 bool launchGame(const Game& game,
                 KiddosControl::HardwareControlChannel& controls) {
-    if (!game.available || game.rom.empty() ||
-        (game.platform != "gb" && game.platform != "gbc")) {
+    if (!game.available || game.rom.empty()) {
         std::fprintf(stderr,
             "KiddOS: refusing invalid or unsupported game slot\n");
+        return false;
+    }
+
+    const auto core = KiddosGames::installedCore(
+        std::vector<std::filesystem::path>{CORE_DIR, SYSTEM_CORE_DIR},
+        game.platform);
+    const auto profileName = KiddosGames::profileForPlatform(game.platform);
+    if (core.empty() || profileName.empty()) {
+        std::fprintf(stderr,
+            "KiddOS: no supported installed core for platform %s\n",
+            game.platform.c_str());
         return false;
     }
 
@@ -183,9 +250,10 @@ bool launchGame(const Game& game,
         return false;
     }
 
-    if (access(CORE, R_OK) != 0) {
+    if (access(core.c_str(), R_OK) != 0) {
         std::fprintf(stderr,
-            "KiddOS: Gambatte core is unavailable: %s\n", CORE);
+            "KiddOS: required RetroArch core is unavailable: %s\n",
+            core.c_str());
         return false;
     }
 
@@ -196,8 +264,14 @@ bool launchGame(const Game& game,
         return false;
     }
 
-    const std::string profile =
-        std::string(PROFILE_DIR) + "/" + game.platform + ".cfg";
+    std::string profile =
+        std::string(PROFILE_DIR) + "/" + profileName + ".cfg";
+    if (access(profile.c_str(), R_OK) != 0 &&
+        game.platform != "gb" && game.platform != "gbc") {
+        // The shipped GB profile is the shared Kid Mode safety overlay for
+        // systems that do not have a core-specific overlay yet.
+        profile = std::string(PROFILE_DIR) + "/gb.cfg";
+    }
     if (access(profile.c_str(), R_OK) != 0) {
         std::fprintf(stderr,
             "KiddOS: RetroArch profile is unavailable: %s\n",
@@ -212,10 +286,38 @@ bool launchGame(const Game& game,
         return false;
     }
 
+    KiddosGames::ProgressStore progressStore;
+    const auto progress = progressStore.prepare(game.rom, core);
+    if (progress.statePath.empty()) {
+        std::fprintf(stderr,
+            "KiddOS: game is outside the managed ROM root; refusing progress launch\n");
+        return false;
+    }
+    if (progress.preserveExistingState) {
+        std::fprintf(stderr,
+            "KiddOS: existing automatic state for %s is unverified; preserving it and launching without automatic state load/save\n",
+            game.name.c_str());
+    }
+
+    KiddosGames::GameAssistanceStore assistanceStore;
+    const auto assistance = assistanceStore.prepareLaunch(game.rom, core);
+    if (assistance.applyAfterLoad) {
+        std::printf("KiddOS: applying parent-selected game assistance\n");
+        std::fflush(stdout);
+    }
+
+    std::string runtimeProfile;
+    if (!createRuntimeProfile(profile, progress, assistance, runtimeProfile)) {
+        std::fprintf(stderr,
+            "KiddOS: could not prepare game progress settings; refusing launch\n");
+        return false;
+    }
+
     const int gamepadFd = openGamepadEventDevice();
 
-    std::printf("KiddOS: launching %s (%s)\n",
-                game.name.c_str(), game.platform.c_str());
+    std::printf("KiddOS: launching %s (%s, %s)\n",
+                game.name.c_str(), game.platform.c_str(),
+                core.filename().c_str());
     std::fflush(stdout);
 
     const pid_t child = fork();
@@ -229,9 +331,10 @@ bool launchGame(const Game& game,
 
         execl(RETROARCH, "retroarch",
               "--config", CONFIG,
-              "--appendconfig", profile.c_str(),
+              "--appendconfig", runtimeProfile.c_str(),
               "--set-shader", HANDHELD_SHADER,
-              "-L", CORE,
+              "--savestate", progress.statePath.c_str(),
+              "-L", core.c_str(),
               game.rom.c_str(),
               static_cast<char*>(nullptr));
 
@@ -242,6 +345,8 @@ bool launchGame(const Game& game,
     if (child < 0) {
         if (gamepadFd >= 0)
             close(gamepadFd);
+        std::error_code error;
+        std::filesystem::remove(runtimeProfile, error);
 
         std::perror("KiddOS: fork for RetroArch");
         return false;
@@ -352,8 +457,17 @@ bool launchGame(const Game& game,
     if (requestedExit)
         stopRetroArch(child, status, childReaped);
 
+    std::error_code removeError;
+    std::filesystem::remove(runtimeProfile, removeError);
+
     if (!childReaped)
         return false;
+
+    if (WIFEXITED(status) && WEXITSTATUS(status) == 0 &&
+        progressStore.recordSuccessfulExit(game.rom, core, progress)) {
+        std::printf("KiddOS: automatic game progress saved\n");
+        std::fflush(stdout);
+    }
 
     if (requestedExit) {
         std::printf(

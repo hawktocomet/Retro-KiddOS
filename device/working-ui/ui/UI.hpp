@@ -23,6 +23,7 @@ struct UI {
     SDL_Renderer* renderer = nullptr;
     SDL_Joystick* joystick = nullptr;
     SDL_Texture* images[4] = {};
+    SDL_Texture* homeArtwork[4] = {};
     SDL_Texture* homeIcons[4] = {};
     SDL_Texture* brandingEmblem = nullptr;
     SDL_Texture* homeSelectionFrame = nullptr;
@@ -32,14 +33,20 @@ struct UI {
     SDL_Texture* movieImages[4] = {};
     SDL_Texture* tvImages[4] = {};
     SDL_Texture* musicImages[4] = {};
+    bool homeChooseMode[4] = {};
     Text slotLabels[4];
     Text homeLabels[4];
     Text homeComingSoon[2];
     Text homeSubtitle, movieSubtitle, movieFooter;
     Text tvSubtitle, tvFooter;
     Text musicSubtitle, musicFooter;
-    Text musicNowPlayingPlaylist, musicNowPlayingTitle;
+    Text musicNowPlayingPlaylist, musicNowPlayingTitle, musicNowPlayingArtist;
+    Text musicNowPlayingTimes, musicNowPlayingCount;
+    Text musicNowPlayingPlaying, musicNowPlayingPaused;
+    Text musicNowPlayingFooter, musicNowPlayingFooter2;
     SDL_Texture* musicArtwork = nullptr;
+    double musicProgress = 0.0;
+    bool musicProgressKnown = false;
     SDL_Texture* parentLibraryImages[4] = {};
     std::string parentLibraryArtworkPaths[4];
     SDL_Texture* parentSlotImages[4] = {};
@@ -117,5 +124,11 @@ void drawParentCenter(UI& ui, int selected);
 void drawParentAudio(UI& ui, int maximum);
 void drawParentSlots(UI& ui, const ParentCenterController& parentCenter);
 void drawParentLibrary(UI& ui, const ParentCenterController& parentCenter);
+void drawParentGameProgress(UI& ui,
+                            const ParentCenterController& parentCenter);
+void drawParentGameAssistance(
+    UI& ui, const ParentCenterController& parentCenter);
+void drawParentGameProgressResetConfirm(
+    UI& ui, const ParentCenterController& parentCenter);
 void drawWifiSettings(UI& ui);
 void drawWifiPassword(UI& ui);

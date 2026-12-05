@@ -21,6 +21,9 @@ enum Screen {
     ParentSlots,
     ParentLibrary,
     ParentAudio,
+    ParentGameProgress,
+    ParentGameAssistance,
+    ConfirmGameProgressReset,
     WifiSettings,
     WifiPassword,
     ConfirmShutdown

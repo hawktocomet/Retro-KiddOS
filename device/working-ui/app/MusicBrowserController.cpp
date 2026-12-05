@@ -79,8 +79,7 @@ bool MusicBrowserController::openSelectedPlaylist(
     const std::vector<::KiddosMusicPlaylist>& playlists) const {
     const int index = state.music.selectedRow;
 
-    if (index < 0 || index >= 4 ||
-        index >= static_cast<int>(playlists.size()))
+    if (index < 0 || index >= static_cast<int>(playlists.size()))
         return false;
 
     const int trackCount = static_cast<int>(

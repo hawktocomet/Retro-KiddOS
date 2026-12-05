@@ -35,7 +35,8 @@ int main() {
     check(KiddosInput::fromJoystickButton(10) == Action::Left, "D-pad left mapping");
     check(KiddosInput::fromJoystickButton(11) == Action::Right, "D-pad right mapping");
     check(KiddosInput::fromJoystickButton(13) == Action::Start, "Start mapping");
-    check(KiddosInput::fromJoystickButton(2) == Action::None, "unknown button ignored");
+    check(KiddosInput::fromJoystickButton(2) == Action::ParentSettings,
+          "X maps to the parent-only game progress action");
 
     KiddosNavigation::Navigation navigation;
     check(navigation.current() == KiddosNavigation::Home, "navigation starts at Home");

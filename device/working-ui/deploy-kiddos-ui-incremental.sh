@@ -111,7 +111,40 @@ deploy_kiddos_incremental() (
     file_modes[early_unit]=644
     transfer_for_id[early_unit]=early_unit
 
-    file_ids=(ui helper mpv gb gbc controller remap early_script early_unit)
+    local_paths[cheat_0]="$script_dir/cheat-data/Nintendo - Game Boy/Captain America and the Avengers (USA).cht"
+    remote_targets[cheat_0]="/storage/roms/.kiddos/cheat-data/Nintendo - Game Boy/Captain America and the Avengers (USA).cht"
+    file_modes[cheat_0]=644
+    transfer_for_id[cheat_0]=cheat_0
+    local_paths[cheat_1]="$script_dir/cheat-data/Nintendo - Game Boy/Choplifter II - Rescue _ Survive (USA).cht"
+    remote_targets[cheat_1]="/storage/roms/.kiddos/cheat-data/Nintendo - Game Boy/Choplifter II - Rescue _ Survive (USA).cht"
+    file_modes[cheat_1]=644
+    transfer_for_id[cheat_1]=cheat_1
+    local_paths[cheat_2]="$script_dir/cheat-data/Nintendo - Game Boy/Kirby's Dream Land (USA, Europe).cht"
+    remote_targets[cheat_2]="/storage/roms/.kiddos/cheat-data/Nintendo - Game Boy/Kirby's Dream Land (USA, Europe).cht"
+    file_modes[cheat_2]=644
+    transfer_for_id[cheat_2]=cheat_2
+    local_paths[cheat_3]="$script_dir/cheat-data/Nintendo - Game Boy/Teenage Mutant Ninja Turtles - Fall of the Foot Clan (USA).cht"
+    remote_targets[cheat_3]="/storage/roms/.kiddos/cheat-data/Nintendo - Game Boy/Teenage Mutant Ninja Turtles - Fall of the Foot Clan (USA).cht"
+    file_modes[cheat_3]=644
+    transfer_for_id[cheat_3]=cheat_3
+    local_paths[cheat_4]="$script_dir/cheat-data/Nintendo - Game Boy Color/Game _ Watch Gallery 3 (USA, Europe) (SGB Enhanced) (GB Compatible).cht"
+    remote_targets[cheat_4]="/storage/roms/.kiddos/cheat-data/Nintendo - Game Boy Color/Game _ Watch Gallery 3 (USA, Europe) (SGB Enhanced) (GB Compatible).cht"
+    file_modes[cheat_4]=644
+    transfer_for_id[cheat_4]=cheat_4
+    local_paths[cheat_5]="$script_dir/cheat-data/Nintendo - Game Boy Color/Microsoft - The 6 in 1 Puzzle Collection Entertainment Pack (USA).cht"
+    remote_targets[cheat_5]="/storage/roms/.kiddos/cheat-data/Nintendo - Game Boy Color/Microsoft - The 6 in 1 Puzzle Collection Entertainment Pack (USA).cht"
+    file_modes[cheat_5]=644
+    transfer_for_id[cheat_5]=cheat_5
+    local_paths[cheat_notice]="$script_dir/cheat-data/NOTICE.md"
+    remote_targets[cheat_notice]="/storage/roms/.kiddos/cheat-data/NOTICE.md"
+    file_modes[cheat_notice]=644
+    transfer_for_id[cheat_notice]=cheat_notice
+    local_paths[cheat_license]="$script_dir/cheat-data/LICENSE"
+    remote_targets[cheat_license]="/storage/roms/.kiddos/cheat-data/LICENSE"
+    file_modes[cheat_license]=644
+    transfer_for_id[cheat_license]=cheat_license
+
+    file_ids=(ui helper mpv gb gbc controller remap early_script early_unit cheat_0 cheat_1 cheat_2 cheat_3 cheat_4 cheat_5 cheat_notice cheat_license)
     for id in "${file_ids[@]}"; do
         [[ -f "${local_paths[$id]}" ]] || {
             echo "ERROR: missing deployment input: ${local_paths[$id]}" >&2
@@ -183,6 +216,14 @@ fi
 check_file remap /storage/.config/kiddos/retroarch/remaps/Gambatte/Gambatte.rmp
 check_file early_script /storage/.config/kiddos-early-start.sh
 check_file early_unit /storage/.config/system.d/kiddos-early.service
+check_file cheat_0 "/storage/roms/.kiddos/cheat-data/Nintendo - Game Boy/Captain America and the Avengers (USA).cht"
+check_file cheat_1 "/storage/roms/.kiddos/cheat-data/Nintendo - Game Boy/Choplifter II - Rescue _ Survive (USA).cht"
+check_file cheat_2 "/storage/roms/.kiddos/cheat-data/Nintendo - Game Boy/Kirby's Dream Land (USA, Europe).cht"
+check_file cheat_3 "/storage/roms/.kiddos/cheat-data/Nintendo - Game Boy/Teenage Mutant Ninja Turtles - Fall of the Foot Clan (USA).cht"
+check_file cheat_4 "/storage/roms/.kiddos/cheat-data/Nintendo - Game Boy Color/Game _ Watch Gallery 3 (USA, Europe) (SGB Enhanced) (GB Compatible).cht"
+check_file cheat_5 "/storage/roms/.kiddos/cheat-data/Nintendo - Game Boy Color/Microsoft - The 6 in 1 Puzzle Collection Entertainment Pack (USA).cht"
+check_file cheat_notice /storage/roms/.kiddos/cheat-data/NOTICE.md
+check_file cheat_license /storage/roms/.kiddos/cheat-data/LICENSE
 check_file asset_games_png /storage/roms/.kiddos-ui-assets/games.png
 check_file asset_movies_png /storage/roms/.kiddos-ui-assets/movies.png
 check_file asset_music_png /storage/roms/.kiddos-ui-assets/music.png
@@ -440,7 +481,7 @@ REMOTE_INSTALL_BODY
     printf 'Changed target files installed: %s\n' "$changed_files"
     printf 'Files skipped by SHA-256: %s\n' "$skipped_files"
     printf 'Total duration: %ss\n' "$((SECONDS - started_at))"
-    echo "Rollback copies (retained on device):"
+    echo "Rollback backup paths (a copy exists only when the target existed before deployment):"
     for id in "${file_ids[@]}"; do
         if [[ "${changed_by_id[$id]:-}" == 1 ]]; then
             printf '  %s -> %s.pre-deploy-%s\n' \

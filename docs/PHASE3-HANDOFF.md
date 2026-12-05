@@ -1,130 +1,74 @@
 # KiddOS Phase 3 handoff
 
-## Starting baseline
+## Baseline and scope
 
-- Worktree: /home/hawk/Projects/Retro-Pixel-Pocket/KiddOS-release-christmas-2026
-- Branch: release/christmas-2026
-- Baseline commit: 6613d79fd81c1fb3c4e7a7c14ebb4e2caca8f849
-- Phase 2 commits:
-  - e787580 — Phase 2 runtime controls, single-player runtime, and multiplayer
-    exclusion.
-  - 3a1e151 — reproducible stock-image builder, first-boot provisioning, and
-    wireless recovery.
-  - 54af6a9 — incremental deployment and verified transfer workflow.
-  - e06a301 — remove investigation-only network logging from the game runtime.
-  - The final documentation/acceptance commit is the branch tip containing
-    this handoff; see git log -5 --oneline.
-- Phase 2 physical component acceptance on Blue is complete. See
-  docs/PHASE2-ACCEPTANCE-2026-12-05.md.
-- The original development worktree and multiplayer research are preserved.
-  Network-only diagnostic source was retained in local stash
-  0c705118c67a8a7c30c06445109a0ceaf55f8ef4; do not apply it to product source
-  without a scoped requirement.
+- Worktree: `KiddOS-release-christmas-2026`
+- Branch: `release/christmas-2026`
+- Accepted Phase 2 baseline: `f867e131041bcff2cec4569f213125fd5609781a`
+- The branch remains at that baseline commit; Phase 3 source changes are uncommitted. No merge, push, tag, or release publication was performed.
+- Blue is the only development/deployment device. Purple and Green were not accessed.
+- Multiplayer and additional out-of-scope systems remain excluded. No ROMs were downloaded.
 
-## Current implementation
+## Phase 3 package status
 
-- The frontend is a native SDL/C++ application under device/working-ui.
-  Application owns navigation and launches games, movies, TV, and music via
-  the service layer. Christmas runtime navigation/build inputs contain no
-  multiplayer implementation.
-- Game launch is in services/GameLauncher.*. Movie and TV launch are in
-  services/MovieLauncher.* and services/TVShowLauncher.*; shared evdev pause,
-  seek, hold-repeat, and MPV pause-overlay behavior is in
-  services/MediaPlaybackGamepad.hpp.
-- MPV uses SDL video output, the kiddos_guard ALSA PCM, saved resume state,
-  evdev controller input, and native MPV OSD. Do not switch back to DRM or
-  enable MPV SDL gamepad input without measured evidence and an approved change.
-- device/hardware-service owns brightness, volume, mute, and the Home hold.
-  Shared policies/protocol/settings stores are in device/shared. Audio settings
-  persist at /storage/.config/kiddos/audio.conf; brightness persists at
-  /storage/.config/kiddos/brightness.conf.
-- The shared SD data layout is documented in
-  docs/SD-CARD-DATA-CONTRACT-v1.md. Parent assignments and catalogs refer to
-  media under the KiddOS media partition; preserve relative-path/data-contract
-  compatibility.
-- The image workflow is in tools/release-image. It accepts explicit pinned
-  stock image and validated Aircrack module inputs. No full image build or
-  physical boot is part of the accepted Phase 2 baseline.
+| Package | Implementation status | Verification and limits |
+|---|---|---|
+| 3A — additional systems | Implemented and deployed. Catalog discovery requires artwork and an installed readable core. Blue has readable AArch64 Gambatte, mGBA, FCEUmm, Snes9x, Genesis Plus GX, Beetle NeoPop, and FBNeo cores. Platform folders disambiguate ZIP/BIN extensions. Kid Mode uses the square 720×720 profile and disables RetroArch menus/state hotkeys; non-GB systems reuse its safety overlay. | Catalog/core selection and input-isolation regressions pass. New-core gameplay, physical mappings, stretch, per-core saves, and arcade set/BIOS compatibility need owner evaluation. Core presence does not prove game compatibility. |
+| 3B — Direct Play / Choose & Play | Implemented and deployed. The four Home categories independently support Direct Play or ordered Choose & Play collections. Four-item pages, edge paging, incomplete final pages, retained selections, legacy assignment migration, and minimum Parent Center controls are included. | Collection, catalog migration, and Parent Center tests pass. Physical navigation and artwork presentation remain pending. |
+| 3C — music player | Implemented and deployed. Now Playing has cached artwork/text, metadata, progress/timing, track count, play state, tap/hold seek, track list, per-playlist resume bookmarks, and parent shuffle/repeat settings. Returning Home stops playback. | Music workflow/controller/gesture tests pass. Blue remains muted and no playback was started for this deployment. Physical audio behavior remains pending. |
+| 3D — TV seasons | Implemented and deployed. Season folders are separate assignable items with season-local ordered episodes and resume identity; legacy show-root episode folders remain playable. The existing video engine and controls were retained. | Catalog/playback workflow regressions pass. Multi-season physical playback and final-episode behavior remain pending. |
+| 3E — per-game progress | Implemented and deployed. Parent Center offers Resume, Fresh Start, and confirmed Reset Progress. ROM/core/state fingerprints guard automatic state reuse; unverified states are preserved and ignored. Reset targets only that game's RetroArch state and metadata, not native `.srm` saves. Kid Mode disables manual state hotkeys and enables RetroArch's SRAM overwrite guard. | Store regression covers defaults, persistence, fresh start, state/core/ROM mismatch, corruption, targeted reset, and native-save preservation. Actual auto-state load/save behavior still needs validation per core; it is not claimed as physically verified. |
+| 3F — assistance manager | Implemented and deployed for six exact-matched raw GB/GBC ROM revisions present on Blue. Parent game settings provide a global Easy Mode switch (default Off), per-game selections, Recommended/All/Enabled filters, and scrolling. The selected data is converted to RetroArch game-specific `.cht` state and auto-applied at launch only for Gambatte when Easy Mode is on. Data and CC BY-SA attribution/license are included. | Catalog identities match official No-Intro MD5 metadata and corresponding libretro cheat files from one pinned database revision. Store, UI/navigation, and input-isolation regressions pass. Cheat effects, Gambatte application, and save-state interaction still require owner evaluation. Blue's installed Sailor Moon arcade set has no matching entry in the official FBNeo `.cht` directory; it and other raw ROM revisions remain unsupported. No compatibility is claimed for other cores. |
+| 3G — music pocket mode | Deferred after a bounded read-only Blue inspection. `rk8xx_pwrkey` is owned by logind (`HandlePowerKey=suspend`); `systemd-inhibit` is present but not integrated. The DSI backlight exposes brightness 0–99 and DPMS is On. Existing music auto-dimming writes brightness 1 and restores the saved setting, but it does not establish a fully-off display. The hardware service wakes that dimmed screen on ordinary gamepad activity. | Short/long power-key interception, ignored-versus-wake inputs, full panel-off behavior, and measurable power savings were not validated. No key, power, kernel, driver, or system configuration was changed and no playback was started. Existing automatic dimming remains. |
 
-## Build, deploy, and tests
+## Build, regression, and Blue deployment
 
-- UI build script: device/working-ui/build-kiddos-ui.sh; accepted ARM64 output
-  is ../Build-Workspace/build/arm64/kiddos-ui.
-- Hardware service build: make -C device/hardware-service; regression tests:
-  make -C device/hardware-service test.
-- Shared policy tests:
-  bash device/shared/tests/run-shared-control-tests.sh.
-- Frontend tests are individual device/working-ui/tests/run-*.sh scripts.
-  Exclude multiplayer test scripts, which were intentionally removed from this
-  release branch, and network-diagnostic stash artifacts.
-- Other focused checks:
-  bash device/working-ui/tests/deploy_kiddos_ui_incremental_test.sh,
-  PYTHONDONTWRITEBYTECODE=1 python3 tools/release-image/tests/build_safety_test.py,
-  bash tools/release-image/tests/retroarch-input-regression-test.sh, and
-  bash tools/release-image/tests/seed-gamepad-profile-test.sh.
-- Incremental deploy defaults to checksum comparison, skips unchanged managed
-  files, chunks large changed files, verifies staged/install checksums, and
-  does not restart services for a no-op. Set KIDDOS_DEVICE in the local
-  environment. Use
-  bash device/working-ui/deploy-kiddos-ui.sh deploy; an explicit full deploy
-  is the same command with --full. Do not store device addresses or credentials
-  in the repository.
-- Image build inputs must be supplied with KIDDOS_STOCK_IMAGE and
-  KIDDOS_AIRCRACK_MODULE. Full image builds require explicit owner approval.
-  Observe the builder’s disk/RAM preflight, two-worker compression/cache limits,
-  marked scratch retention, and cross-worktree build lock.
+- Host CMake build: passed at `/tmp/kiddos-phase3-host`.
+- ARM64 build: passed; ELF is AArch64 and links the expected SDL2 libraries.
+- Latest local ARM64 executable SHA-256: `c100b9ee8751599b577174573720721fc411a4c2667edf6deab560354798f2dc`. This build includes a test-only catalog-injection seam for assistance-store coverage; the production constructor retains the same six exact-match entries and launch-core restrictions.
+- Focused frontend regressions passed: architecture/input, catalog refresh, collection grid, double chord, library data/migrations, media gamepad/workflow, MPV output/pause, music browser/player/seek/workflow, navigation, Parent Center, PIN, game progress store, and game assistance store.
+- Shared control/audio regressions passed. Hardware-service brightness, volume, and music-timeout tests passed. RetroArch input/profile and release-builder safety regressions passed. Incremental-deploy checksum/planning tests passed.
+- No full firmware image was built. No ROM/media playback, reboot, flash, or storage operation was performed.
 
-## Blue snapshot at closeout
+Before deployment Blue had UI checksum `ca1a9980f0e048298c842699a28ccaac635478c0847977f51ea3bde5ad22a220`; KiddOS UI, hardware service, ConnMan, and SSH were active; `/storage/roms` was exFAT read-write with about 20 GiB free; audio was muted at volume 35/max 40; and no MPV/RetroArch process was running.
 
-- Installed UI SHA-256:
-  fbe2d980bff2a202c62968afb79d1785347fedee9ddfbf4bae591f3682677013.
-- Installed hardware service SHA-256:
-  b68e3e7293c7dacda9dc562a0c73dc708453c137a5dfa52358738f292f8795e2.
-- KiddOS UI, hardware service, ConnMan, SSH, and wireless-health timer were
-  active; no MPV process was running. Media storage was read-write with about
-  20 GiB available and no recent exFAT/MMC/I/O errors in the inspected log.
-- Persisted audio was left muted (volume=35, maximum=40); the ALSA playback
-  path was OFF and the guard closed. The final UI-only incremental deployment
-  removed test-only network logging; it transferred 385,816 bytes in 17 chunks,
-  skipped 19 unchanged files, and retained the prior UI rollback copy. No
-  reboot or network change was made.
+Incremental deployment first installed the UI, GB/GBC profiles, six `.cht` files, attribution, and license: 11 files, 578,827 bytes in 23 chunks, 17 unchanged managed files. A follow-up profile-only deployment disabled all RetroArch cheat hotkey variants: two files, 4,370 bytes, 26 unchanged managed files. Both deployments verified staged and installed checksums and retained rollback metadata. The deployed UI checksum remains:
 
-## Known constraints and outstanding release gates
+`08b31e752dfaba23734a4f29543fa0719dc0a4aca08524eb98054905eb5946e0`
 
-- Only the already integrated single-player systems are in scope; GB/GBC game
-  inputs are the accepted profile. Additional systems require product selection.
-- Playback evidence supports the 720×720 H.264/AAC SDL path and short/staged
-  TMNT tests. Full-length movie and unaltered full-episode endurance remain
-  unverified.
-- The pause UI Lua helper was unused and removed from Blue; pause UI is native
-  MPV OSD through the shared IPC controller.
-- START+SELECT remains the legacy exit fallback and may require a double chord.
-- The supplied microSD card was logically repaired and passed filesystem
-  verification, but its physical reliability is unknown. 64 GB replacement
-  cards are a target assumption, not a confirmed purchase.
-- Aircrack module provenance and checksum are pinned; clean-room module rebuild
-  is not claimed because exact stock kernel build inputs are incomplete.
-- The Wi-Fi USB reset correlated with display teardown is deferred. Do not
-  repeat wireless/kernel/driver investigations without new evidence and scope.
-- Phase 2 acceptance does not close these Christmas release gates:
-  full movie/episode endurance; clean image build and boot; first-boot identity
-  and storage provisioning; final wireless fallback/reboot validation; audio
-  persistence across cold boot; three-device provisioning/acceptance; final
-  storage integrity and release regressions.
+This remains the deployed binary because the later local build only changes assistance-store testability and equivalent default-catalog dispatch; no user-visible runtime change warranted another Blue deployment.
 
-## Development workflow and restrictions
+Rollback executable retained on Blue:
 
-Follow this worktree’s AGENTS.md: complete authorized implementation,
-automated checks, incremental build/deployment, checksum and health validation,
-then provide one consolidated owner handoff. Do not request routine
-button-by-button confirmations. The owner evaluates freely and returns
-consolidated feedback. Only coordinate individually for safety, destructive
-actions, controlled reproduction, or consequential approval.
+`/storage/roms/.kiddos/kiddos-ui.pre-deploy-20261205-133606-66815`
 
-Use Blue only unless the owner explicitly authorizes another device. Do not
-reboot, flash/repair storage, alter the kernel, wireless driver, router, or
-Purple/Green during ordinary implementation. Keep playback muted during
-unattended tests. Do not build full images without approval; do not run
-unbounded builds or broad cleanup. Preserve recovery images, existing
-investigation artifacts, and the original development worktree. Do not merge,
-push, or tag without authorization.
+After deployment, KiddOS UI, hardware service, ConnMan, and SSH were active; UI restart count was zero; all six cheat files were present; `/storage/roms` remained exFAT read-write with about 20 GiB free; audio remained muted; and no MPV/RetroArch process was running. A later passive check reconfirmed the deployed checksum, those four services active, audio muted at 35/40, about 20 GiB free, no MPV/RetroArch process, and no recent storage I/O error. No relevant UI log error or storage I/O error was found. The pre-deploy system snapshot also showed failures in the two Phase 2 TV acceptance transient units and `lastgame.service`; these unrelated services were recorded but not investigated.
+
+## Physical owner acceptance
+
+Automated and passive device evidence is not physical acceptance. Blue was left in normal KiddOS Home with audio muted. The owner can evaluate the deployed experience in one consolidated pass:
+
+1. Check each Home category in both modes, including next/previous page edges, a short final page, artwork, and selection retention after playback.
+2. Review music artwork/readability, play/pause, track taps versus held seeking, track list, resume position, shuffle/repeat, hardware controls, and Home stop behavior.
+3. Review multiple TV seasons, episode ordering, season-local resume, L/R controls, and Home return after the final episode.
+4. In parent game settings, confirm Easy Mode defaults Off; choose a verified GB/GBC game, review Recommended/All/Enabled filters, toggle selections, launch with Easy Mode on, and verify the intended assistance. Turn Easy Mode off and confirm selections persist. Check that RetroArch cheat/configuration controls remain inaccessible during play.
+5. Review each supported game group for launch, 720×720 stretch, controller layout, hardware controls, menu isolation, native saves, Resume/Fresh Start, and targeted Reset Progress. Unmatched games should show no verified assistance data.
+
+Please return consolidated feedback; routine button-by-button coordination is not needed. New-core and per-core savestate acceptance remains open until exercised on Blue.
+
+## Outstanding Christmas release gates
+
+Phase 3 does not close these Phase 2/release gates:
+
+- Full-length movie endurance.
+- Unaltered full-episode TV endurance.
+- Final firmware image build and physical boot.
+- First-boot provisioning and unique device identities.
+- Wireless fallback and reboot validation.
+- Cold-boot audio persistence.
+- Three-device provisioning and acceptance.
+- Final storage-integrity and release regression checks.
+
+## Restrictions and rollback
+
+Continue to use Blue only. Do not build a full image, reboot, flash, format, alter partitions/filesystems, modify kernel/wireless drivers, change network/router settings, or touch Purple/Green. Preserve recovery images, backups, investigation evidence, and the original development worktree. Keep playback muted during unattended work. Do not commit unless requested, and do not merge, push, tag, or publish without authorization.

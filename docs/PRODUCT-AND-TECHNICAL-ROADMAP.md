@@ -4,6 +4,15 @@
 **Last consolidated:** November 20, 2026
 **Scope:** Product and technical decisions discussed November 16–20, 2026
 
+**Supersession note (December 5, 2026):** For the Christmas 2026 release, the
+current child experience, supported-system scope, deployment authorization,
+and Phase 3 status are defined by
+[`CURRENT-PRODUCT-DIRECTION-2026-11-30.md`](CURRENT-PRODUCT-DIRECTION-2026-11-30.md)
+and [`PHASE3-HANDOFF.md`](PHASE3-HANDOFF.md). This roadmap preserves the
+earlier discussion as historical context; its older single-feature Home,
+Sega Master System, multiplayer, and approval details are not current release
+instructions.
+
 This document records product direction, architecture, historical decisions, and deferred ideas. Recording an idea here does not automatically make it an implementation commitment.
 
 ## Current direction — two independent projects

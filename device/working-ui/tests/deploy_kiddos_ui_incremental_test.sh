@@ -58,7 +58,15 @@ early_unit_hash="$(sha256sum "$source_dir/../../firmware/boot/kiddos-early.servi
         "asset_lock_png:$source_dir/assets/tabler-icons/lock.png" \
         "asset_arrows-move_png:$source_dir/assets/tabler-icons/arrows-move.png" \
         "asset_circle-letter-a_png:$source_dir/assets/tabler-icons/circle-letter-a.png" \
-        "asset_LICENSE:$source_dir/assets/tabler-icons/LICENSE"; do
+        "asset_LICENSE:$source_dir/assets/tabler-icons/LICENSE" \
+        "cheat_0:$source_dir/cheat-data/Nintendo - Game Boy/Captain America and the Avengers (USA).cht" \
+        "cheat_1:$source_dir/cheat-data/Nintendo - Game Boy/Choplifter II - Rescue _ Survive (USA).cht" \
+        "cheat_2:$source_dir/cheat-data/Nintendo - Game Boy/Kirby's Dream Land (USA, Europe).cht" \
+        "cheat_3:$source_dir/cheat-data/Nintendo - Game Boy/Teenage Mutant Ninja Turtles - Fall of the Foot Clan (USA).cht" \
+        "cheat_4:$source_dir/cheat-data/Nintendo - Game Boy Color/Game _ Watch Gallery 3 (USA, Europe) (SGB Enhanced) (GB Compatible).cht" \
+        "cheat_5:$source_dir/cheat-data/Nintendo - Game Boy Color/Microsoft - The 6 in 1 Puzzle Collection Entertainment Pack (USA).cht" \
+        "cheat_notice:$source_dir/cheat-data/NOTICE.md" \
+        "cheat_license:$source_dir/cheat-data/LICENSE"; do
         id="${pair%%:*}"
         path="${pair#*:}"
         printf '%s %s\n' "$id" "$(sha256sum "$path" | cut -d ' ' -f 1)"
@@ -94,7 +102,7 @@ output="$(PATH="$tmp/mockbin:$PATH" \
 printf '%s\n' "$output"
 grep -Fq 'No changes detected; KiddOS services were not restarted.' <<< "$output" || fail "no-op plan did not exit cleanly"
 grep -Fq 'Transferred payload bytes: 0' <<< "$output" || fail "no-op plan reported a transfer"
-grep -Fq 'Files skipped by SHA-256: 20' <<< "$output" || fail "no-op plan did not skip all managed files"
+grep -Fq 'Files skipped by SHA-256: 28' <<< "$output" || fail "no-op plan did not skip all managed files"
 [[ ! -e "$tmp/scp.log" ]] || fail "no-op plan unexpectedly used SCP"
 [[ ! -e "$tmp/systemctl.log" ]] || fail "no-op plan unexpectedly restarted a service"
 [[ "$(wc -l < "$tmp/ssh.log")" == 1 ]] || fail "checksum snapshot should use one SSH operation"

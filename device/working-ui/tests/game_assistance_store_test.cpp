@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "../services/GameAssistanceStore.hpp"
+
+#include <algorithm>
+#include <cassert>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+#include <unistd.h>
+
+int main(int argc, char** argv) {
+    assert(argc == 2);
+    const auto source = std::filesystem::path(argv[1]);
+    const auto root = std::filesystem::temp_directory_path() /
+        ("kiddos-game-assistance-test-" +
+         std::to_string(static_cast<long long>(getpid())));
+    std::filesystem::remove_all(root);
+    std::filesystem::create_directories(root / "roms" / "gb");
+    std::filesystem::create_directories(root / "roms" / "gbc");
+    std::filesystem::create_directories(root / "data");
+
+    const auto sample = root / "roms" / "gb" / "Fixture.gb";
+    {
+        std::ofstream output(sample, std::ios::binary);
+        output << "abc";
+    }
+    assert(KiddosGames::GameAssistanceStore::md5File(sample) ==
+           "900150983cd24fb0d6963f7d28e17f72");
+
+    std::vector<KiddosGames::CheatOption> cheats;
+    const auto fixtureCht = root / "data" / "Fixture.cht";
+    {
+        std::ofstream output(fixtureCht);
+        output << "cheats = 4\n\n"
+               << "cheat0_desc = \"Infinite health\"\n"
+               << "cheat0_code = \"0100AA\"\n"
+               << "cheat0_enable = false\n\n"
+               << "cheat1_desc = \"Open bonus &amp; practice modes\"\n"
+               << "cheat1_code = \"0100BB\"\n"
+               << "cheat1_enable = false\n\n"
+               << "cheat2_desc = \"Unlimited continues\"\n"
+               << "cheat2_code = \"0100CC\"\n"
+               << "cheat2_enable = false\n\n"
+               << "cheat3_desc = \"Empty source record\"\n"
+               << "cheat3_code = \"\"\n";
+    }
+    assert(KiddosGames::GameAssistanceStore::parseCheatFile(fixtureCht, cheats));
+    assert(cheats.size() == 3);
+    assert(cheats[1].description == "Open bonus & practice modes");
+    assert(cheats[0].recommended && !cheats[1].recommended &&
+           cheats[2].recommended);
+
+    std::vector<KiddosGames::CheatOption> officialCheats;
+    assert(KiddosGames::GameAssistanceStore::parseCheatFile(
+        source / "Nintendo - Game Boy/Captain America and the Avengers (USA).cht",
+        officialCheats));
+    assert(officialCheats.size() == 40);
+    const auto officialRecommended = std::find_if(
+        officialCheats.begin(), officialCheats.end(),
+        [](const KiddosGames::CheatOption& cheat) {
+            return cheat.description == "Infinite energy";
+        });
+    assert(officialRecommended != officialCheats.end() &&
+           officialRecommended->recommended);
+
+    const std::vector<std::filesystem::path> bundledCheats = {
+        "Nintendo - Game Boy/Captain America and the Avengers (USA).cht",
+        "Nintendo - Game Boy/Choplifter II - Rescue _ Survive (USA).cht",
+        "Nintendo - Game Boy/Kirby's Dream Land (USA, Europe).cht",
+        "Nintendo - Game Boy/Teenage Mutant Ninja Turtles - Fall of the Foot Clan (USA).cht",
+        "Nintendo - Game Boy Color/Game _ Watch Gallery 3 (USA, Europe) (SGB Enhanced) (GB Compatible).cht",
+        "Nintendo - Game Boy Color/Microsoft - The 6 in 1 Puzzle Collection Entertainment Pack (USA).cht"
+    };
+    for (const auto& relative : bundledCheats) {
+        std::vector<KiddosGames::CheatOption> parsed;
+        assert(KiddosGames::GameAssistanceStore::parseCheatFile(
+            source / relative, parsed));
+        assert(!parsed.empty());
+    }
+
+    const std::string fixtureMd5 =
+        "900150983cd24fb0d6963f7d28e17f72";
+    KiddosGames::GameAssistanceStore store(
+        root / "config", root / "data", root / "roms",
+        {{"Fixture Game (USA)", "gb", fixtureMd5, "Gambatte",
+          "gambatte_libretro.so", "Fixture.cht"}});
+    assert(!store.easyMode());
+    KiddosGames::AssistanceGame fixture;
+    assert(store.gameForRom(sample, fixture));
+    assert(fixture.title == "Fixture Game (USA)");
+    assert(fixture.cheats.size() == 3);
+    assert(store.cheatsForRom(sample,
+        KiddosGames::AssistanceFilter::Recommended).size() == 2);
+    assert(store.cheatsForRom(sample,
+        KiddosGames::AssistanceFilter::Enabled).empty());
+
+    const std::string enabledId = fixture.cheats[0].id;
+    assert(store.setCheatEnabled(sample, enabledId, true));
+    assert(store.cheatsForRom(sample,
+        KiddosGames::AssistanceFilter::Enabled).size() == 1);
+    assert(store.toggleEasyMode());
+    assert(store.easyMode());
+    const auto launch = store.prepareLaunch(
+        sample, "/usr/lib/libretro/gambatte_libretro.so");
+    assert(launch.compatible && launch.applyAfterLoad);
+
+    std::filesystem::path generatedCheat;
+    for (const auto& item : std::filesystem::recursive_directory_iterator(
+             root / "config" / "autoload"))
+        if (item.is_regular_file() && item.path().extension() == ".cht")
+            generatedCheat = item.path();
+    assert(!generatedCheat.empty());
+    std::ifstream generated(generatedCheat);
+    const std::string generatedText(
+        (std::istreambuf_iterator<char>(generated)),
+        std::istreambuf_iterator<char>());
+    assert(generatedText.find("cheat0_enable = true") != std::string::npos);
+    assert(generatedText.find("cheat1_enable = false") != std::string::npos);
+    assert(generatedText.find("bonus & practice") != std::string::npos);
+
+    assert(store.setEasyMode(false));
+    assert(!store.easyMode());
+    const auto disabledLaunch = store.prepareLaunch(
+        sample, "/usr/lib/libretro/gambatte_libretro.so");
+    assert(disabledLaunch.compatible && !disabledLaunch.applyAfterLoad);
+    assert(store.cheatsForRom(sample,
+        KiddosGames::AssistanceFilter::Enabled).size() == 1);
+    assert(!store.prepareLaunch(sample,
+        "/usr/lib/libretro/mgba_libretro.so").compatible);
+
+    const auto sameBytesOtherGame = root / "roms" / "gbc" / "Fixture.gb";
+    std::filesystem::copy_file(sample, sameBytesOtherGame);
+    assert(store.cheatsForRom(sameBytesOtherGame,
+        KiddosGames::AssistanceFilter::Enabled).empty());
+    KiddosGames::GameAssistanceStore defaultStore(
+        root / "default-config", source, root / "roms");
+    assert(defaultStore.cheatsForRom(sameBytesOtherGame).empty());
+
+    std::filesystem::remove_all(root);
+    return 0;
+}
