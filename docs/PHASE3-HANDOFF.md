@@ -1,9 +1,10 @@
 # KiddOS Phase 3 correction handoff
 
 **Updated:** December 5, 2026
-**Status:** Corrections 3R-A through 3R-E are implemented to the extent noted
-below and deployed to Blue. Physical acceptance of the corrected experience
-remains open.
+**Status:** Corrections 3R-A through 3R-E and the Round 2 visual, control, and
+resume-reset corrections are implemented and deployed to Blue. The owner has
+confirmed the previous functional checks listed below; physical acceptance of
+the Round 2 changes remains open.
 
 ## Baseline and current revision
 
@@ -14,6 +15,10 @@ remains open.
 - Phase 3 correction commits: `eaafc639dc5d23037054ef988450c263dff5fb34`
   (3R-A) and `257eece` (music experience, game progress and assistance
   corrections)
+- Round 2 implementation commit: `8886bca1971b3515b793768070290a2ef2491102`
+  (`Refine Phase 3 media experience and resume reset`).
+- Round 2 handoff update: this document records the deployment and acceptance
+  status for that commit.
 - No merge, push, tag, release publication, or full firmware image build.
 - Blue was the only device inspected and deployed. Purple and Green remain
   untouched. No ROMs were downloaded and multiplayer was not reintroduced.
@@ -22,10 +27,10 @@ remains open.
 
 | Package | Implementation and evidence | Remaining acceptance |
 |---|---|---|
-| **3R-A — Choose & Play visuals** | Collection pages use the same 2×2 artwork grid component and tile sizing, spacing, rounded treatment, selected-tile enlargement, background, header and selection colors as Home. Category and page information share a compact header. The old list/card renderer is gone. Edge paging, short final pages, and selection persistence reuse the accepted collection/navigation model. | Owner should check the deployed appearance and return-from-playback selection on Blue. |
-| **3R-B — music presentation/art** | Now Playing is artwork-first with a 380×380 track-art area, readable title and metadata, compact progress/time, play state, track/playlist count, visibly enabled/off shuffle/repeat, and concise controls. Track Selection is a separate 2×2 artwork grid; it highlights the playing track and playback continues while browsing. Explicit artwork sidecars take priority, then supported embedded MP3 APIC/FLAC PICTURE art, then playlist cover. Embedded images are cached by source path/size/mtime. Existing playlists without individual art remain playable. | Physical readability, art priority, and track-grid selection remain owner checks. No track-by-track artwork fixture is currently confirmed on Blue. |
-| **3R-C — music controls/pocket mode** | A toggles play/pause; B stops and returns Home; X toggles shuffle; Y toggles repeat; Up opens Track Selection; Down/Left/Right do not affect playback; L/R change tracks on both music screens. Track-grid A selects and B returns without changing the playing track. Shuffle defaults off and repeat-all on; each playlist stores its options and resume bookmark separately. Repeat off returns Home at playlist end. Manual music seeking was removed; movie/TV seek paths are unchanged. Home hold stops music. | **Pocket mode is deferred.** Blue routes short power presses through systemd-logind with `HandlePowerKey=suspend` and the `rk8xx_pwrkey` at `/dev/input/event0`; the UI does not monitor it and the hardware service opens only the GO-Super gamepad event stream. The DSI backlight reports brightness 10/99 and `bl_power=0`, while DRM connector `card0-DSI-1/dpms` reports `On`; writing either display control during MPV playback was not tested. `systemd-inhibit` is installed, but no inhibitor was active. A reliable music-only inhibitor, short/long press policy, ignored ordinary inputs, shoulder/volume operation while off, and brightness restoration are not implemented or validated. No kernel/driver/system changes or playback experiments were made, and no power savings are claimed. Existing automatic dimming remains. |
-| **3R-D — cheats and progress protection** | Fixed the confirmed duplicate RetroArch config-key precedence defect (details below). Easy Mode remains Off by default; disabling it preserves choices while writing all generated cheat-enable flags Off. Recommended/All/Enabled filters and exact ROM matching remain. Resume loads a validated automatic resume state; Fresh Start disables auto-load/save; confirmed Reset Resume Point deletes only that game's `.auto` state and validation metadata. Native SRAM, battery, memory-card and other native saves are untouched. Parent game-library footer now advertises individual game settings; category library rows use the freed vertical space. | Re-test visible cheat effect on a correctly matched GB/GBC ROM and confirm child menu isolation. Gameplay was not started after deployment. Per-core save-state behavior remains unverified on new systems. |
+| **3R-A — Choose & Play visuals** | Collection pages reuse Home's 2×2 artwork grid, tile dimensions, rounded image treatment, selection enlargement, background, header and category icon assets. Tile captions are removed and category icons use compact upper-right badges. The header keeps Home's visual hierarchy while replacing crowded page text with a small page marker. Page changes use a 130 ms directional slide. Collection selection state remains in the media browser across playback and Home. | Owner should review the corrected visual treatment and verify selection retention after returning Home on Blue. |
+| **3R-B — music presentation/art** | Now Playing uses a 386×386 rounded track-art image inside a prominent Blue outline, fitted title text, artist/album metadata, compact track count and progress/time, icon-based transport state, clearly colored shuffle/repeat states, and one concise hint line. Track Selection is a separate 2×2 artwork grid; it highlights the playing track and playback continues while browsing. Explicit artwork sidecars take priority, then supported embedded MP3 APIC/FLAC PICTURE art, then playlist cover. Embedded images are cached by source path/size/mtime. Existing playlists without individual art remain playable. | Physical spacing/readability, art priority, and track-grid appearance remain owner checks. No track-by-track artwork fixture is confirmed on Blue. |
+| **3R-C — music controls/pocket mode** | A toggles play/pause; B stops and returns Home; X toggles shuffle; Y toggles repeat; START opens Track Selection after a 180 ms Start+Select chord grace period; all D-pad directions are inactive on Now Playing; L/R change tracks on both music screens. The legacy double Start+Select exit chord cancels a pending track-selection shortcut and remains active. Track-grid A selects and B returns without changing the playing track. Shuffle defaults off and repeat-all on; each playlist stores its options and resume bookmark separately. Repeat off returns Home at playlist end. Manual music seeking is removed; movie/TV seek paths are unchanged. Home hold stops music. | **Pocket mode is deferred.** Previous bounded evidence remains current: short power presses suspend through systemd-logind, and no reliable display-only power path was demonstrated. This correction round did not repeat or extend that investigation. Existing automatic dimming remains. |
+| **3R-D — cheats and progress protection** | The Round 1 cheat config-precedence fix remains in place and its visible gameplay effect was physically confirmed on Blue; the owner also confirmed Easy Mode off suppresses selected cheats. Resume and Fresh Start passed. Reset Resume Point now targets RetroArch's exact `<id>.state.auto` automatic state (not `<id>.auto`), preserves the base `.state` and native saves, propagates filesystem failures, and shows success/failure feedback. | Owner should verify Reset Resume Point with a disposable game and confirm the next Resume starts normally, then creates a new checkpoint on clean exit. Do not reset valued progress. Per-core save-state behavior remains unverified on additional systems. |
 | **3R-E — installed systems/content** | Blue has readable AArch64 core files for all seven supported groups: Gambatte, mGBA, FCEUmm, Snes9x, Genesis Plus GX, Beetle NeoPop, and FinalBurn Neo. Runtime launch resolves the core by platform, uses the `GO-Super Gamepad` RetroPad mapping, and falls back to the GB Kid Mode safety profile where a platform-specific profile is absent. Directory names determine ambiguous ZIP/BIN platform identity. ROMs require same-stem recognizable artwork. | Core presence and launch configuration are verified; gameplay, speed, square stretch, per-core saves, controls, and FBNeo set/BIOS compatibility are not. Blue has no representative files for GBA, NES, SNES, Genesis/Mega Drive, or Neo Geo Pocket/Color. Only Season 01 of the existing TV show is present. See content request below. |
 
 ## Game-assistance diagnosis
@@ -49,6 +54,38 @@ Official RetroArch v1.20.0 parser source:
 The installed Gambatte documentation lists RetroArch Cheats as supported:
 [Libretro Gambatte core](https://docs.libretro.com/library/gambatte/).
 
+## Round 2 Reset Resume Point diagnosis
+
+Blue runs RetroArch 1.20.0. KiddOS launches it with `--savestate` followed by
+the managed base path `<config>/states/<id>.state`; RetroArch's v1.20.0
+argument handling sets that as the state path and marks it as an explicit
+override, so the global `savestate_directory` does not replace it. RetroArch's
+automatic save and load functions append the literal `.auto` to that complete
+path. The automatic resume file is therefore
+`<config>/states/<id>.state.auto`.
+
+The previous KiddOS helper used `replace_extension(".auto")`, producing
+`<config>/states/<id>.auto`. `prepare()` consequently did not validate the
+actual auto state, and Reset Resume Point removed the wrong path while
+returning success because that wrong file was absent. RetroArch continued to
+load the untouched `<id>.state.auto` at the next Resume launch. Successful-exit
+metadata also referenced the wrong path, so the old validation record could
+not be written. The corrected helper appends `.auto`; reset reports filesystem
+errors, Parent Center provides visible result feedback, and the isolated test
+creates the exact path generated by RetroArch and checks that base `.state`,
+another game's state, metadata isolation, and native save data are preserved.
+
+Evidence: Blue reports RetroArch 1.20.0; its help identifies `--savestate` as
+the state-path override and the device contains an existing `.state.auto`
+state file. The pinned upstream 1.20.0 sources show `-S` setting the explicit
+state path, config loading skipping `savestate_directory` when that override
+is set, and automatic load/save appending `.auto`:
+[CLI parsing](https://github.com/libretro/RetroArch/blob/v1.20.0/retroarch.c#L6931),
+[config precedence](https://github.com/libretro/RetroArch/blob/v1.20.0/configuration.c#L4165),
+[automatic save path](https://github.com/libretro/RetroArch/blob/v1.20.0/command.c#L1260), and
+[RetroArch v1.20.0 CLI documentation](https://github.com/libretro/RetroArch/blob/v1.20.0/docs/retroarch.6#L753).
+No owner's game was launched or reset for diagnosis.
+
 ## Artwork association for tracks
 
 For a future desktop Media Manager, associate artwork using an adjacent file
@@ -69,6 +106,12 @@ implementation accepts JPEG/PNG and caches extracted embedded art beneath
 - Host application CMake build: passed at `/tmp/kiddos-phase3-host-build`.
 - ARM64 application build: passed with GCC 16.2.0; output is AArch64 and links
   the expected SDL2 image/text/render libraries.
+- Round 2 focused regressions passed: game-progress store (runtime `.state.auto`
+  path, reset isolation and failure), navigation/START chord gate, artwork
+  layout/130 ms transition, collection navigation and retained selection,
+  Parent Center, music playback labels/state, and double-chord policy.
+- Round 2 host and ARM64 builds passed. ARM64 output SHA-256:
+  `aca03d60056237ac44bcc7051ece8ee27615499c7ce4979c6a180befb3bed6fb`.
 - Hardware-service brightness, volume, timeout, and brightness-store tests:
   passed. Shell syntax and `git diff --check`: passed.
 - Progress protection tests use isolated temporary data; no Blue game state or
@@ -77,31 +120,37 @@ implementation accepts JPEG/PNG and caches extracted embedded art beneath
 
 ## Blue deployment and health
 
-Pre-deploy UI checksum was
-`08b31e752dfaba23734a4f29543fa0719dc0a4aca08524eb98054905eb5946e0`.
-Incremental deployment changed two managed files (UI and Gambatte remap),
-transferred 612,365 bytes in 26 chunks plus one small file, and skipped 26
-unchanged managed files. The deployment script verified staging and installed
-checksums and retained rollback copies:
+Round 2 pre-deploy UI checksum:
+`18a1028d42bb3bae755476136de35c5ef0d45ad4d3c8f1430502538a65d7c9e1`.
+The incremental deployment transferred the UI and one changed managed
+Gambatte remap (612,717 bytes in 26 chunks plus one small file), skipped 26
+unchanged managed files, verified staging and installed checksums, and retained
+rollback copies:
 
 - UI rollback:
-  `/storage/roms/.kiddos/kiddos-ui.pre-deploy-20261205-172200-76317`
+  `/storage/roms/.kiddos/kiddos-ui.pre-deploy-20261205-182557-79100`
 - Gambatte remap rollback:
-  `/storage/.config/kiddos/retroarch/remaps/Gambatte/Gambatte.rmp.pre-deploy-20261205-172200-76317`
+  `/storage/.config/kiddos/retroarch/remaps/Gambatte/Gambatte.rmp.pre-deploy-20261205-182557-79100`
 
-Installed checksums:
+Final Blue checksums after deployment:
 
-- UI: `18a1028d42bb3bae755476136de35c5ef0d45ad4d3c8f1430502538a65d7c9e1`
-- Gambatte remap: `fe43c95d8289adb05fe673534c4944ed7ea2439ef9fe6ab3457cbcde01c6f750`
+- UI: `aca03d60056237ac44bcc7051ece8ee27615499c7ce4979c6a180befb3bed6fb`
+- Gambatte remap:
+  `2d6261d1cbba3f4f01495879e72e115d22f19bc53b00bbd001f89ac7ca06d371`
 
-After deployment, KiddOS UI, hardware service, ConnMan, and SSHD were active;
-UI restart count was zero. No MPV or RetroArch process was running. `/storage`
-and `/storage/roms` were writable; `/storage/roms` was exFAT read-write with
-20.0 GiB free. The recent kernel-log scan showed no matching storage I/O,
-exFAT, or MMC errors. The existing wireless-health timer remained scheduled;
-no wireless diagnosis or change was performed. The display was at brightness
-10 with `bl_power=0` before deployment. No screenshot/physical visual check was
-used as automated evidence, and physical acceptance remains pending.
+The deployed remap checksum initially matched the repository's managed file,
+but the pre-deploy Blue remap contained additional P2–P8 mappings. To preserve
+that pre-existing device-specific state, the exact retained pre-deploy remap
+backup was restored after checksum comparison. Its final hash above matches
+the original pre-deploy hash; the repository remap was not left on Blue.
+
+Final passive check: KiddOS UI, hardware service, ConnMan, and SSHD were active
+with zero restarts. No RetroArch or MPV process was running. `/storage` (ext4)
+and `/storage/roms` (exFAT) were read-write and writable, with 4.0 GiB free on
+`/storage`. No errors were recorded by `journalctl -p err` in the preceding
+30 minutes. SSH remained available. No playback was started. No screenshot or
+physical visual check was used as automated evidence; physical acceptance of
+the Round 2 changes remains pending.
 
 ## Blue test-content request
 
@@ -165,29 +214,30 @@ large media collections over Wi-Fi. No SD-card operation was performed here.
 
 On Blue, freely evaluate and return one consolidated set of feedback:
 
-1. Check that Choose & Play uses the Home grid styling in Games, Movies, Music,
-   and TV; test page edges, incomplete pages, and selected-item retention after
-   playback.
-2. Review Now Playing and Track Selection at 720×720; test A/B/X/Y, D-pad
-   behavior, shoulders, shuffle/repeat persistence, playback resume, and Home
-   stop. Check per-track art with a provided sidecar/embedded sample. Manual
-   music seeking is intentionally absent.
-3. Pocket mode is **not implemented**. A short power press still uses system
-   suspend and can stop music; do not treat it as display-only mode. Existing
-   automatic dimming remains.
-4. With a disposable exact-matched GB/GBC game, confirm Easy Mode and an
-   individual selected cheat now change gameplay; disable Easy Mode and verify
-   choices remain selected. Verify RetroArch configuration/cheat menus remain
-   unavailable to children.
-5. With a test game that has no valued progress, check Resume, Fresh Start,
-   explicit Reset Resume Point, and native-save retention. Avoid resetting any
-   game with valued progress.
-6. Check the added platform/core mappings, full-screen 720×720 stretch,
-   controller and hardware controls, native saves, and Resume/Fresh Start on
-   Blue after representative ROMs are supplied.
-7. When a second TV season is supplied, verify independent assignment, artwork,
-   season-local resume, episode order/advance, existing L/R controls, and return
-   Home at that season's end without crossing into another season.
+1. On Choose & Play, review the artwork-only tiles, upper-right category icons,
+   Home header hierarchy, 130 ms page slide, incomplete-page behavior, and the
+   remembered selection after playback returns Home. Existing page navigation
+   has already passed physically.
+2. Review Now Playing and Track Selection at 720×720. Verify the artwork
+   outline, title/metadata spacing, state icons, START shortcut, inactive D-pad
+   in Now Playing, A/B, shoulders, shuffle/repeat states, and the legacy
+   Start+Select exit chord. Previously tested shuffle/repeat, track browsing,
+   shoulder changes, Home stop, and playback resume remain passed. Manual music
+   seeking is intentionally absent.
+3. With a disposable exact-matched game that has no valued progress, create a
+   resume point, Reset Resume Point, then verify the next Resume starts a new
+   game and a later normal exit creates a new checkpoint. Confirm a following
+   Resume uses that new point and native saves remain intact. Do not reset a
+   valued resume point.
+4. Previously accepted on Blue: enabled cheat effect, Easy Mode off preserving
+   selections while suppressing cheats, Resume/Fresh Start, and the existing
+   media/game input behaviors. Do not repeat these checks unless the owner
+   detects a regression.
+5. Pocket mode remains deferred; a short power press may still suspend and
+   stop music. Existing automatic dimming remains.
+6. After test ROMs arrive, check the remaining platform launch/scale/control
+   paths. After another TV season arrives, verify its independent assignment,
+   artwork, resume, episode order/advance, L/R controls, and season-end return.
 
 Do not mark Phase 3 physically accepted until the owner has reviewed the
 corrected build. Automated tests and device health checks are not physical
