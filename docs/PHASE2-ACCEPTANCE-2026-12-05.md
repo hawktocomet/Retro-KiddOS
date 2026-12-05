@@ -1,0 +1,126 @@
+# Phase 2 acceptance — December 5, 2026
+
+## Status
+
+The product owner approved Phase 2 implementation and physical component
+acceptance on Blue. All 16 owner-performed checks below passed. This accepts the
+Phase 2 implementation; it does not pass the separate Christmas release
+qualification gates listed later in this document.
+
+## Physical acceptance on Blue
+
+| # | Check | Result |
+|---:|---|---|
+| 1 | Movie/TV pause indicator appears and reflects pause state | PASS |
+| 2 | Pause indicator remains visible for the tested pause period | PASS |
+| 3 | Seeking while paused preserves pause feedback | PASS |
+| 4 | Resume removes pause feedback immediately | PASS |
+| 5 | Hold-to-seek works | PASS |
+| 6 | Brightness rocker inward hold returns Home | PASS |
+| 7 | Movie/TV volume and mute operate safely | PASS |
+| 8 | Movie/TV playback resumes from saved position | PASS |
+| 9 | Brightness changes in fixed 10% increments | PASS |
+| 10 | Game mute does not activate RetroArch fast-forward | PASS |
+| 11 | Game unmute restores volume without a loud spike | PASS |
+| 12 | Game Home gesture returns Home and preserves progress | PASS |
+| 13 | Ordinary game controls work | PASS |
+| 14 | Music volume, mute, and Home gesture work | PASS |
+| 15 | Wired headphone volume, mute, and logical-zero silence work | PASS |
+| 16 | Legacy START+SELECT exit remains functional | PASS |
+
+The owner confirmed the legacy exit chord can require two chord taps. It remains
+a fallback while the brightness inward hold is the primary Home gesture.
+
+## Automated verification
+
+Final closeout ran the following source regression suites successfully:
+
+- 16 KiddOS frontend regression runners, including navigation, Parent Center,
+  PIN, GB/GBC mapping, multiplayer-free runtime architecture, media playback
+  workflow, SDL/MPV configuration, pause overlay IPC, music, and Wi-Fi helper
+  policy.
+- Hardware service make test: brightness policy, volume policy, music screen
+  timeout, and persistent brightness settings.
+- Shared controls suite: audio cap/mute/route restoration, persisted audio
+  settings, and Home gesture/debounce policy.
+- Incremental deployment test: checksum comparison, no-change behavior, chunk
+  sizing, one-call installed checksum snapshot, zero transfers, and no service
+  restart.
+- Six image-builder resource-safety tests, RetroArch input regression, and
+  first-boot profile seeder regression.
+- git diff --check and shell syntax checks for deploy, boot, image-builder,
+  wireless recovery, and first-boot scripts.
+
+No full firmware image was built during closeout. Automated results do not
+replace the owner’s physical acceptance above.
+
+## Blue deployment snapshot
+
+- KiddOS UI SHA-256:
+  fbe2d980bff2a202c62968afb79d1785347fedee9ddfbf4bae591f3682677013
+  (matches the ARM64 build artifact and the installed UI).
+- Hardware service SHA-256:
+  b68e3e7293c7dacda9dc562a0c73dc708453c137a5dfa52358738f292f8795e2
+  (matches the ARM64 build artifact and installed service).
+- KiddOS UI, hardware service, ConnMan, SSH, and wireless-health timer are
+  active. No MPV process was running at closeout.
+- /storage/roms and /storage/.update were mounted read-write from the media
+  partition; approximately 20 GiB was free. The inspected recent kernel log
+  contained no exFAT/MMC/I/O error lines.
+- Persisted audio state was set to muted=true, preserving logical volume 35%
+  and parent maximum 40%. After the hardware service reloaded policy, ALSA
+  Playback Path was OFF and the shared output guard was closed.
+- The unreferenced deployed
+  /storage/.config/kiddos/mpv-pause-indicator.lua was verified by exact path,
+  regular-file type, and SHA-256, then removed. No source, binary, or image
+  builder references it.
+- A final ARM64 rebuild removed test-only gameplay network logging from the
+  release runtime. Incremental deployment transferred only the UI executable
+  (385,816 bytes in 17 verified chunks), skipped 19 unchanged files, retained
+  rollback, and completed in 26 seconds. Accepted user-facing behavior was not
+  changed.
+
+The UI service was active with no player at closeout. Home is the expected idle
+screen; no remote input or screen capture was used.
+
+## Playback evidence and limits
+
+- The historical Totoro SDL baseline played 120.04 seconds to EOF with no
+  reported output, decoder, or delayed-frame drops and approximately 1.2 ms
+  maximum A/V skew. The identical 720×720 H.264/AAC clip performed materially
+  worse through DRM.
+- Through the actual KiddOS SDL path, the owner tested TMNT S01E02 for 60
+  seconds and five minutes. The output-drop count remained at its single
+  startup drop; decoder and delayed-frame drops remained zero, A/V skew was
+  near zero, and temperatures stayed below 63°C.
+- Seeking near the end of S01E02 and then reaching EOF advanced to S01E03.
+  An unaltered full episode and a full-length movie have not completed
+  endurance validation.
+
+## Remaining Christmas release qualification gates
+
+These gates remain open and must not be represented as passed:
+
+1. Full-length movie endurance.
+2. Unaltered full-episode TV endurance.
+3. Clean firmware image build and physical boot.
+4. First-boot storage provisioning and unique device identities.
+5. Final wireless recovery and reboot validation.
+6. Audio safety and settings persistence across cold boots.
+7. Independent provisioning and acceptance on Blue, Purple, and Green.
+8. Final storage-integrity and release-regression checks.
+
+The bundled Blue card’s physical reliability remains unproven; reputable
+replacement cards are still planned. Multiplayer remains excluded from the
+Christmas runtime. The wireless USB reset correlated with display teardown is
+deferred; the existing recovery/health guard remains in place.
+
+## Current commit series
+
+- e787580 — Add Phase 2 runtime controls and exclude multiplayer.
+- 3a1e151 — Add reproducible stock image and wireless recovery workflow.
+- 54af6a9 — Make KiddOS deployment incremental and verifiable.
+- e06a301 — Remove investigation logging from game runtime.
+
+See docs/PHASE3-HANDOFF.md for the Phase 3 starting baseline and build/test
+procedures.
