@@ -44,7 +44,11 @@ compatibility remain game-specific and pending physical evaluation.
   same-stem `.png` or `.jpg` artwork.
 - Music playlists are immediate child directories of `music/`. Each requires
   `cover.jpg` or `cover.png` and at least one supported audio track. Tracks
-  may be nested; they are not independently assignable.
+  may be nested; they are not independently assignable. Individual track
+  artwork may be stored beside an audio file as
+  `<audio filename>.cover.jpg` or `<audio filename>.cover.png` (for example,
+  `Track 01.mp3.cover.jpg`). Embedded MP3 APIC and FLAC PICTURE images are
+  extracted to a local cache when practical. The playlist cover is the fallback.
 - TV shows are immediate child directories of `tvshows/`. Each season folder
   (for example, `Season 01`) becomes its own assignable item. Seasons share
   artwork from the show root, named `poster.jpg`, `poster.png`, `cover.jpg`,
@@ -95,13 +99,15 @@ experience file is not replaced by an automatic migration.
 Per-game progress preferences and RetroArch state files live beneath
 `/storage/.config/kiddos/game-progress/`, keyed by the ROM's stable relative
 path. Resume is the default. Fresh Start disables automatic state loading and
-saving without changing native in-game saves. Reset Progress requires a second
-confirmation in the PIN-protected Parent Center and removes only that game's
-state files and validation metadata. Kid Mode disables state hotkeys and
-enables RetroArch's SRAM overwrite guard while automatic states are in use.
-State metadata fingerprints the ROM, core binary, and state contents. A
-missing or mismatched manifest causes the existing state to be left untouched
-and ignored until the parent resets progress.
+saving without changing native in-game saves. Reset Resume Point requires an
+explicit confirmation in the PIN-protected Parent Center and removes only that
+game's `.auto` state and validation metadata. Other RetroArch state files,
+native SRAM, battery, memory-card, and equivalent saves are retained. Kid Mode
+disables state hotkeys and enables RetroArch's SRAM overwrite guard while
+automatic states are in use. State metadata fingerprints the ROM, core binary,
+and automatic-state contents. A missing or mismatched manifest causes the
+automatic resume state to be left untouched and ignored until the parent resets
+that resume point.
 
 Do not delete, reset, compact, or manually rewrite this file as part of
 routine development or deployment. Back it up before any explicitly approved
@@ -130,8 +136,11 @@ Wi-Fi functionality remains a separate service and still uses the
 - Per-game Resume/Fresh Start settings and targeted state reset are implemented;
   actual save/resume compatibility still needs validation on each supported
   core and is not claimed as physically accepted.
-- Handheld cheat management is deferred because Blue contains no RetroArch
-  `.cht` files or cheat database to match against installed game revisions.
+- Handheld cheat selection is implemented for exact-matched GB/GBC ROMs and is
+  Easy Mode off by default. The duplicate RetroArch config-key defect that
+  suppressed the selected cheat path and auto-apply setting is corrected.
+  Gameplay effect on Blue after the correction remains unverified; generated
+  configuration alone is not acceptance evidence.
 - Movies, playlists, and TV shows require their category-specific artwork and
   media content.
 - Music playlists and TV seasons are assignable containers; tracks and

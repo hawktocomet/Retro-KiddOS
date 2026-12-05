@@ -23,8 +23,8 @@ hardware service continues to own volume, mute, brightness, and the Home hold.
 |---|---|
 | `app/Application.cpp` | SDL lifecycle, input dispatch, controller coordination, hardware event handling, catalog refresh, player handoff, Home return |
 | `app/NavigationController.cpp` | Semantic screen input, category paging, Parent Center and playback navigation |
-| `app/ParentCenter.cpp` | Category modes, approved-item order, music options, per-game progress and assistance controls, parent library and persistence orchestration |
-| `input/Input.hpp` | Physical joystick-button IDs to semantic actions; X's progress action is handled only in Parent Library |
+| `app/ParentCenter.cpp` | Category modes, approved-item order, per-game progress and assistance controls, parent library and persistence orchestration |
+| `input/Input.hpp` | Physical joystick-button IDs to semantic actions; X's game-settings action is handled only in Parent Center, while X/Y have music actions in Now Playing |
 | `navigation/CollectionGrid.hpp` | Four-item collection pages, edge paging, clamping and incomplete-page behavior |
 | `services/LibraryData.cpp` | Safe SD catalog discovery, artwork eligibility, slot/experience configuration, legacy migration, TV season enumeration |
 | `services/GamePlatform.hpp` | Seven supported platform groups, folder-authoritative extensions, preferred core candidates and Kid Mode profile selection |
@@ -35,8 +35,9 @@ hardware service continues to own volume, mute, brightness, and the Home hold.
 | `services/MovieCatalog.cpp`, `services/TVShowCatalog.cpp`, `services/MusicCatalog.cpp` | Loads active media assignments/collections and preserves item identity |
 | `services/MediaPlaybackWorkflow.cpp` | Movie and TV selection validation and launch coordination |
 | `services/MovieLauncher.cpp`, `services/TVShowLauncher.cpp` | Existing MPV/ALSA video engine, resume, controls and season-local episode playback |
-| `services/MusicWorkflow.cpp`, `services/MusicLauncher.cpp` | Track navigation, pause/seek, playlist bookmarks, MPV IPC and natural completion |
-| `app/MusicPlaybackController.cpp` | Now Playing UI state, metadata, progress refresh, album art and playback controls |
+| `services/MusicWorkflow.cpp`, `services/MusicLauncher.cpp` | Track navigation, pause, per-playlist bookmarks/options, MPV IPC and natural completion |
+| `services/MusicArtworkResolver.cpp` | Explicit sidecars, supported embedded artwork extraction, cache identity and playlist fallback |
+| `app/MusicPlaybackController.cpp` | Now Playing UI state, metadata, progress refresh, artwork and playback controls |
 | `screens/*.cpp`, `ui/UI.cpp` | SDL presentation and UI resource ownership |
 | `device/hardware-service` and `device/shared` | Physical audio/brightness/Home policies and control protocol; unchanged in Phase 3 |
 
@@ -49,11 +50,12 @@ parent-approved collection and presents four items per page. Child navigation
 has no file browser, search, sort, or platform filters.
 
 `slots.conf` remains backward compatible. `experience.conf` stores category
-modes and ordered relative paths; version 2 also stores music shuffle/repeat.
-The first creation migrates legacy featured assignments to the experience
-model without changing the original slot file. Catalog refresh watches both
-files. See [SD Card Data Contract v1](SD-CARD-DATA-CONTRACT-v1.md) for exact
-folders and persistence rules.
+modes and ordered relative paths; legacy version 2 music options seed playlists
+that do not yet have player preferences. The first creation migrates legacy
+featured assignments to the experience model without changing the original
+slot file. Catalog refresh watches both files. See
+[SD Card Data Contract v1](SD-CARD-DATA-CONTRACT-v1.md) for exact folders and
+persistence rules.
 
 TV season directories are independent catalog items. Episodes sort naturally
 within their season; the existing playback engine keeps per-season resume and
@@ -73,20 +75,24 @@ routes audio through the existing KiddOS guard. Other supported systems reuse
 the GB safety overlay until a core-specific profile is justified. A generated
 per-launch config sets only the selected game's progress options; the launcher
 passes a stable per-game state path and leaves native save-file routing intact.
-Existing state files are reused only when ROM, core, and state fingerprints
+Automatic resume states are reused only when ROM, core, and state fingerprints
 match. Mismatched states are preserved and automatic state loading/saving is
-disabled until a parent resets that game's progress. Native `.srm` saves are
-not removed by Reset Progress, and the SRAM overwrite guard is enabled for the
-state path.
+disabled until a parent resets that game's resume point. Reset Resume Point
+removes only the selected game's `.auto` file and validation metadata. Other
+RetroArch state files, native `.srm` saves, and equivalent native progress are
+kept. Kid Mode enables RetroArch's SRAM overwrite guard.
 
 ## Music and video
 
-Now Playing owns large playlist/album artwork, track and artist/album text,
-progress/time, track count, and play state. Textures are cached and progress is
-refreshed once per second. Tap-versus-hold navigation is handled by
-`MusicSeekGesture`; music bookmarks are stored per playlist and resolved by
-track path after catalog reorder. Parent settings default to ordered playback
-with repeat-all enabled; shuffle and repeat-off are persisted independently.
+Now Playing is artwork-first, with per-track artwork, title and available
+artist/album information, progress/time, track count, shuffle/repeat state, and
+controller hints. The separate Track Selection screen reuses the shared 2×2
+Home artwork grid and allows playback to continue while browsing. Textures are
+cached and progress is refreshed once per second. Music bookmarks and
+shuffle/repeat preferences are stored per playlist and resolved by stable track
+path after catalog reorder. Shuffle defaults off and repeat-all defaults on.
+D-pad Left/Right do not control music; manual music seeking was removed. Movie
+and TV seek controls remain unchanged.
 
 The video engine and its MPV configuration were not redesigned. Movie and TV
 pause, seek, resume, L/R episode controls, guarded ALSA output, and hardware
@@ -96,24 +102,30 @@ power-key interception and long-press behavior have not been validated.
 
 ## Parent and child boundaries
 
-Parent Center remains PIN-protected. X opens per-game progress settings only
-from the Parent Library; child-facing screens ignore it. Reset Progress uses a
+Parent Center remains PIN-protected. X opens per-game settings only from the
+Parent Library; child-facing screens ignore it. Reset Resume Point uses a
 separate confirmation screen. RetroArch menus stay disabled during gameplay.
 The game settings page also controls the Easy Mode master switch and opens the
 per-game assistance manager. Parents filter the exact-match cheat list by
 Recommended, All, or Enabled and toggle choices. The global default is Off;
-turning it off retains each game's choices. During launch, the frontend writes a
-game-specific RetroArch `.cht` file and uses `apply_cheats_after_load` only when
-Easy Mode and at least one selection are both enabled. The standard RetroArch
-menu and cheat hotkeys remain disabled in Kid Mode.
+turning it off retains each game's choices and writes all cheat enable flags as
+false for that launch. During launch, the frontend writes a game-specific
+RetroArch `.cht` file and enables `apply_cheats_after_load` only when Easy Mode
+and at least one selection are both enabled. The standard RetroArch menu and
+cheat hotkeys remain disabled in Kid Mode.
 
 Six installed raw GB/GBC ROMs match region-labelled No-Intro entries by MD5
 and have corresponding `.cht` files from the same pinned libretro-database
 revision. The current arcade ZIP and any other unmatched revision receive no
-cheat data. Runtime application is wired to Gambatte only. Cheat effects,
-other-core support, and interactions with automatic states remain unverified
-until owner evaluation; no compatibility is claimed for them. The broader
-Parent Center redesign remains Phase 4 work.
+cheat data. The owner observed no gameplay effect before this correction. The
+confirmed defect was duplicate managed keys in the per-launch RetroArch config:
+the base profile's disabled cheat path and `apply_cheats_after_load = false`
+appeared first, and RetroArch 1.20.0's parser retained the first value in that
+file. Runtime profile generation now removes those managed keys before writing
+one authoritative value for each. Host regressions verify both active and
+inactive config output; Blue gameplay after this fix still needs owner
+validation. This does not claim cheat support for cores other than Gambatte.
+The broader Parent Center redesign remains Phase 4 work.
 
 ## Verification boundaries
 

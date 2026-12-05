@@ -91,6 +91,9 @@ Example:
 - The playlist must contain at least one supported audio file. Tracks may be in the playlist directory or in nested subdirectories.
 - Accepted audio extensions: `.mp3`, `.m4a`, `.aac`, `.flac`, `.ogg`, `.opus`, `.wav`, `.wma`.
 - The playlist folder is the assignable item. Individual tracks are not shown as Parent Center items.
+- Optional individual track art is associated by an adjacent sidecar named by appending `.cover.jpg` or `.cover.png` to the full audio filename. For example, `track-01.mp3.cover.jpg`. JPEG and PNG are supported. MP3 ID3v2 APIC and FLAC PICTURE artwork is extracted when practical; explicit sidecars take priority, then embedded art, then playlist cover art.
+- The sidecar name is the stable local contract for future Media Manager ingestion, preview, replacement, and offline playback. No network artwork lookup is performed by the handheld.
+- Shuffle/repeat settings are stored per playlist beneath `/storage/.config/kiddos/music-state/`. A legacy global choice in `experience.conf` seeds a playlist only until that playlist receives its own saved player options.
 
 Example:
 
@@ -100,6 +103,7 @@ Example:
     Favorite Songs/
       cover.jpg
       track-01.mp3
+      track-01.mp3.cover.jpg
       track-02.mp3
 ```
 
@@ -161,13 +165,13 @@ Both assignment files store paths relative to the ROM root, not absolute mount p
 
 Per-game Resume/Fresh Start preferences, automatic RetroArch states, and state-validation metadata are stored beneath `/storage/.config/kiddos/game-progress/`. Stable game identity is derived from the ROM's relative path. A state manifest records ROM and core fingerprints and the automatic-state checksum. A state without a matching manifest is preserved and not loaded or overwritten until the parent resets that game's progress.
 
-Reset Progress removes only that game's RetroArch state files and validation metadata. It never removes the game's native `.srm` or other in-game save files. The progress directory is runtime state, not a media catalog or assignment source.
+Reset Resume Point requires explicit confirmation and removes only the selected game's automatic `.auto` resume state and validation metadata. It preserves other RetroArch state files and all native SRAM, battery, memory-card, and equivalent in-game saves. The progress directory is runtime state, not a media catalog or assignment source.
 
 ## 6. Game assistance data
 
 The read-only, versioned cheat source data ships beneath `/storage/roms/.kiddos/cheat-data/`. It contains six libretro `.cht` files matched to installed raw GB/GBC ROM revisions using No-Intro MD5 metadata; attribution and the CC BY-SA 4.0 license are stored beside the data. No ROM bytes are included.
 
-The global Easy Mode setting is stored in `/storage/.config/kiddos/game-assistance/easy-mode.conf` and defaults Off. Per-game selected cheat IDs are stored under `games/`, keyed by a stable ROM-root-relative identity. Disabling Easy Mode does not clear those selections. On launch, KiddOS builds a core/game-specific RetroArch cheat file beneath `autoload/` and enables auto-apply only for a matching supported ROM when Easy Mode is on and at least one cheat is selected. Unmatched ROM revisions and unsupported cores receive an isolated empty cheat path. These files do not alter native game saves or progress-state configuration.
+The global Easy Mode setting is stored in `/storage/.config/kiddos/game-assistance/easy-mode.conf` and defaults Off. Per-game selected cheat IDs are stored under `games/`, keyed by a stable ROM-root-relative identity. Disabling Easy Mode does not clear those selections. On launch, KiddOS builds a core/game-specific RetroArch cheat file beneath `autoload/` and enables auto-apply only for a matching supported ROM when Easy Mode is on and at least one cheat is selected. Unmatched ROM revisions and unsupported cores receive an isolated empty cheat path. A duplicate-key precedence defect in RetroArch 1.20.0's generated runtime profile was corrected; the game effect after the correction awaits Blue owner evaluation. These files do not alter native game saves or progress-state configuration.
 
 ## 7. Offline and implementation boundary
 

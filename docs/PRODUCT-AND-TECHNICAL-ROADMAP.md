@@ -1,8 +1,8 @@
 # Retro KiddOS Product & Technical Roadmap
 
 **Status:** Living design document  
-**Last consolidated:** November 20, 2026
-**Scope:** Product and technical decisions discussed November 16–20, 2026
+**Last consolidated:** December 5, 2026
+**Scope:** Historical product decisions discussed November 16–20, 2026, with approved future requirements added December 5, 2026
 
 **Supersession note (December 5, 2026):** For the Christmas 2026 release, the
 current child experience, supported-system scope, deployment authorization,
@@ -12,6 +12,56 @@ and [`PHASE3-HANDOFF.md`](PHASE3-HANDOFF.md). This roadmap preserves the
 earlier discussion as historical context; its older single-feature Home,
 Sega Master System, multiplayer, and approval details are not current release
 instructions.
+
+## Approved future requirements — December 5, 2026
+
+These items are approved roadmap requirements and are not part of the current
+Phase 3 correction implementation unless explicitly marked as a current
+handoff requirement.
+
+### Phase 4 — Parent Center
+
+- Use spacious vertical settings navigation and make individual game settings
+  explicit and discoverable.
+- Keep Direct Play / Choose & Play independent for each category.
+- Provide explicit parental content approval and alphabetical or manual
+  collection ordering.
+- Save configuration automatically and confirm consequential actions.
+- Enforce maximum volume and maximum brightness in the hardware service.
+- Keep Wi-Fi management parent-only. Wi-Fi is off by default in the final
+  release; development connectivity remains available during development.
+- Use a four-digit Parent PIN with recovery through a physical SD-card utility.
+- Provide read-only Device Information and fixed disabled Home tiles for
+  unavailable categories.
+
+### Phase 4 — game visual styles
+
+- Add curated effects appropriate to each supported game system, with a
+  per-system default and optional per-game override.
+- Keep original appearance as the default. Candidate styles include LCD grids,
+  CRT scanlines, classic Game Boy green, and soft-pixel filters where
+  appropriate.
+- Expose only effects physically validated on this hardware. Full-speed
+  gameplay takes priority; do not add an unrestricted shader browser.
+
+### Phase 4 — appearance
+
+- Centralize theme definitions and share them across every screen. Extract the
+  accepted Home Blue palette as the initial theme source.
+- Initial themes: Blue, Purple, Green, Pink, Red, Orange, Teal, and Graphite.
+- Themes may change backgrounds, panels, selection styling, accents, icons,
+  and playback indicators. They do not change artwork, layout, or navigation.
+- Apply theme changes immediately and persist them automatically. Do not add
+  the full theme selector during the Phase 3 correction assignment.
+
+### Phase 5 — desktop Media Manager
+
+- Associate individual track artwork during ingestion, extract embedded art,
+  retrieve artwork from metadata when available, allow manual selection and
+  replacement, and preview artwork before transfer.
+- Preserve offline playback from locally stored artwork.
+- Support Parent PIN reset through physical SD-card access.
+- Support device naming and theme selection during provisioning.
 
 This document records product direction, architecture, historical decisions, and deferred ideas. Recording an idea here does not automatically make it an implementation commitment.
 

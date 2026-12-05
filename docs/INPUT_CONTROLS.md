@@ -11,8 +11,8 @@ acceptance on Blue.
 - B: back/cancel where supported.
 - Start: open the system menu.
 - Select + Start: exit a running game and return to KiddOS.
-- X: opens game progress settings only inside the PIN-protected Parent Center.
-- In parent game settings, choose Resume, Fresh Start, confirmed Reset Progress,
+- X: opens individual game settings only inside the PIN-protected Parent Center.
+- In parent game settings, choose Resume, Fresh Start, confirmed Reset Resume Point,
   Easy Mode, or Configure Game Assistance. On the assistance list, Up/Down moves,
   A toggles a cheat, L/R selects Recommended/All/Enabled, and B returns.
 
@@ -31,26 +31,29 @@ It was tested with the current RetroArch configuration and tested games.
 
 The Parent Center is opened through the PIN-protected system menu. In the
 parent game library, X opens the selected game's progress settings. A parent
-can choose Resume, Fresh Start, or Reset Progress. Reset requires a second
-confirmation and removes only that game's RetroArch automatic state and its
-validation metadata; native `.srm` saves are kept. Unverified or mismatched
-automatic states are preserved and ignored until the parent resets progress.
+can choose Resume, Fresh Start, or Reset Resume Point. Reset requires a second
+confirmation and removes only that game's RetroArch automatic resume state and
+its validation metadata. Other state files and all native saves are kept.
+Unverified or mismatched automatic states are preserved and ignored until the
+parent resets that resume point.
 
 ## Dedicated music player
 
-- A toggles play/pause.
-- A short D-pad Left/Right press selects the previous/next track. Holding either
-  direction seeks backward/forward; release after seeking does not skip a
-  track.
-- L/R select previous/next track.
-- Up/Down opens the current playlist track list; B returns to Now Playing.
-- B from Now Playing stops playback, saves the selected track and position,
-  and returns Home.
+- Now Playing: A plays/pauses; B stops and returns Home; X toggles shuffle;
+  Y toggles playlist repeat; D-pad Up opens Track Selection. D-pad Down,
+  Left, and Right do not control playback.
+- Now Playing and Track Selection: L/R select the previous/next playing track.
+- Track Selection: D-pad moves through the artwork grid; A selects and plays
+  the highlighted track; B returns to Now Playing without changing the track.
+- B from Now Playing saves the selected track and position before returning
+  Home.
 - Hardware volume, mute, brightness, and Home controls remain owned by KiddOS.
-- Parents can enable shuffle and turn off whole-playlist repeat. Repeat-all is
-  the default.
-- Now Playing retains the accepted automatic dimming behavior. Pocket screen-off
-  playback is not implemented.
+- Shuffle is off and whole-playlist repeat is on by default; each playlist
+  remembers its own settings in KiddOS music state. Existing global music
+  options seed a playlist that has no saved player preferences. Repeat off
+  returns Home when the playlist ends.
+- The Home rocker inward hold stops playback and returns Home. Pocket
+  screen-off playback is deferred; existing automatic dimming remains.
 
 ## System menu
 
