@@ -30,6 +30,7 @@ build_kiddos() {
         "$SCRIPT_DIR/app/PinScreenController.cpp"
         "$SCRIPT_DIR/security/pin_store.cpp"
         "$SCRIPT_DIR/security/PinWorkflow.cpp"
+        "$SCRIPT_DIR/ui/ArtworkGrid.cpp"
         "$SCRIPT_DIR/ui/UI.cpp"
         "$SCRIPT_DIR/screens/GameLibraryScreen.cpp"
         "$SCRIPT_DIR/screens/HomeScreen.cpp"

@@ -33,6 +33,9 @@ struct UI {
     SDL_Texture* movieImages[4] = {};
     SDL_Texture* tvImages[4] = {};
     SDL_Texture* musicImages[4] = {};
+    Text movieLabels[4], tvLabels[4], musicLabels[4];
+    Text collectionHeader;
+    std::string collectionHeaderValue;
     bool homeChooseMode[4] = {};
     Text slotLabels[4];
     Text homeLabels[4];
@@ -75,6 +78,7 @@ struct UI {
 
 Text makeText(SDL_Renderer* renderer, TTF_Font* font,
               const char* value, SDL_Color color);
+Text makeArtworkCaption(UI& ui, const std::string& value);
 void destroyText(Text& text);
 void drawText(SDL_Renderer* renderer, const Text& text, int centerX, int y);
 void drawTextAt(SDL_Renderer* renderer, TTF_Font* font,
@@ -82,6 +86,8 @@ void drawTextAt(SDL_Renderer* renderer, TTF_Font* font,
 void drawBattery(UI& ui);
 void drawHardwareNotice(UI& ui);
 void drawKiddosHeader(UI& ui);
+void drawCollectionHeader(UI& ui, const char* category,
+                          int firstIndex, int itemCount);
 void drawSimplePanel(SDL_Renderer* renderer);
 
 bool openUI(UI& ui);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 hawktocomet
 #include "../ui/UI.hpp"
+#include "../ui/ArtworkGrid.hpp"
 #include "../services/MusicCatalog.hpp"
 #include "../services/MusicLauncher.hpp"
 #include <algorithm>
@@ -9,58 +10,17 @@
 void drawMusic(UI& ui) {
     SDL_Renderer* r = ui.renderer;
     drawSimplePanel(r);
-    drawText(r, ui.heading, 360, 68);
-    drawText(r, ui.musicSubtitle, 360, 119);
-    drawBattery(ui);
-
-    const SDL_Rect tiles[4] = {
-        {88, 174, 252, 190}, {380, 174, 252, 190},
-        {88, 396, 252, 190}, {380, 396, 252, 190}
-    };
-
     const auto& playlists = KiddosServices::musicPlaylists();
     const int pageStart = ui.mediaBrowser->music.scrollOffset;
-
-    for (int i = 0; i < 4; ++i) {
-        const int itemIndex = pageStart + i;
-        const bool occupied = itemIndex < static_cast<int>(playlists.size()) &&
-            !playlists[static_cast<std::size_t>(itemIndex)].tracks.empty();
-        if (!occupied)
-            continue;
-
-        const SDL_Rect tile = tiles[i];
-        SDL_SetRenderDrawColor(r, 28, 38, 68, 255);
-        SDL_RenderFillRect(r, &tile);
-
-        if (ui.musicImages[i]) {
-            int iw = 0, ih = 0;
-            if (SDL_QueryTexture(ui.musicImages[i], nullptr, nullptr,
-                                 &iw, &ih) == 0 && iw > 0 && ih > 0) {
-                const float scale = std::min(232.0f / iw, 174.0f / ih);
-                const int imageWidth = static_cast<int>(iw * scale);
-                const int imageHeight = static_cast<int>(ih * scale);
-                SDL_Rect image = {
-                    tile.x + (tile.w - imageWidth) / 2,
-                    tile.y + (tile.h - imageHeight) / 2,
-                    imageWidth, imageHeight
-                };
-                SDL_RenderCopy(r, ui.musicImages[i], nullptr, &image);
-            }
-        }
-
-        if (itemIndex == ui.mediaBrowser->music.selectedRow) {
-            SDL_SetRenderDrawColor(r, 80, 190, 255, 255);
-            for (int n = 0; n < 5; ++n) {
-                SDL_Rect outline = {
-                    tile.x - n, tile.y - n,
-                    tile.w + n * 2, tile.h + n * 2
-                };
-                SDL_RenderDrawRect(r, &outline);
-            }
-        }
-    }
-
-    drawText(r, ui.musicFooter, 360, 625);
+    KiddosUI::ArtworkTileCaption captions[4]{};
+    for (int i = 0; i < 4; ++i)
+        captions[i] = {ui.musicLabels[i].texture,
+                       ui.musicLabels[i].w, ui.musicLabels[i].h};
+    drawCollectionHeader(ui, "MUSIC PLAYLISTS", pageStart,
+                         static_cast<int>(playlists.size()));
+    KiddosUI::drawArtworkGrid(r, ui.musicImages, captions, pageStart,
+        static_cast<int>(playlists.size()),
+        ui.mediaBrowser->music.selectedRow, ui.homeSelectionFrame);
     drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }

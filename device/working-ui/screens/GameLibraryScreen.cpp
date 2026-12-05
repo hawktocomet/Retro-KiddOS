@@ -2,6 +2,7 @@
 // Copyright (C) 2026 hawktocomet
 
 #include "../ui/UI.hpp"
+#include "../ui/ArtworkGrid.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -13,67 +14,17 @@
 
 void drawUI(UI& ui, int selected) {
     SDL_Renderer* r = ui.renderer;
-    SDL_SetRenderDrawColor(r, 12, 18, 42, 255);
-    SDL_RenderClear(r);
-
-    SDL_Rect panel = {48, 48, 624, 624};
-    SDL_SetRenderDrawColor(r, 35, 105, 220, 255);
-    SDL_RenderFillRect(r, &panel);
-    SDL_Rect inner = {58, 58, 604, 604};
-    SDL_SetRenderDrawColor(r, 12, 18, 42, 255);
-    SDL_RenderFillRect(r, &inner);
-
-    drawText(r, ui.heading, 360, 68);
-    drawText(r, ui.subtitle, 360, 119);
-    drawBattery(ui);
-
-    const SDL_Rect tiles[4] = {
-        {88, 174, 252, 190}, {380, 174, 252, 190},
-        {88, 396, 252, 190}, {380, 396, 252, 190}
-    };
-
     const auto& games = KiddosServices::games();
     const int pageStart = ui.mediaBrowser
         ? ui.mediaBrowser->games.scrollOffset : 0;
-
-    for (int i = 0; i < 4; ++i) {
-        const int gameIndex = pageStart + i;
-        if (gameIndex >= static_cast<int>(games.size()) ||
-            !games[static_cast<std::size_t>(gameIndex)].available)
-            continue;
-
-        SDL_Rect tile = tiles[i];
-        SDL_SetRenderDrawColor(r, 28, 38, 68, 255);
-        SDL_RenderFillRect(r, &tile);
-
-        if (ui.images[i]) {
-            int iw = 0, ih = 0;
-            if (SDL_QueryTexture(ui.images[i], nullptr, nullptr, &iw, &ih) == 0 &&
-                iw > 0 && ih > 0) {
-                const float scale = std::min(224.0f / iw, 166.0f / ih);
-                SDL_Rect image = {
-                    tile.x + (tile.w - static_cast<int>(iw * scale)) / 2,
-                    tile.y + (tile.h - static_cast<int>(ih * scale)) / 2,
-                    static_cast<int>(iw * scale), static_cast<int>(ih * scale)
-                };
-                SDL_RenderCopy(r, ui.images[i], nullptr, &image);
-            }
-        } else {
-            drawText(r, ui.slotLabels[i], tile.x + tile.w / 2,
-                     tile.y + tile.h / 2 - ui.slotLabels[i].h / 2);
-        }
-
-        if (gameIndex == selected) {
-            SDL_SetRenderDrawColor(r, 80, 190, 255, 255);
-            for (int n = 0; n < 5; ++n) {
-                SDL_Rect outline = {tile.x - n, tile.y - n,
-                                    tile.w + n * 2, tile.h + n * 2};
-                SDL_RenderDrawRect(r, &outline);
-            }
-        }
-    }
-
-    drawText(r, ui.footer, 360, 625);
+    KiddosUI::ArtworkTileCaption captions[4]{};
+    for (int i = 0; i < 4; ++i)
+        captions[i] = {ui.slotLabels[i].texture,
+                       ui.slotLabels[i].w, ui.slotLabels[i].h};
+    drawCollectionHeader(ui, "GAMES", pageStart,
+                         static_cast<int>(games.size()));
+    KiddosUI::drawArtworkGrid(r, ui.images, captions, pageStart,
+        static_cast<int>(games.size()), selected, ui.homeSelectionFrame);
     drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }
@@ -116,7 +67,6 @@ void refreshGameArtwork(UI& ui) {
     SDL_Texture* nextImages[4] = {};
     SDL_Texture* nextHomeArtwork = nullptr;
     Text nextLabels[4];
-    const SDL_Color labelColor = {155, 177, 215, 255};
     const auto& games = KiddosServices::games();
     const int pageStart = ui.mediaBrowser
         ? ui.mediaBrowser->games.scrollOffset : 0;
@@ -138,10 +88,8 @@ void refreshGameArtwork(UI& ui) {
             }
         }
 
-        if (game.available && !nextImages[i]) {
-            nextLabels[i] = makeText(
-                ui.renderer, ui.footerFont, "NO ARTWORK", labelColor);
-        }
+        if (game.available)
+            nextLabels[i] = makeArtworkCaption(ui, game.name);
     }
 
     if (!games.empty() && games[0].available && !games[0].image.empty()) {

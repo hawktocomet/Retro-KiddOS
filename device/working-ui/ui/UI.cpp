@@ -2,6 +2,7 @@
 // Copyright (C) 2026 hawktocomet
 
 #include "UI.hpp"
+#include "ArtworkGrid.hpp"
 #include "../services/MusicCatalog.hpp"
 
 
@@ -454,6 +455,29 @@ void drawKiddosHeader(UI& ui) {
     drawBattery(ui);
 }
 
+void drawCollectionHeader(UI& ui, const char* category,
+                          int firstIndex, int itemCount) {
+    drawKiddosHeader(ui);
+    const int last = std::min(itemCount,
+        firstIndex + KiddosUI::kArtworkGridPageSize);
+    const std::string title = category ? category : "COLLECTION";
+    std::string label = title + "  |  ";
+    if (itemCount > 0) {
+        label += std::to_string(firstIndex + 1) + "-" +
+            std::to_string(last) + " OF " + std::to_string(itemCount);
+    } else {
+        label += "NO ITEMS";
+    }
+    label += "  |  B HOME";
+    if (ui.collectionHeaderValue != label || !ui.collectionHeader.texture) {
+        destroyText(ui.collectionHeader);
+        ui.collectionHeader = makeText(ui.renderer, ui.footerFont,
+            label.c_str(), {155, 177, 215, 255});
+        ui.collectionHeaderValue = label;
+    }
+    drawText(ui.renderer, ui.collectionHeader, 360, 72);
+}
+
 void drawBattery(UI& ui) {
     drawWifiStatus(ui);
     if (ui.status.batteryPercent < 0) return;
@@ -551,6 +575,26 @@ static void drawWifiStatus(UI& ui) {
 void destroyText(Text& t) {
     if (t.texture) SDL_DestroyTexture(t.texture);
     t.texture = nullptr;
+}
+
+Text makeArtworkCaption(UI& ui, const std::string& source) {
+    std::string text = source;
+    const int maxWidth = 288;
+    const auto widthOf = [&](const std::string& value) {
+        int width = 0;
+        TTF_SizeUTF8(ui.labelFont, value.c_str(), &width, nullptr);
+        return width;
+    };
+    while (!text.empty() && widthOf(text + "...") > maxWidth) {
+        std::size_t cut = text.size() - 1;
+        while (cut > 0 &&
+               (static_cast<unsigned char>(text[cut]) & 0xC0) == 0x80)
+            --cut;
+        text.resize(cut);
+    }
+    if (text != source) text += "...";
+    return makeText(ui.renderer, ui.labelFont, text.c_str(),
+                    {245, 248, 255, 255});
 }
 
 bool loadMusicArtwork(UI& ui, const std::string& path) {
@@ -651,6 +695,7 @@ void closeUI(UI& ui) {
     destroyText(ui.wifiActionLabel);
     destroyText(ui.wifiFooter);
     destroyText(ui.batteryLabel);
+    destroyText(ui.collectionHeader);
     for (int i = 0; i < 4; ++i) {
         if (ui.parentLibraryImages[i])
             SDL_DestroyTexture(ui.parentLibraryImages[i]);
@@ -667,6 +712,9 @@ void closeUI(UI& ui) {
     }
     for (int i = 0; i < 4; ++i) {
         destroyText(ui.slotLabels[i]);
+        destroyText(ui.movieLabels[i]);
+        destroyText(ui.tvLabels[i]);
+        destroyText(ui.musicLabels[i]);
         if (ui.images[i]) SDL_DestroyTexture(ui.images[i]);
         if (ui.homeArtwork[i]) SDL_DestroyTexture(ui.homeArtwork[i]);
         if (ui.homeIcons[i]) SDL_DestroyTexture(ui.homeIcons[i]);
@@ -711,6 +759,9 @@ void refreshMediaArtwork(UI& ui) {
         clear(ui.movieImages[i]);
         clear(ui.musicImages[i]);
         clear(ui.tvImages[i]);
+        destroyText(ui.movieLabels[i]);
+        destroyText(ui.musicLabels[i]);
+        destroyText(ui.tvLabels[i]);
 
         if (movieIndex < static_cast<int>(movies.size()) &&
             !movies[static_cast<std::size_t>(movieIndex)].artwork.empty()) {
@@ -720,6 +771,9 @@ void refreshMediaArtwork(UI& ui) {
                 std::fprintf(stderr, "KiddOS: movie artwork load failed (%s): %s\n",
                              path.c_str(), IMG_GetError());
         }
+        if (movieIndex < static_cast<int>(movies.size()))
+            ui.movieLabels[i] = makeArtworkCaption(
+                ui, movies[static_cast<std::size_t>(movieIndex)].title);
 
         if (musicIndex < static_cast<int>(playlists.size()) &&
             !playlists[static_cast<std::size_t>(musicIndex)].artwork.empty()) {
@@ -729,6 +783,9 @@ void refreshMediaArtwork(UI& ui) {
                 std::fprintf(stderr, "KiddOS: playlist artwork load failed (%s): %s\n",
                              path.c_str(), IMG_GetError());
         }
+        if (musicIndex < static_cast<int>(playlists.size()))
+            ui.musicLabels[i] = makeArtworkCaption(
+                ui, playlists[static_cast<std::size_t>(musicIndex)].title);
 
         if (tvIndex < static_cast<int>(shows.size()) &&
             !shows[static_cast<std::size_t>(tvIndex)].artwork.empty()) {
@@ -738,6 +795,9 @@ void refreshMediaArtwork(UI& ui) {
                 std::fprintf(stderr, "KiddOS: TV artwork load failed (%s): %s\n",
                              path.c_str(), IMG_GetError());
         }
+        if (tvIndex < static_cast<int>(shows.size()))
+            ui.tvLabels[i] = makeArtworkCaption(
+                ui, shows[static_cast<std::size_t>(tvIndex)].title);
     }
 
     const auto replaceHomeArtwork = [&](std::size_t index,

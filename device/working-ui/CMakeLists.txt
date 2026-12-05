@@ -21,6 +21,7 @@ set(KIDDOS_SOURCES
     app/NavigationController.cpp
     app/ParentCenter.cpp
     app/PinScreenController.cpp
+    ui/ArtworkGrid.cpp
     ui/UI.cpp
     screens/GameLibraryScreen.cpp
     screens/HomeScreen.cpp

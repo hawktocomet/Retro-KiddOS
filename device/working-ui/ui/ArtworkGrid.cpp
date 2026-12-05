@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 hawktocomet
+
+#include "ArtworkGrid.hpp"
+
+#include <algorithm>
+
+namespace KiddosUI {
+namespace {
+constexpr SDL_Color kTileBackground{28, 38, 68, 255};
+constexpr SDL_Color kCanvasBackground{12, 18, 42, 255};
+
+void maskRoundedCorners(SDL_Renderer* renderer,
+                        const SDL_Rect& rect, int radius) {
+    SDL_SetRenderDrawColor(renderer, kCanvasBackground.r,
+        kCanvasBackground.g, kCanvasBackground.b, kCanvasBackground.a);
+    for (int y = 0; y < radius; ++y) {
+        for (int x = 0; x < radius; ++x) {
+            const int dx = radius - x;
+            const int dy = radius - y;
+            if (dx * dx + dy * dy <= radius * radius) continue;
+            SDL_RenderDrawPoint(renderer, rect.x + x, rect.y + y);
+            SDL_RenderDrawPoint(renderer, rect.x + rect.w - 1 - x,
+                                rect.y + y);
+            SDL_RenderDrawPoint(renderer, rect.x + x,
+                                rect.y + rect.h - 1 - y);
+            SDL_RenderDrawPoint(renderer, rect.x + rect.w - 1 - x,
+                                rect.y + rect.h - 1 - y);
+        }
+    }
+}
+
+SDL_Rect toSDLRect(const ArtworkTileRect& tile) {
+    return {tile.x, tile.y, tile.width, tile.height};
+}
+} // namespace
+
+void drawArtworkTileSurface(SDL_Renderer* renderer,
+                            const ArtworkTileRect& tile,
+                            SDL_Texture* artwork) {
+    if (!renderer || tile.width <= 0 || tile.height <= 0) return;
+    const SDL_Rect target = toSDLRect(tile);
+    SDL_SetRenderDrawColor(renderer, kTileBackground.r,
+        kTileBackground.g, kTileBackground.b, kTileBackground.a);
+    SDL_RenderFillRect(renderer, &target);
+
+    int sourceWidth = 0;
+    int sourceHeight = 0;
+    if (artwork && SDL_QueryTexture(artwork, nullptr, nullptr,
+            &sourceWidth, &sourceHeight) == 0 &&
+        sourceWidth > 0 && sourceHeight > 0) {
+        SDL_Rect source{0, 0, sourceWidth, sourceHeight};
+        const float targetRatio =
+            static_cast<float>(tile.width) / tile.height;
+        const float sourceRatio =
+            static_cast<float>(sourceWidth) / sourceHeight;
+        if (sourceRatio > targetRatio) {
+            source.w = static_cast<int>(sourceHeight * targetRatio);
+            source.x = (sourceWidth - source.w) / 2;
+        } else {
+            source.h = static_cast<int>(sourceWidth / targetRatio);
+            source.y = (sourceHeight - source.h) / 2;
+        }
+        SDL_RenderCopy(renderer, artwork, &source, &target);
+    }
+    maskRoundedCorners(renderer, target, 16);
+}
+
+void drawArtworkTileCaption(SDL_Renderer* renderer,
+                            const ArtworkTileRect& tile,
+                            const ArtworkTileCaption& caption) {
+    if (!renderer || !caption.texture || caption.width <= 0 ||
+        caption.height <= 0)
+        return;
+
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer, 12, 18, 42, 224);
+    const SDL_Rect panel{tile.x + 10, tile.y + tile.height - 56,
+                         tile.width - 20, 44};
+    SDL_RenderFillRect(renderer, &panel);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+
+    const int maxWidth = panel.w - 24;
+    const float scale = caption.width > maxWidth
+        ? static_cast<float>(maxWidth) / caption.width : 1.0f;
+    const int width = std::max(1, static_cast<int>(caption.width * scale));
+    const int height = std::max(1, static_cast<int>(caption.height * scale));
+    const SDL_Rect destination{
+        panel.x + (panel.w - width) / 2,
+        panel.y + (panel.h - height) / 2,
+        width, height
+    };
+    SDL_RenderCopy(renderer, caption.texture, nullptr, &destination);
+}
+
+void drawArtworkTileSelection(SDL_Renderer* renderer,
+                              const ArtworkTileRect& tile,
+                              SDL_Texture* selectionFrame,
+                              bool selected) {
+    if (!renderer || !selected) return;
+    if (selectionFrame) {
+        const SDL_Rect frame{tile.x - 10, tile.y - 10,
+                             tile.width + 20, tile.height + 20};
+        SDL_RenderCopy(renderer, selectionFrame, nullptr, &frame);
+        return;
+    }
+
+    SDL_SetRenderDrawColor(renderer, 80, 190, 255, 255);
+    const SDL_Rect frame{tile.x - 4, tile.y - 4,
+                         tile.width + 8, tile.height + 8};
+    SDL_RenderDrawRect(renderer, &frame);
+}
+
+void drawArtworkGrid(SDL_Renderer* renderer,
+                     SDL_Texture* const artwork[4],
+                     const ArtworkTileCaption captions[4],
+                     int firstIndex, int itemCount, int selectedIndex,
+                     SDL_Texture* selectionFrame) {
+    if (itemCount <= 0) return;
+    for (int cell = 0; cell < kArtworkGridPageSize; ++cell) {
+        const int index = firstIndex + cell;
+        if (index < 0 || index >= itemCount) continue;
+        const ArtworkTileRect tile = artworkGridTileRect(cell);
+        drawArtworkTileSurface(renderer, tile, artwork[cell]);
+        if (captions) drawArtworkTileCaption(renderer, tile, captions[cell]);
+        drawArtworkTileSelection(renderer, tile, selectionFrame,
+                                 index == selectedIndex);
+    }
+}
+
+} // namespace KiddosUI
