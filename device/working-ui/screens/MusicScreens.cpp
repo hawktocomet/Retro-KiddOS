@@ -60,6 +60,7 @@ void drawMusic(UI& ui) {
     }
 
     drawText(r, ui.musicFooter, 360, 625);
+    drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }
 
@@ -99,6 +100,7 @@ void drawMusicPlaylist(UI& ui) {
     }
 
     drawText(r, ui.musicFooter, 360, 625);
+    drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }
 
@@ -147,5 +149,6 @@ void drawNowPlaying(UI& ui) {
     destroyText(nowPlaying);
     destroyText(indicator);
     destroyText(footer);
+    drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }

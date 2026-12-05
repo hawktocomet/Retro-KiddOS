@@ -4,9 +4,10 @@
 #pragma once
 
 #include "../models/Models.hpp"
+#include "../input/HardwareControlChannel.hpp"
 
 namespace KiddosServices {
 
-bool launchMovie(const Movie& movie);
+bool launchMovie(const Movie& movie, KiddosControl::HardwareControlChannel& controls);
 
 } // namespace KiddosServices

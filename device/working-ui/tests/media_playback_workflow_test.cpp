@@ -46,14 +46,14 @@ void setupCatalogs() {
 namespace KiddosServices {
 bool loadMovies() { return true; }
 const std::vector<Movie>& movies() { return movieItems; }
-bool launchMovie(const Movie&) {
+bool launchMovie(const Movie&, KiddosControl::HardwareControlChannel&) {
     ++movieLaunches;
     return movieLaunchSucceeds;
 }
 
 bool loadTVShows() { return true; }
 const std::vector<TVShow>& tvShows() { return showItems; }
-bool launchTVShow(const TVShow&) {
+bool launchTVShow(const TVShow&, KiddosControl::HardwareControlChannel&) {
     ++showLaunches;
     return showLaunchSucceeds;
 }
@@ -64,6 +64,7 @@ int main() {
 
     setupCatalogs();
     MediaPlaybackWorkflow workflow;
+    KiddosControl::HardwareControlChannel controls;
 
     check(workflow.moveMovieSelection(3, -2) == 1,
           "movie Up movement changes selection by two positions once");
@@ -106,22 +107,22 @@ int main() {
           "TV validation rejects entries beyond four visible slots");
 
     movieLaunches = 0;
-    check(workflow.launchMovie(0) && movieLaunches == 1,
+    check(workflow.launchMovie(0, controls) && movieLaunches == 1,
           "valid movie selection launches through existing launcher");
-    check(!workflow.launchMovie(5) && movieLaunches == 1,
+    check(!workflow.launchMovie(5, controls) && movieLaunches == 1,
           "invalid movie selection does not launch");
 
     showLaunches = 0;
-    check(workflow.launchTVShow(3) && showLaunches == 1,
+    check(workflow.launchTVShow(3, controls) && showLaunches == 1,
           "valid TV selection launches through existing launcher");
-    check(!workflow.launchTVShow(4) && showLaunches == 1,
+    check(!workflow.launchTVShow(4, controls) && showLaunches == 1,
           "TV selection beyond four slots does not launch");
 
     movieLaunchSucceeds = false;
     showLaunchSucceeds = false;
-    check(!workflow.launchMovie(0),
+    check(!workflow.launchMovie(0, controls),
           "movie launcher failure is reported");
-    check(!workflow.launchTVShow(0),
+    check(!workflow.launchTVShow(0, controls),
           "TV launcher failure is reported");
 
     movieItems.clear();

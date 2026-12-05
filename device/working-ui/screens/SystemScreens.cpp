@@ -2,8 +2,6 @@
 // Copyright (C) 2026 hawktocomet
 
 #include "../ui/UI.hpp"
-#include "../services/MultiplayerSession.hpp"
-
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -50,67 +48,7 @@ void drawSystemMenu(UI& ui, int selected) {
                  item.y + (item.h - ui.menuItems[i].h) / 2);
     }
 
-    SDL_RenderPresent(r);
-}
-
-void drawMultiplayer(
-    UI& ui, const KiddosMultiplayer::SessionStatus& status) {
-    SDL_Renderer* r = ui.renderer;
-    drawSimplePanel(r);
-    drawKiddosHeader(ui);
-
-    const SDL_Color white = {245, 248, 255, 255};
-    const SDL_Color blue = {80, 190, 255, 255};
-    const SDL_Color muted = {155, 177, 215, 255};
-    const SDL_Color warning = {255, 190, 120, 255};
-
-    drawTextAt(r, ui.headingFont, "PLAY TOGETHER", 206, 165, blue);
-
-    SDL_Color messageColor = muted;
-    if (status.state == KiddosMultiplayer::SessionState::Hosting ||
-        status.state == KiddosMultiplayer::SessionState::Connected)
-        messageColor = white;
-    else if (status.state == KiddosMultiplayer::SessionState::Failed)
-        messageColor = warning;
-
-    drawTextAt(r, ui.labelFont, status.message, 80, 245, messageColor);
-
-    if (!status.sharedGames.empty()) {
-        drawTextAt(r, ui.footerFont, "GAMES EVERYONE CAN PLAY",
-                   205, 325, muted);
-        for (std::size_t i = 0; i < status.sharedGames.size() && i < 4; ++i) {
-            const SDL_Rect item = {72, 370 + static_cast<int>(i) * 54, 576, 44};
-            const bool selected =
-                status.state == KiddosMultiplayer::SessionState::Hosting &&
-                i == status.selectedIndex;
-            SDL_SetRenderDrawColor(r,
-                selected ? 42 : 28,
-                selected ? 58 : 38,
-                selected ? 88 : 68, 255);
-            drawSystemRoundedRect(r, item, 9);
-            drawTextAt(r, ui.footerFont, status.sharedGames[i].title,
-                       item.x + 24, item.y + 12, white);
-            if (selected)
-                drawTextAt(r, ui.footerFont, "A  PLAY",
-                           item.x + item.w - 100, item.y + 12, blue);
-        }
-        if (status.state == KiddosMultiplayer::SessionState::Connected)
-            drawTextAt(r, ui.footerFont, "WAIT FOR THE HOST TO CHOOSE",
-                       205, 592, muted);
-        else
-            drawTextAt(r, ui.footerFont, "UP / DOWN  SELECT     A  PLAY",
-                       180, 592, muted);
-        drawTextAt(r, ui.footerFont, "L  HOME     B  BACK",
-                   250, 630, muted);
-    } else if (status.state == KiddosMultiplayer::SessionState::Searching ||
-               status.state == KiddosMultiplayer::SessionState::Joining) {
-        drawTextAt(r, ui.footerFont, "KEEP THE OTHER DEVICE NEARBY",
-                   205, 380, muted);
-    } else {
-        drawTextAt(r, ui.footerFont, "L  HOME     B  BACK",
-                   250, 620, muted);
-    }
-
+    drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }
 
@@ -134,6 +72,7 @@ void drawShutdownConfirm(UI& ui) {
                yes.x + 82, yes.y + 36, white);
     drawTextAt(r, ui.parentLibraryFont, "B  CANCEL",
                cancel.x + 58, cancel.y + 36, white);
+    drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }
 
@@ -180,5 +119,6 @@ void drawPinEntry(UI& ui, const char* digits, int position, bool error) {
     }
 
     if (error) drawText(r, ui.pinError, 360, 485);
+    drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }

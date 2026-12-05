@@ -33,8 +33,6 @@ NavigationCommand NavigationController::handleAction(KiddosInput::Action action)
                     context_.musicPlayback.previousTrack(context_.ui);
                 if (!changed && context_.musicPlayback.currentTrackIndex() >= 0)
                     SDL_Delay(1200);
-            } else if (context_.navigation.current() == Screen::Multiplayer) {
-                context_.navigation.show(Screen::Home);
             }
             break;
         case KiddosInput::Action::NextSection:
@@ -43,8 +41,6 @@ NavigationCommand NavigationController::handleAction(KiddosInput::Action action)
                     context_.musicPlayback.nextTrack(context_.ui);
                 if (!changed && context_.musicPlayback.currentTrackIndex() >= 0)
                     SDL_Delay(1200);
-            } else if (context_.navigation.current() == Screen::Home) {
-                context_.navigation.show(Screen::Multiplayer);
             }
             break;
         case KiddosInput::Action::Back: handleBack(); break;
@@ -80,14 +76,14 @@ void NavigationController::handleBack() {
         screen = Screen::ParentCenter;
     } else if (screen == Screen::ParentSlots) {
         screen = Screen::ParentCenter;
+    } else if (screen == Screen::ParentAudio) {
+        screen = Screen::ParentCenter;
     } else if (screen == Screen::ConfirmShutdown ||
                screen == Screen::PinEntry ||
                screen == Screen::ParentCenter) {
         screen = Screen::SystemMenu;
     } else if (screen == Screen::SystemMenu) {
         context_.navigation.closeSystemMenu();
-    } else if (screen == Screen::Multiplayer) {
-        screen = Screen::Home;
     } else if (screen == Screen::GameInfo) {
         screen = Screen::SelectedGame;
     } else if (screen == Screen::SelectedGame) {
@@ -193,6 +189,8 @@ NavigationCommand NavigationController::handleConfirm() {
             refreshWifiMenuText(ui);
             loadWifiNetworks(ui, true);
             screen = Screen::WifiSettings;
+        } else if (menuAction == ParentCenterController::MenuAction::OpenAudio) {
+            screen = Screen::ParentAudio;
         } else {
             beginPinChange();
         }
@@ -262,6 +260,8 @@ void NavigationController::handleUp() {
         context_.parentCenter.moveSlot(-1, 0);
     } else if (screen == Screen::ParentLibrary) {
         context_.parentCenter.moveLibrary(-1);
+    } else if (screen == Screen::ParentAudio) {
+        context_.parentCenter.adjustAudioMaximum(1);
     } else if (screen == Screen::WifiSettings) {
         moveWifiSelection(ui, -1);
     } else if (screen == Screen::WifiPassword) {
@@ -306,6 +306,8 @@ void NavigationController::handleDown() {
         context_.parentCenter.moveSlot(1, 0);
     } else if (screen == Screen::ParentLibrary) {
         context_.parentCenter.moveLibrary(1);
+    } else if (screen == Screen::ParentAudio) {
+        context_.parentCenter.adjustAudioMaximum(-1);
     } else if (screen == Screen::WifiSettings) {
         moveWifiSelection(ui, 1);
     } else if (screen == Screen::WifiPassword) {

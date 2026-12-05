@@ -35,11 +35,11 @@ void drawParentCenter(UI& ui, int selected) {
     drawKiddosHeader(ui);
     drawText(r, ui.parentHeading, 360, 112);
 
-    const char* labels[6] = {
+    const char* labels[7] = {
         "GAMES", "MOVIES", "MUSIC PLAYLISTS", "TV SHOWS",
-        "WI-FI SETTINGS", "CHANGE PARENT PIN"
+        "WI-FI SETTINGS", "AUDIO SETTINGS", "CHANGE PARENT PIN"
     };
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 7; ++i) {
         const int y = 180 + i * 68;
         SDL_Rect row{32, y - 9, 656, 56};
         if (i == selected) {
@@ -55,6 +55,36 @@ void drawParentCenter(UI& ui, int selected) {
         drawTextAt(r, ui.parentLibraryFont, labels[i], 116, y + 8,
                      {245,248,255,255});
     }
+    drawHardwareNotice(ui);
+    SDL_RenderPresent(r);
+}
+
+void drawParentAudio(UI& ui, int maximum) {
+    SDL_Renderer* r = ui.renderer;
+    drawSimplePanel(r);
+    drawKiddosHeader(ui);
+    drawTextAt(r, ui.headingFont, "PARENT AUDIO SETTINGS", 92, 112,
+               {245,248,255,255});
+    drawTextAt(r, ui.parentLibraryFont, "MAXIMUM PLAYBACK VOLUME", 102, 244,
+               {190,195,210,255});
+
+    SDL_Rect valueBox{214, 318, 292, 112};
+    SDL_SetRenderDrawColor(r, 28, 38, 68, 255);
+    drawParentRoundedRect(r, valueBox, 14);
+    char value[32];
+    std::snprintf(value, sizeof(value), "%d%%", maximum);
+    int width = 0;
+    TTF_SizeUTF8(ui.headingFont, value, &width, nullptr);
+    drawTextAt(r, ui.headingFont, value,
+               (720 - width) / 2, 350, {245,248,255,255});
+
+    drawTextAt(r, ui.footerFont,
+        "UP/DOWN CHANGE   B BACK", 238, 660,
+        {190,195,210,255});
+    drawTextAt(r, ui.footerFont,
+        "A software setting is not a hearing-safety guarantee.",
+        160, 602, {155,177,215,255});
+    drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }
 
@@ -188,6 +218,7 @@ void drawParentSlots(UI& ui, const ParentCenterController& parentCenter) {
 
     }
 
+    drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }
 
@@ -315,5 +346,6 @@ void drawParentLibrary(UI& ui, const ParentCenterController& parentCenter) {
                      {190,195,210,255});
     }
 
+    drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }

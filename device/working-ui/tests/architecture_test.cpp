@@ -11,6 +11,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 #include <unistd.h>
 
 namespace {
@@ -115,12 +116,15 @@ int main() {
     check(library.section() == KiddosUI::LibrarySection::Movies,
           "previous library section wraps from Games to Movies");
 
-    char directory[] = "/tmp/kiddos-workflow-test-XXXXXX";
-    const bool madeDirectory = mkdtemp(directory) != nullptr;
+    const char* temporaryRoot = std::getenv("TMPDIR");
+    std::string directory =
+        std::string(temporaryRoot && *temporaryRoot ? temporaryRoot : "/tmp") +
+        "/kiddos-workflow-test-XXXXXX";
+    const bool madeDirectory = mkdtemp(directory.data()) != nullptr;
     check(madeDirectory, "temporary PIN store directory created");
     if (madeDirectory) {
-        check(KiddosPin::initializePinStore(directory), "PIN store initialized");
-        KiddosPin::PinWorkflow workflow(directory);
+        check(KiddosPin::initializePinStore(directory.c_str()), "PIN store initialized");
+        KiddosPin::PinWorkflow workflow(directory.c_str());
         check(workflow.prompt() == std::string("ENTER PARENT PIN"), "PIN workflow has unlock prompt");
         workflow.setDigit(1);
         workflow.setDigit(2);
@@ -159,7 +163,7 @@ int main() {
         workflow.setDigit(7); workflow.setDigit(8);
         check(workflow.submit() == KiddosPin::WorkflowResult::Changed,
               "confirmed new PIN is saved");
-        check(KiddosPin::verifyPin(directory, "5678"), "new PIN verifies in store");
+        check(KiddosPin::verifyPin(directory.c_str(), "5678"), "new PIN verifies in store");
         workflow.beginUnlock();
         workflow.setDigit(5); workflow.setDigit(6);
         workflow.setDigit(7); workflow.setDigit(8);
@@ -167,9 +171,9 @@ int main() {
               "new PIN unlocks Parent Mode");
 
         char hashPath[512];
-        std::snprintf(hashPath, sizeof(hashPath), "%s/pin.hash", directory);
+        std::snprintf(hashPath, sizeof(hashPath), "%s/pin.hash", directory.c_str());
         unlink(hashPath);
-        rmdir(directory);
+        rmdir(directory.c_str());
     }
 
     return failures == 0 ? 0 : 1;

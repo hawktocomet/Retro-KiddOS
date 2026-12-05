@@ -12,7 +12,7 @@
 
 class ParentCenterController {
 public:
-    enum class MenuAction { OpenLibrary, OpenWifi, ChangePin };
+    enum class MenuAction { OpenLibrary, OpenWifi, OpenAudio, ChangePin };
 
     int menuSelection() const;
     void setMenuSelection(int selection);
@@ -32,6 +32,8 @@ public:
 
     bool assignSelected();
     bool clearSelectedSlot();
+    int audioMaximum() const;
+    bool adjustAudioMaximum(int direction);
 
     const KiddosLibrary::Slots& slots() const;
     const std::vector<KiddosLibrary::Item>& items() const;
@@ -57,6 +59,8 @@ private:
     int librarySelection_ = 0;
     int libraryScroll_ = 0;
     std::vector<KiddosLibrary::Item> items_;
+    int audioMaximum_ = 40;
+    bool audioSettingsReady_ = true;
 
     bool persistSlots();
 };

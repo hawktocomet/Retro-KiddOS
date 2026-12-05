@@ -11,8 +11,6 @@
 
 #include "../screens/ScreenState.hpp"
 
-namespace KiddosMultiplayer { struct SessionStatus; }
-
 struct Text {
     SDL_Texture* texture = nullptr;
     int w = 0;
@@ -30,7 +28,7 @@ struct UI {
     SDL_Texture* homeSelectionFrame = nullptr;
     SDL_Texture* controllerMoveIcon = nullptr;
     SDL_Texture* controllerSelectIcon = nullptr;
-    SDL_Texture* parentMenuIcons[6] = {};
+    SDL_Texture* parentMenuIcons[7] = {};
     SDL_Texture* movieImages[4] = {};
     SDL_Texture* tvImages[4] = {};
     SDL_Texture* musicImages[4] = {};
@@ -64,6 +62,8 @@ struct UI {
     KiddosScreens::MediaBrowserState* mediaBrowser = nullptr;
     KiddosScreens::WifiState wifi;
     KiddosScreens::StatusBarState status;
+    std::string hardwareNotice;
+    std::uint32_t hardwareNoticeUntil = 0;
 };
 
 Text makeText(SDL_Renderer* renderer, TTF_Font* font,
@@ -73,6 +73,7 @@ void drawText(SDL_Renderer* renderer, const Text& text, int centerX, int y);
 void drawTextAt(SDL_Renderer* renderer, TTF_Font* font,
                   const std::string& value, int x, int y, SDL_Color color);
 void drawBattery(UI& ui);
+void drawHardwareNotice(UI& ui);
 void drawKiddosHeader(UI& ui);
 void drawSimplePanel(SDL_Renderer* renderer);
 
@@ -98,7 +99,6 @@ void refreshGameArtwork(UI& ui);
 void refreshMediaArtwork(UI& ui);
 
 void drawHome(UI& ui, int selected);
-void drawMultiplayer(UI& ui, const KiddosMultiplayer::SessionStatus& status);
 void drawUI(UI& ui, int selected);
 void drawMovies(UI& ui);
 void drawTVShows(UI& ui);
@@ -114,6 +114,7 @@ void drawPinEntry(UI& ui, const char* digits, int position, bool error);
 class ParentCenterController;
 
 void drawParentCenter(UI& ui, int selected);
+void drawParentAudio(UI& ui, int maximum);
 void drawParentSlots(UI& ui, const ParentCenterController& parentCenter);
 void drawParentLibrary(UI& ui, const ParentCenterController& parentCenter);
 void drawWifiSettings(UI& ui);

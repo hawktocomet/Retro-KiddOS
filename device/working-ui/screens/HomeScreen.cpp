@@ -151,5 +151,6 @@ void drawHome(UI& ui, int selected) {
             SDL_RenderCopy(r, ui.homeSelectionFrame, nullptr, &frame);
         }
     }
+    drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }

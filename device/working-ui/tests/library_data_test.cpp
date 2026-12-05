@@ -6,16 +6,21 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <cstdlib>
+#include <string>
 #include <unistd.h>
 
 namespace fs = std::filesystem;
 using namespace KiddosLibrary;
 
 int main() {
-    char temp[] = "/tmp/kiddos-library-test-XXXXXX";
-    if (!mkdtemp(temp)) return 1;
+    const char* temporaryRoot = std::getenv("TMPDIR");
+    std::string temporaryDirectory =
+        std::string(temporaryRoot && *temporaryRoot ? temporaryRoot : "/tmp") +
+        "/kiddos-library-test-XXXXXX";
+    if (!mkdtemp(temporaryDirectory.data())) return 1;
 
-    const fs::path root(temp);
+    const fs::path root(temporaryDirectory);
     int failures = 0;
 
     auto check = [&](bool ok, const char* message) {

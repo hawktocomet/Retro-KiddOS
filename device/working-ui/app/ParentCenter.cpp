@@ -3,6 +3,10 @@
 
 #include "ParentCenter.hpp"
 
+#include "../services/HardwareServiceClient.hpp"
+#include "../../shared/AudioPolicy.hpp"
+#include "../../shared/AudioSettingsStore.hpp"
+
 #include <algorithm>
 #include <system_error>
 
@@ -13,11 +17,11 @@ int ParentCenterController::menuSelection() const {
 }
 
 void ParentCenterController::setMenuSelection(int selection) {
-    menuSelection_ = std::clamp(selection, 0, 5);
+    menuSelection_ = std::clamp(selection, 0, 6);
 }
 
 void ParentCenterController::moveMenuSelection(int delta) {
-    menuSelection_ = (menuSelection_ + delta + 6) % 6;
+    menuSelection_ = (menuSelection_ + delta + 7) % 7;
 }
 
 ParentCenterController::MenuAction
@@ -26,6 +30,8 @@ ParentCenterController::selectedMenuAction() const {
         return MenuAction::OpenLibrary;
     if (menuSelection_ == 4)
         return MenuAction::OpenWifi;
+    if (menuSelection_ == 5)
+        return MenuAction::OpenAudio;
     return MenuAction::ChangePin;
 }
 
@@ -41,6 +47,22 @@ bool ParentCenterController::initialize() {
         ready_ = KiddosLibrary::saveSlots(slotsPath_, slots_);
     } else {
         ready_ = false;
+    }
+    KiddosAudio::Settings audioSettings;
+    KiddosAudio::SettingsStore store;
+    if (store.load(audioSettings)) {
+        audioMaximum_ = audioSettings.maximum;
+        audioSettingsReady_ = true;
+    } else {
+        std::error_code audioError;
+        if (!std::filesystem::exists("/storage/.config/kiddos/audio.conf",
+                                     audioError) && !audioError) {
+            audioSettings = KiddosAudio::Settings{};
+            audioSettingsReady_ = store.ensure(audioSettings);
+            audioMaximum_ = audioSettings.maximum;
+        } else {
+            audioSettingsReady_ = false;
+        }
     }
     return ready_;
 }
@@ -101,6 +123,33 @@ bool ParentCenterController::clearSelectedSlot() {
 
     return KiddosLibrary::clear(
         slots_, category_, 0) && persistSlots();
+}
+
+int ParentCenterController::audioMaximum() const {
+    return audioMaximum_;
+}
+
+bool ParentCenterController::adjustAudioMaximum(int direction) {
+    if (!audioSettingsReady_ || direction == 0)
+        return false;
+
+    const int next = std::clamp(audioMaximum_ +
+        (direction > 0 ? KiddosAudio::kLogicalVolumeStep
+                       : -KiddosAudio::kLogicalVolumeStep),
+        0, KiddosAudio::kLogicalVolumeMax);
+    if (next == audioMaximum_)
+        return false;
+
+    KiddosAudio::SettingsStore store;
+    KiddosAudio::Settings updated;
+    if (!store.setMaximum(next, updated)) {
+        audioSettingsReady_ = false;
+        return false;
+    }
+
+    audioMaximum_ = updated.maximum;
+    KiddosServices::HardwareServiceClient().reloadAudioSettings();
+    return true;
 }
 
 const KiddosLibrary::Slots& ParentCenterController::slots() const { return slots_; }

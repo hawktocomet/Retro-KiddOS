@@ -62,5 +62,6 @@ void drawMovies(UI& ui) {
     }
 
     drawText(r, ui.movieFooter, 360, 625);
+    drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }

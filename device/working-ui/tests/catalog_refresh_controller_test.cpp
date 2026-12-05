@@ -47,8 +47,11 @@ int main() {
         if (!ok) ++failures;
     };
 
-    char directoryTemplate[] = "/tmp/kiddos-catalog-test-XXXXXX";
-    char* directory = mkdtemp(directoryTemplate);
+    const char* temporaryRoot = std::getenv("TMPDIR");
+    std::string directoryTemplate =
+        std::string(temporaryRoot && *temporaryRoot ? temporaryRoot : "/tmp") +
+        "/kiddos-catalog-test-XXXXXX";
+    char* directory = mkdtemp(directoryTemplate.data());
     if (!directory) {
         std::perror("mkdtemp");
         return 2;

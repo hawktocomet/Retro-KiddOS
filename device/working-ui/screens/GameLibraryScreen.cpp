@@ -70,6 +70,7 @@ void drawUI(UI& ui, int selected) {
     }
 
     drawText(r, ui.footer, 360, 625);
+    drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }
 
@@ -183,6 +184,7 @@ void drawSelectedGame(UI& ui, int selected, int action) {
     }
 
     drawText(r, ui.selectedFooter, 360, 625);
+    drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }
 
@@ -195,5 +197,6 @@ void drawGameInfo(UI& ui) {
     drawText(r, ui.infoBody, 360, 390);
     drawBattery(ui);
     drawText(r, ui.menuFooter, 360, 625);
+    drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }

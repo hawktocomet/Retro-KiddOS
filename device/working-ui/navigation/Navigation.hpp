@@ -7,7 +7,6 @@ namespace KiddosNavigation {
 
 enum Screen {
     Home,
-    Multiplayer,
     Games,
     Music,
     MusicPlaylist,
@@ -21,6 +20,7 @@ enum Screen {
     ParentCenter,
     ParentSlots,
     ParentLibrary,
+    ParentAudio,
     WifiSettings,
     WifiPassword,
     ConfirmShutdown

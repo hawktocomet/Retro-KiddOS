@@ -2,9 +2,13 @@
 // Copyright (C) 2026 hawktocomet
 
 #include <linux/joystick.h>
+#include <linux/input.h>
 
 #include "BrightnessPolicy.hpp"
+#include "BrightnessSettingsStore.hpp"
 #include "MusicScreenTimeoutPolicy.hpp"
+#include "../shared/HomeGesturePolicy.hpp"
+#include "../shared/HardwareControlProtocol.hpp"
 #include "VolumeController.hpp"
 
 #include <fcntl.h>
@@ -20,17 +24,23 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <dirent.h>
 #include <fstream>
+#include <string>
+#include <sys/ioctl.h>
 
 namespace {
 volatile sig_atomic_t running = 1;
 
 constexpr const char* kJoystick = "/dev/input/js0";
+constexpr const char* kGamepadName = "GO-Super Gamepad";
 constexpr const char* kSocket = "/tmp/kiddos-hardware.sock";
 constexpr const char* kBrightness =
     "/sys/class/backlight/backlight/brightness";
 constexpr const char* kMaxBrightness =
     "/sys/class/backlight/backlight/max_brightness";
+constexpr const char* kBrightnessSettings =
+    "/storage/.config/kiddos/brightness.conf";
 
 using Clock = kiddos::MusicScreenTimeoutPolicy::Clock;
 using Action = kiddos::MusicScreenTimeoutPolicy::Action;
@@ -54,6 +64,28 @@ int openJoystickOnce() {
     if (fd >= 0)
         std::printf("Opened %s\n", kJoystick);
     return fd;
+}
+
+int openGamepadEvents() {
+    DIR* directory = opendir("/dev/input");
+    if (!directory) return -1;
+    int result = -1;
+    while (dirent* entry = readdir(directory)) {
+        if (std::strncmp(entry->d_name, "event", 5) != 0) continue;
+        const std::string path = std::string("/dev/input/") + entry->d_name;
+        const int fd = open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        if (fd < 0) continue;
+        char name[256]{};
+        if (ioctl(fd, EVIOCGNAME(sizeof(name)), name) >= 0 &&
+            std::strcmp(name, kGamepadName) == 0) {
+            result = fd;
+            std::printf("Opened hardware event stream %s\n", path.c_str());
+            break;
+        }
+        close(fd);
+    }
+    closedir(directory);
+    return result;
 }
 
 int openControlSocket() {
@@ -104,36 +136,74 @@ int main(int argc, char** argv) {
     signal(SIGINT, stop);
     signal(SIGTERM, stop);
 
-    int brightness = 50;
-    int maximum = 99;
+    if (apply && setenv("ALSA_CONFIG_PATH",
+            "/storage/.config/kiddos/alsa-output.conf", 1) != 0) {
+        std::fprintf(stderr, "Cannot select KiddOS ALSA output policy\n");
+        return 1;
+    }
 
-    if (!readInteger(kBrightness, brightness)) {
+    int hardwareBrightness = 50;
+    int hardwareMaximum = 99;
+
+    if (!readInteger(kBrightness, hardwareBrightness)) {
         std::fprintf(stderr,
                      "Cannot read current brightness; using 50 as baseline\n");
     }
-    if (!readInteger(kMaxBrightness, maximum) || maximum < 1)
-        maximum = 99;
+    if (!readInteger(kMaxBrightness, hardwareMaximum) || hardwareMaximum < 1)
+        hardwareMaximum = 99;
 
-    brightness = std::clamp(brightness, 1, std::min(maximum, 99));
+    kiddos::BrightnessSettingsStore brightnessStore(kBrightnessSettings);
+    int brightnessPercent = 50;
+    bool brightnessMigrated = false;
+    if (!brightnessStore.loadOrInitialize(
+            hardwareBrightness, hardwareMaximum, apply, brightnessPercent,
+            brightnessMigrated)) {
+        std::fprintf(stderr,
+                     "Cannot load or persist normal brightness settings\n");
+        if (apply)
+            return 1;
+        brightnessPercent = kiddos::hardwareBrightnessToPercent(
+            hardwareBrightness, hardwareMaximum);
+    }
+    if (brightnessMigrated)
+        std::printf("Normalized legacy brightness to %d%%\n",
+                    brightnessPercent);
 
     std::printf("KiddOS hardware service: mode=%s, brightness=%d/%d\n",
-                apply ? "APPLY" : "OBSERVE ONLY", brightness, maximum);
+                apply ? "APPLY" : "OBSERVE ONLY", brightnessPercent, 100);
 
     kiddos::VolumeController volume;
     const bool volume_ready = volume.initialize(apply);
-    if (!volume_ready)
+    if (!volume_ready) {
         std::fprintf(stderr,
                      "Volume controller unavailable; GPIO activity disabled\n");
+        if (apply) {
+            // Never launch the child-facing UI if we cannot establish the
+            // global output guard and enforce the configured maximum.
+            return 1;
+        }
+    }
 
     const int socketFd = openControlSocket();
     if (socketFd < 0)
         return 1;
 
     kiddos::MusicScreenTimeoutPolicy timeout;
+    KiddosControl::HomeGesturePolicy homeGesture;
+    KiddosControl::MuteDebouncePolicy muteDebounce;
     int joystickFd = -1;
     auto nextJoystickAttempt = Clock::now();
+    int gamepadFd = -1;
+    auto nextGamepadAttempt = Clock::now();
 
-    auto writeBacklight = [&](int value, const char* reason) {
+    auto sendAudioState = [&]() {
+        const auto& state = volume.settings();
+        (void)KiddosControl::sendAudio(
+            state.muted ? 0 : state.volume, state.maximum, state.muted);
+    };
+    if (volume_ready) sendAudioState();
+
+    auto writeHardwareBacklight = [&](int value, const char* reason) {
         if (!apply) {
             std::printf("Backlight %d (%s; not written)\n", value, reason);
             return;
@@ -146,12 +216,32 @@ int main(int argc, char** argv) {
         std::printf("Backlight=%d (%s)\n", value, reason);
         std::fflush(stdout);
     };
+    auto writeBacklight = [&](int percent, const char* reason) {
+        const int value = kiddos::brightnessPercentToHardware(
+            percent, hardwareMaximum);
+        if (!apply) {
+            std::printf("Backlight logical=%d%% maps to %d (%s; not written)\n",
+                        percent, value, reason);
+            return;
+        }
+        if (!writeInteger(kBrightness, value)) {
+            std::fprintf(stderr, "Backlight write failed: %s\n",
+                         std::strerror(errno));
+            return;
+        }
+        std::printf("Backlight=%d logical=%d%% (%s)\n", value, percent,
+                    reason);
+        std::fflush(stdout);
+    };
+
+    if (apply)
+        writeBacklight(brightnessPercent, "startup persisted brightness");
 
     auto applyAction = [&](Action action) {
         if (action == Action::TurnScreenOff) {
-            writeBacklight(1, "music inactivity timeout");
+            writeHardwareBacklight(1, "music inactivity timeout");
         } else if (action == Action::TurnScreenOn) {
-            writeBacklight(brightness, "music screen wake/restore");
+            writeBacklight(brightnessPercent, "music screen wake/restore");
         }
     };
 
@@ -163,12 +253,21 @@ int main(int argc, char** argv) {
         // while the screen is off as well as while it is on.
         if (brightnessButton == 16 || brightnessButton == 17) {
             const int next = kiddos::adjustBrightness(
-                brightness, maximum,
+                brightnessPercent,
                 static_cast<unsigned int>(brightnessButton));
-            if (next != brightness) {
-                brightness = next;
+            if (next != brightnessPercent &&
+                (!apply || brightnessStore.save(next))) {
+                brightnessPercent = next;
                 brightnessChanged = true;
-                std::printf("Brightness setting: %d\n", brightness);
+                std::printf("Brightness setting: %d%%\n", brightnessPercent);
+                char message[48];
+                std::snprintf(message, sizeof(message), "BRIGHTNESS %d",
+                              brightnessPercent);
+                (void)KiddosControl::sendUiMessage(message);
+            } else if (next != brightnessPercent) {
+                std::fprintf(stderr,
+                    "Could not persist brightness selection; keeping %d%%\n",
+                    brightnessPercent);
             }
         }
 
@@ -176,7 +275,7 @@ int main(int argc, char** argv) {
         if (action != Action::None) {
             applyAction(action);
         } else if (brightnessChanged && !timeout.screenOff()) {
-            writeBacklight(brightness, "brightness button");
+            writeBacklight(brightnessPercent, "brightness button");
         }
     };
 
@@ -188,16 +287,27 @@ int main(int argc, char** argv) {
             nextJoystickAttempt = now + std::chrono::seconds(1);
         }
 
-        if (volume_ready && volume.poll())
+        if (volume_ready && volume.poll()) {
             physicalActivity(-1);
+            sendAudioState();
+        }
 
-        pollfd descriptors[2]{};
+        if (gamepadFd < 0 && now >= nextGamepadAttempt) {
+            gamepadFd = openGamepadEvents();
+            nextGamepadAttempt = now + std::chrono::seconds(1);
+        }
+
+        pollfd descriptors[3]{};
         descriptors[0] = {socketFd, POLLIN, 0};
         nfds_t descriptorCount = 1;
 
         if (joystickFd >= 0) {
             descriptors[1] = {joystickFd, POLLIN, 0};
             descriptorCount = 2;
+        }
+        if (gamepadFd >= 0) {
+            descriptors[descriptorCount] = {gamepadFd, POLLIN, 0};
+            ++descriptorCount;
         }
 
         const int ready = poll(descriptors, descriptorCount, 10);
@@ -237,11 +347,19 @@ int main(int argc, char** argv) {
                 } else if (std::strcmp(message, "MUSIC_INACTIVE") == 0) {
                     applyAction(timeout.musicInactive());
                     std::puts("Music screen timeout disabled");
+                } else if (std::strcmp(message, "RELOAD_AUDIO") == 0) {
+                    if (volume_ready && volume.reloadSettings()) {
+                        sendAudioState();
+                        std::puts("Reloaded parent audio policy");
+                    } else {
+                        std::fprintf(stderr,
+                            "Could not reload parent audio policy\n");
+                    }
                 }
             }
         }
 
-        if (descriptorCount == 2) {
+        if (joystickFd >= 0) {
             const short events = descriptors[1].revents;
 
             if (events & (POLLERR | POLLHUP | POLLNVAL)) {
@@ -274,11 +392,9 @@ int main(int argc, char** argv) {
                         continue;
 
                     if (event.type == JS_EVENT_BUTTON && event.value == 1) {
-                        const int button =
-                            (event.number == 16 || event.number == 17)
-                                ? static_cast<int>(event.number)
-                                : -1;
-                        physicalActivity(button);
+                        // The event interface owns brightness actions. Keep
+                        // joystick activity only for display wake behavior.
+                        physicalActivity(-1);
                     } else if (event.type == JS_EVENT_AXIS) {
                         physicalActivity(-1);
                     }
@@ -293,11 +409,54 @@ int main(int argc, char** argv) {
             }
         }
 
+        if (gamepadFd >= 0) {
+            const short events = descriptors[descriptorCount - 1].revents;
+            if (events & (POLLERR | POLLHUP | POLLNVAL)) {
+                close(gamepadFd);
+                gamepadFd = -1;
+                nextGamepadAttempt = Clock::now() + std::chrono::seconds(1);
+            } else if (events & POLLIN) {
+                input_event event{};
+                while (true) {
+                    const ssize_t count = read(gamepadFd, &event, sizeof(event));
+                    if (count < 0 && errno == EINTR) continue;
+                    if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+                        break;
+                    if (count != static_cast<ssize_t>(sizeof(event))) break;
+                    if (event.type != EV_KEY) continue;
+
+                    const auto eventTime = Clock::now();
+                    const bool suppressBrightness =
+                        homeGesture.observe(event.code, event.value, eventTime);
+                    if (!suppressBrightness && event.code == 708 &&
+                        event.value == 1)
+                        physicalActivity(16);
+                    else if (!suppressBrightness && event.code == 709 &&
+                             event.value == 1)
+                        physicalActivity(17);
+                    else if (event.code == 313 && event.value == 1 &&
+                             muteDebounce.acceptPress(eventTime)) {
+                        if (volume_ready && volume.toggleMute()) {
+                            physicalActivity(-1);
+                            sendAudioState();
+                        }
+                    }
+                }
+            }
+        }
+
+        if (homeGesture.poll(Clock::now())) {
+            std::puts("Brightness inward hold: Home requested");
+            (void)KiddosControl::sendUiMessage("HOME");
+        }
+
         applyAction(timeout.update(Clock::now()));
     }
 
     if (joystickFd >= 0)
         close(joystickFd);
+    if (gamepadFd >= 0)
+        close(gamepadFd);
 
     close(socketFd);
     unlink(kSocket);

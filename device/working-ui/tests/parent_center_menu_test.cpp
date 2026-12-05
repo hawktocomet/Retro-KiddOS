@@ -46,28 +46,33 @@ int main() {
 
     parent.moveMenuSelection(1);
     check(parent.menuSelection() == 5 &&
+          parent.selectedMenuAction() == Action::OpenAudio,
+          "sixth entry opens parent audio settings");
+
+    parent.moveMenuSelection(1);
+    check(parent.menuSelection() == 6 &&
           parent.selectedMenuAction() == Action::ChangePin,
-          "sixth entry changes PIN");
+          "seventh entry changes PIN");
 
     parent.moveMenuSelection(1);
     check(parent.menuSelection() == 0,
           "menu wraps from last entry to first");
 
     parent.moveMenuSelection(-1);
-    check(parent.menuSelection() == 5,
+    check(parent.menuSelection() == 6,
           "menu wraps backward from first to last");
 
     parent.setMenuSelection(0);
     check(parent.menuSelection() == 0,
           "PIN unlock can select first entry");
 
-    parent.setMenuSelection(5);
-    check(parent.menuSelection() == 5 &&
+    parent.setMenuSelection(6);
+    check(parent.menuSelection() == 6 &&
           parent.selectedMenuAction() == Action::ChangePin,
           "PIN change can select Change PIN");
 
     parent.setMenuSelection(99);
-    check(parent.menuSelection() == 5,
+    check(parent.menuSelection() == 6,
           "menu selection clamps at upper bound");
 
     parent.setMenuSelection(-1);

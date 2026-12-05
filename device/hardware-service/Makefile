@@ -8,6 +8,7 @@ SERVICE := $(BUILD_DIR)/retropixel-server
 BRIGHTNESS_TEST := $(BUILD_DIR)/brightness-policy-test
 VOLUME_TEST := $(BUILD_DIR)/volume-policy-test
 TIMEOUT_TEST := $(BUILD_DIR)/music-screen-timeout-policy-test
+BRIGHTNESS_STORE_TEST := $(BUILD_DIR)/brightness-settings-store-test
 
 .PHONY: all test clean
 
@@ -16,7 +17,7 @@ all: $(SERVICE)
 $(BUILD_DIR):
 	mkdir -p $@
 
-$(SERVICE): main.cpp VolumeController.cpp VolumeController.hpp BrightnessPolicy.hpp VolumePolicy.hpp MusicScreenTimeoutPolicy.hpp | $(BUILD_DIR)
+$(SERVICE): main.cpp VolumeController.cpp VolumeController.hpp BrightnessPolicy.hpp BrightnessSettingsStore.hpp VolumePolicy.hpp MusicScreenTimeoutPolicy.hpp ../shared/AudioPolicy.hpp ../shared/AudioOutputPolicy.hpp ../shared/AudioSettingsStore.hpp ../shared/HomeGesturePolicy.hpp ../shared/HardwareControlProtocol.hpp | $(BUILD_DIR)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) main.cpp VolumeController.cpp $(LDFLAGS) -o $@
 
 $(BRIGHTNESS_TEST): tests/BrightnessPolicy_test.cpp BrightnessPolicy.hpp | $(BUILD_DIR)
@@ -28,10 +29,14 @@ $(VOLUME_TEST): tests/VolumePolicy_test.cpp VolumePolicy.hpp | $(BUILD_DIR)
 $(TIMEOUT_TEST): tests/MusicScreenTimeoutPolicy_test.cpp MusicScreenTimeoutPolicy.hpp | $(BUILD_DIR)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/MusicScreenTimeoutPolicy_test.cpp $(LDFLAGS) -o $@
 
-test: $(BRIGHTNESS_TEST) $(VOLUME_TEST) $(TIMEOUT_TEST)
-	./$(BRIGHTNESS_TEST)
-	./$(VOLUME_TEST)
-	./$(TIMEOUT_TEST)
+$(BRIGHTNESS_STORE_TEST): tests/BrightnessSettingsStore_test.cpp BrightnessSettingsStore.hpp BrightnessPolicy.hpp | $(BUILD_DIR)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/BrightnessSettingsStore_test.cpp $(LDFLAGS) -o $@
+
+test: $(BRIGHTNESS_TEST) $(VOLUME_TEST) $(TIMEOUT_TEST) $(BRIGHTNESS_STORE_TEST)
+	$(BRIGHTNESS_TEST)
+	$(VOLUME_TEST)
+	$(TIMEOUT_TEST)
+	$(BRIGHTNESS_STORE_TEST)
 
 clean:
 	rm -rf $(BUILD_DIR)

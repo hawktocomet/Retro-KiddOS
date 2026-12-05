@@ -498,6 +498,21 @@ void drawBattery(UI& ui) {
     }
 }
 
+void drawHardwareNotice(UI& ui) {
+    if (ui.hardwareNotice.empty() ||
+        SDL_TICKS_PASSED(SDL_GetTicks(), ui.hardwareNoticeUntil))
+        return;
+
+    SDL_Renderer* renderer = ui.renderer;
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(renderer, 12, 18, 38, 232);
+    SDL_Rect background{180, 622, 360, 52};
+    SDL_RenderFillRect(renderer, &background);
+    drawTextAt(renderer, ui.labelFont, ui.hardwareNotice, 202, 637,
+               {245,248,255,255});
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+}
+
 static void drawWifiStatus(UI& ui) {
     SDL_Renderer* r = ui.renderer;
     SDL_Color color = {155, 177, 215, 255};
@@ -639,7 +654,7 @@ void closeUI(UI& ui) {
         ui.parentSlotImages[i] = nullptr;
         ui.parentSlotArtworkPaths[i].clear();
     }
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 7; ++i) {
         if (ui.parentMenuIcons[i]) SDL_DestroyTexture(ui.parentMenuIcons[i]);
     }
     for (int i = 0; i < 4; ++i) {
@@ -776,15 +791,16 @@ bool openUI(UI& ui) {
         return false;
     }
 
-    const char* parentIconPaths[6] = {
+    const char* parentIconPaths[7] = {
         "/storage/roms/.kiddos-ui-assets/games.png",
         "/storage/roms/.kiddos-ui-assets/movies.png",
         "/storage/roms/.kiddos-ui-assets/music.png",
         "/storage/roms/.kiddos-ui-assets/tv-shows.png",
         "/storage/roms/.kiddos-ui-assets/settings.png",
+        "/storage/roms/.kiddos-ui-assets/settings.png",
         "/storage/roms/.kiddos-ui-assets/lock.png"
     };
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 7; ++i) {
         ui.parentMenuIcons[i] =
             IMG_LoadTexture(ui.renderer, parentIconPaths[i]);
         if (!ui.parentMenuIcons[i]) {

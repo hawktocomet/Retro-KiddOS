@@ -2,10 +2,12 @@
 // Copyright (C) 2026 hawktocomet
 
 #include "GameLauncher.hpp"
+#include "GameNetworkDiagnostics.hpp"
 
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
@@ -25,6 +27,8 @@ constexpr const char* RETROARCH = "/usr/bin/retroarch";
 constexpr const char* CORE = "/storage/cores/gambatte_libretro.so";
 constexpr const char* CONFIG =
     "/storage/.config/retroarch/retroarch.cfg";
+constexpr const char* ALSA_CONFIG =
+    "/storage/.config/kiddos/alsa-output.conf";
 constexpr const char* PROFILE_DIR =
     "/storage/.config/kiddos/retroarch";
 constexpr const char* HANDHELD_SHADER =
@@ -165,7 +169,8 @@ void stopRetroArch(pid_t child, int& status, bool& reaped) {
 
 } // namespace
 
-bool launchGame(const Game& game) {
+bool launchGame(const Game& game,
+                KiddosControl::HardwareControlChannel& controls) {
     if (!game.available || game.rom.empty() ||
         (game.platform != "gb" && game.platform != "gbc")) {
         std::fprintf(stderr,
@@ -210,6 +215,9 @@ bool launchGame(const Game& game) {
 
     const int gamepadFd = openGamepadEventDevice();
 
+    KiddosDiagnostics::GameNetworkDiagnostics networkDiagnostics;
+    networkDiagnostics.record("before_game", -1);
+
     std::printf("KiddOS: launching %s (%s)\n",
                 game.name.c_str(), game.platform.c_str());
     std::fflush(stdout);
@@ -219,6 +227,9 @@ bool launchGame(const Game& game) {
     if (child == 0) {
         if (gamepadFd >= 0)
             close(gamepadFd);
+
+        if (setenv("ALSA_CONFIG_PATH", ALSA_CONFIG, 1) != 0)
+            _exit(126);
 
         execl(RETROARCH, "retroarch",
               "--config", CONFIG,
@@ -246,12 +257,35 @@ bool launchGame(const Game& game) {
     bool haveFirstChord = false;
     bool requestedExit = false;
     bool childReaped = false;
+    auto nextNetworkSample = std::chrono::steady_clock::now() +
+        std::chrono::seconds(1);
 
     auto firstChord = std::chrono::steady_clock::time_point{};
     int status = 0;
 
     while (!childReaped) {
         if (reapChild(child, status, childReaped))
+            break;
+
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= nextNetworkSample) {
+            networkDiagnostics.record("during_game", child);
+            nextNetworkSample = now + std::chrono::seconds(1);
+        }
+
+        KiddosControl::Event controlEvent;
+        while (controls.receive(controlEvent)) {
+            if (controlEvent.kind == KiddosControl::EventKind::Home) {
+                requestedExit = true;
+                std::puts("KiddOS: Home gesture requested game exit");
+                break;
+            }
+            // RetroArch owns the full-screen display. The hardware control
+            // message is consumed here; in-game visual OSD is not wired in
+            // this release because the stock remote-command protocol is not
+            // validated for local-only control.
+        }
+        if (requestedExit)
             break;
 
         pollfd pfd{};
@@ -330,6 +364,8 @@ bool launchGame(const Game& game) {
 
     if (requestedExit)
         stopRetroArch(child, status, childReaped);
+
+    networkDiagnostics.record("after_game", child);
 
     if (!childReaped)
         return false;

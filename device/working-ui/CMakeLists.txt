@@ -41,17 +41,6 @@ set(KIDDOS_SOURCES
     services/MusicLauncher.cpp
     services/TVShowLauncher.cpp
     services/GameLauncher.cpp
-    services/MultiplayerCatalog.cpp
-    services/MultiplayerInventory.cpp
-    services/MultiplayerNetwork.cpp
-    services/MultiplayerSession.cpp
-    services/MultiplayerWifiOwnership.cpp
-    services/MultiplayerLauncher.cpp
-    services/MultiplayerWorkflow.cpp
-    services/PlayerAddressAllocator.cpp
-    services/PlayerRegistrationProtocol.cpp
-    services/PlayerRegistrationHandler.cpp
-    services/PlayerRegistrationUdp.cpp
     services/BatteryService.cpp
     services/WifiService.cpp
     services/PowerService.cpp

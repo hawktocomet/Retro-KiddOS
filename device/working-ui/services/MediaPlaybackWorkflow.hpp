@@ -3,6 +3,8 @@
 
 #pragma once
 
+namespace KiddosControl { class HardwareControlChannel; }
+
 namespace KiddosServices {
 
 class MediaPlaybackWorkflow {
@@ -13,8 +15,10 @@ public:
     bool hasMovie(int selectedIndex) const;
     bool hasTVShow(int selectedIndex) const;
 
-    bool launchMovie(int selectedIndex) const;
-    bool launchTVShow(int selectedIndex) const;
+    bool launchMovie(int selectedIndex,
+                     KiddosControl::HardwareControlChannel& controls) const;
+    bool launchTVShow(int selectedIndex,
+                      KiddosControl::HardwareControlChannel& controls) const;
 };
 
 } // namespace KiddosServices

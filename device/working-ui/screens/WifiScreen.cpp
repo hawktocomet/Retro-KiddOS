@@ -84,6 +84,7 @@ void drawWifiSettings(UI& ui) {
         drawTextAt(r, ui.footerFont, ui.wifi.listMessage,
                      (720 - messageWidth) / 2, 665, muted);
     }
+    drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }
 
@@ -225,5 +226,6 @@ void drawWifiPassword(UI& ui) {
         "D-PAD MOVE   A SELECT   B DELETE/BACK   START CONNECT",
         555, muted);
     drawBattery(ui);
+    drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }
