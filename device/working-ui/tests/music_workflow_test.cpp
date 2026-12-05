@@ -102,7 +102,6 @@ bool queryMusicPlaybackState(MusicPlaybackState& state) {
     state.hasDuration = true;
     return true;
 }
-bool seekMusic(double amount) { position = std::max(0.0, position + amount); return true; }
 }
 
 int main() {
@@ -207,7 +206,7 @@ int main() {
 
     resetPlayback();
     MusicWorkflow noRepeatWorkflow;
-    noRepeatWorkflow.setPlaybackOptions(false, false);
+    noRepeatWorkflow.setLegacyPlaybackDefaults(false, false);
     check(noRepeatWorkflow.playTrack(0, 0),
           "starts a playlist with repeat disabled");
     isPlaying = false;
@@ -218,6 +217,28 @@ int main() {
     check(!noRepeatWorkflow.advanceIfFinished() &&
           noRepeatWorkflow.currentTrackIndex() == -1,
           "repeat-off playback ends after the final track");
+
+    resetPlayback();
+    MusicWorkflow optionsWorkflow;
+    check(optionsWorkflow.playTrack(1, 0),
+          "starts a separate playlist before preference persistence checks");
+    check(!optionsWorkflow.shuffleEnabled() &&
+          optionsWorkflow.repeatPlaylistEnabled(),
+          "shuffle defaults off and repeat defaults on");
+    check(optionsWorkflow.toggleShuffle() &&
+          optionsWorkflow.shuffleEnabled(),
+          "child player toggles shuffle on");
+    check(optionsWorkflow.toggleRepeatPlaylist() &&
+          !optionsWorkflow.repeatPlaylistEnabled(),
+          "child player toggles repeat off");
+    optionsWorkflow.stop();
+    resetPlayback();
+    MusicWorkflow restoredOptionsWorkflow;
+    check(restoredOptionsWorkflow.playTrack(1, 0) &&
+          restoredOptionsWorkflow.shuffleEnabled() &&
+          !restoredOptionsWorkflow.repeatPlaylistEnabled(),
+          "shuffle and repeat preferences persist for their playlist");
+    restoredOptionsWorkflow.stop();
 
     std::filesystem::remove_all(stateDirectory);
 

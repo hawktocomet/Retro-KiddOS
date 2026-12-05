@@ -5,6 +5,7 @@
 #include "GamePlatform.hpp"
 #include "GameProgressStore.hpp"
 #include "GameAssistanceStore.hpp"
+#include "GameLaunchProfile.hpp"
 
 #include <cerrno>
 #include <chrono>
@@ -190,29 +191,8 @@ bool createRuntimeProfile(const std::string& baseProfile,
         std::to_string(static_cast<long long>(getpid())) + ".cfg";
     std::ofstream output(path, std::ios::trunc);
     if (!output) return false;
-    output << profile << "\n"
-           << "savestate_auto_load = \""
-           << (progress.autoLoad ? "true" : "false") << "\"\n"
-           << "savestate_auto_save = \""
-           << (progress.autoSave ? "true" : "false") << "\"\n"
-           << "savestate_auto_index = \"false\"\n"
-           << "block_sram_overwrite = \"true\"\n";
-    if (assistance.compatible) {
-        std::string path = assistance.databasePath.string();
-        std::string escaped;
-        escaped.reserve(path.size());
-        for (char c : path) {
-            if (c == '\\' || c == '"') escaped.push_back('\\');
-            escaped.push_back(c);
-        }
-        output << "cheat_database_path = \"" << escaped << "\"\n"
-               << "apply_cheats_after_load = \""
-               << (assistance.applyAfterLoad ? "true" : "false")
-               << "\"\n";
-    } else {
-        output << "cheat_database_path = \"/storage/.config/kiddos/disabled-cheats\"\n"
-               << "apply_cheats_after_load = \"false\"\n";
-    }
+    output << KiddosGames::buildRuntimeProfileConfig(
+        profile, progress, assistance);
     output.flush();
     if (!output) {
         output.close();
@@ -302,7 +282,7 @@ bool launchGame(const Game& game,
     KiddosGames::GameAssistanceStore assistanceStore;
     const auto assistance = assistanceStore.prepareLaunch(game.rom, core);
     if (assistance.applyAfterLoad) {
-        std::printf("KiddOS: applying parent-selected game assistance\n");
+        std::printf("KiddOS: preparing selected game assistance for launch\n");
         std::fflush(stdout);
     }
 

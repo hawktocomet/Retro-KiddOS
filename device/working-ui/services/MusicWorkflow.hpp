@@ -19,9 +19,12 @@ public:
     bool advanceIfFinished();
 
     bool togglePause();
-    bool seek(double seconds);
     bool updatePlaybackState();
-    void setPlaybackOptions(bool shuffle, bool repeatPlaylist);
+    void setLegacyPlaybackDefaults(bool shuffle, bool repeatPlaylist);
+    bool toggleShuffle();
+    bool toggleRepeatPlaylist();
+    bool shuffleEnabled() const { return shuffle_; }
+    bool repeatPlaylistEnabled() const { return repeatPlaylist_; }
     void stop();
 
     int currentPlaylistIndex() const { return currentPlaylist_; }
@@ -39,6 +42,9 @@ public:
 private:
     bool moveTrack(int direction);
     bool buildOrder(int playlistIndex, int firstTrack);
+    bool loadPlaybackOptions(int playlistIndex, bool& shuffle,
+                             bool& repeatPlaylist) const;
+    bool savePlaybackOptions() const;
     void clearResumeBookmark(int playlistIndex) const;
     void clearPlayback();
 
@@ -49,6 +55,8 @@ private:
     int playbackOrderCursor_ = -1;
     bool shuffle_ = false;
     bool repeatPlaylist_ = true;
+    bool legacyShuffle_ = false;
+    bool legacyRepeatPlaylist_ = true;
     MusicPlaybackState playbackState_;
 };
 

@@ -46,7 +46,7 @@ public:
     bool openGameProgress();
     void moveGameProgressSelection(int delta);
     bool applyGameProgressSelection();
-    bool resetSelectedGameProgress();
+    bool resetSelectedResumePoint();
     int gameProgressSelection() const;
     KiddosGames::ProgressMode selectedGameProgressMode() const;
     const std::string& selectedProgressGameName() const;

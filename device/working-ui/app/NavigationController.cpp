@@ -31,9 +31,19 @@ NavigationController::NavigationController(NavigationContext context)
 NavigationCommand NavigationController::handleAction(KiddosInput::Action action) {
     switch (action) {
         case KiddosInput::Action::PreviousSection:
-            if (context_.navigation.current() == Screen::NowPlaying) {
+            if (context_.navigation.current() == Screen::NowPlaying ||
+                context_.navigation.current() == Screen::MusicPlaylist) {
                 const bool changed =
                     context_.musicPlayback.previousTrack(context_.ui);
+                if (changed && context_.navigation.current() == Screen::MusicPlaylist) {
+                    auto& selection = context_.ui.mediaBrowser->musicTracks;
+                    selection.selectedRow = context_.musicPlayback.currentTrackIndex();
+                    selection.scrollOffset =
+                        KiddosUI::CollectionGrid::pageStart(selection.selectedRow);
+                    refreshMusicTrackArtwork(context_.ui,
+                        context_.ui.mediaBrowser->musicPlaylistIndex,
+                        selection.scrollOffset, selection.selectedRow);
+                }
                 if (!changed && context_.musicPlayback.currentTrackIndex() >= 0)
                     SDL_Delay(1200);
             } else if (context_.navigation.current() ==
@@ -42,9 +52,19 @@ NavigationCommand NavigationController::handleAction(KiddosInput::Action action)
             } else pageCollection(-1);
             break;
         case KiddosInput::Action::NextSection:
-            if (context_.navigation.current() == Screen::NowPlaying) {
+            if (context_.navigation.current() == Screen::NowPlaying ||
+                context_.navigation.current() == Screen::MusicPlaylist) {
                 const bool changed =
                     context_.musicPlayback.nextTrack(context_.ui);
+                if (changed && context_.navigation.current() == Screen::MusicPlaylist) {
+                    auto& selection = context_.ui.mediaBrowser->musicTracks;
+                    selection.selectedRow = context_.musicPlayback.currentTrackIndex();
+                    selection.scrollOffset =
+                        KiddosUI::CollectionGrid::pageStart(selection.selectedRow);
+                    refreshMusicTrackArtwork(context_.ui,
+                        context_.ui.mediaBrowser->musicPlaylistIndex,
+                        selection.scrollOffset, selection.selectedRow);
+                }
                 if (!changed && context_.musicPlayback.currentTrackIndex() >= 0)
                     SDL_Delay(1200);
             } else if (context_.navigation.current() ==
@@ -60,6 +80,12 @@ NavigationCommand NavigationController::handleAction(KiddosInput::Action action)
         case KiddosInput::Action::Right: handleRight(); break;
         case KiddosInput::Action::Start: handleStart(); break;
         case KiddosInput::Action::ParentSettings: handleParentSettings(); break;
+        case KiddosInput::Action::MusicRepeat:
+            if (context_.navigation.current() == Screen::NowPlaying &&
+                context_.musicPlayback.toggleRepeatPlaylist())
+                context_.ui.musicRepeatEnabled =
+                    context_.musicPlayback.repeatPlaylistEnabled();
+            break;
         case KiddosInput::Action::None: break;
     }
     return NavigationCommand::None;
@@ -287,14 +313,6 @@ NavigationCommand NavigationController::handleConfirm() {
                 context_.parentCenter.playMode() ==
                     KiddosLibrary::PlayMode::Direct)
                 screen = Screen::ParentCenter;
-        } else if (context_.parentCenter.category() ==
-                       KiddosLibrary::Category::Music &&
-                   context_.parentCenter.librarySelection() == 2) {
-            context_.parentCenter.toggleMusicShuffle();
-        } else if (context_.parentCenter.category() ==
-                       KiddosLibrary::Category::Music &&
-                   context_.parentCenter.librarySelection() == 3) {
-            context_.parentCenter.toggleMusicRepeatPlaylist();
         } else if (context_.parentCenter.assignSelected()) {
             if (context_.parentCenter.playMode() ==
                 KiddosLibrary::PlayMode::Direct)
@@ -313,7 +331,7 @@ NavigationCommand NavigationController::handleConfirm() {
     } else if (screen == Screen::ParentGameAssistance) {
         context_.parentCenter.toggleSelectedCheat();
     } else if (screen == Screen::ConfirmGameProgressReset) {
-        if (context_.parentCenter.resetSelectedGameProgress())
+        if (context_.parentCenter.resetSelectedResumePoint())
             screen = Screen::ParentLibrary;
     } else if (screen == Screen::WifiSettings) {
         if (ui.wifi.selectedRow == 0) {
@@ -339,8 +357,7 @@ void NavigationController::handleUp() {
     UI& ui = context_.ui;
 
     if (screen == Screen::MusicPlaylist) {
-        context_.musicBrowser.moveTrackSelection(
-            *ui.mediaBrowser, KiddosServices::musicPlaylists(), -1);
+        moveMusicTrackGrid(-2);
     } else if (screen == Screen::NowPlaying) {
         const int playlist = context_.musicPlayback.currentPlaylistIndex();
         const int track = context_.musicPlayback.currentTrackIndex();
@@ -348,9 +365,12 @@ void NavigationController::handleUp() {
             ui.mediaBrowser->musicPlaylistIndex = playlist;
             ui.mediaBrowser->music.selectedRow = playlist;
             ui.mediaBrowser->musicTracks.selectedRow = track;
-            ui.mediaBrowser->musicTracks.scrollOffset = std::max(0, track - 7);
+            ui.mediaBrowser->musicTracks.scrollOffset =
+                KiddosUI::CollectionGrid::pageStart(track);
             ui.mediaBrowser->musicTrackListFromNowPlaying = true;
-            screen = Screen::MusicPlaylist;
+            refreshMusicTrackArtwork(ui, playlist,
+                ui.mediaBrowser->musicTracks.scrollOffset, track);
+            context_.navigation.show(Screen::MusicPlaylist);
         }
     } else if (screen == Screen::Home) {
         context_.homeGrid.moveUp();
@@ -392,19 +412,7 @@ void NavigationController::handleDown() {
     UI& ui = context_.ui;
 
     if (screen == Screen::MusicPlaylist) {
-        context_.musicBrowser.moveTrackSelection(
-            *ui.mediaBrowser, KiddosServices::musicPlaylists(), 1);
-    } else if (screen == Screen::NowPlaying) {
-        const int playlist = context_.musicPlayback.currentPlaylistIndex();
-        const int track = context_.musicPlayback.currentTrackIndex();
-        if (playlist >= 0 && track >= 0) {
-            ui.mediaBrowser->musicPlaylistIndex = playlist;
-            ui.mediaBrowser->music.selectedRow = playlist;
-            ui.mediaBrowser->musicTracks.selectedRow = track;
-            ui.mediaBrowser->musicTracks.scrollOffset = std::max(0, track - 7);
-            ui.mediaBrowser->musicTrackListFromNowPlaying = true;
-            screen = Screen::MusicPlaylist;
-        }
+        moveMusicTrackGrid(2);
     } else if (screen == Screen::Home) {
         context_.homeGrid.moveDown();
     } else if (screen == Screen::Music) {
@@ -445,8 +453,7 @@ void NavigationController::handleLeft() {
     UI& ui = context_.ui;
 
     if (screen == Screen::MusicPlaylist) {
-        context_.musicBrowser.moveTrackSelection(
-            *ui.mediaBrowser, KiddosServices::musicPlaylists(), -1);
+        moveMusicTrackGrid(-1);
     } else if (screen == Screen::Home) {
         context_.homeGrid.moveLeft();
     } else if (screen == Screen::Music) {
@@ -473,8 +480,7 @@ void NavigationController::handleRight() {
     UI& ui = context_.ui;
 
     if (screen == Screen::MusicPlaylist) {
-        context_.musicBrowser.moveTrackSelection(
-            *ui.mediaBrowser, KiddosServices::musicPlaylists(), 1);
+        moveMusicTrackGrid(1);
     } else if (screen == Screen::Home) {
         context_.homeGrid.moveRight();
     } else if (screen == Screen::Music) {
@@ -617,10 +623,27 @@ void NavigationController::handleStart() {
 }
 
 void NavigationController::handleParentSettings() {
+    if (context_.navigation.current() == Screen::NowPlaying) {
+        if (context_.musicPlayback.toggleShuffle())
+            context_.ui.musicShuffleEnabled =
+                context_.musicPlayback.shuffleEnabled();
+        return;
+    }
     if (context_.navigation.current() != Screen::ParentLibrary)
         return;
     if (context_.parentCenter.openGameProgress())
         context_.navigation.show(Screen::ParentGameProgress);
+}
+
+void NavigationController::moveMusicTrackGrid(int direction) {
+    UI& ui = context_.ui;
+    auto& selection = ui.mediaBrowser->musicTracks;
+    const int oldPage = selection.scrollOffset;
+    context_.musicBrowser.moveTrackSelection(
+        *ui.mediaBrowser, KiddosServices::musicPlaylists(), direction);
+    if (oldPage != selection.scrollOffset)
+        refreshMusicTrackArtwork(ui, ui.mediaBrowser->musicPlaylistIndex,
+            selection.scrollOffset, context_.musicPlayback.currentTrackIndex());
 }
 
 void NavigationController::handleHat(std::uint8_t value) {

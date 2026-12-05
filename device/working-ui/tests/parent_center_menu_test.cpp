@@ -118,15 +118,15 @@ int main() {
           "empty library keeps the mode row at the top");
 
     parent.openCategory(Category::Music);
-    check(parent.libraryItemOffset() == 4,
-          "music settings add shuffle and repeat rows before playlist items");
+    check(parent.libraryItemOffset() == 2,
+          "music collection uses the same spacious mode and clear rows");
     parent.openLibrary();
     parent.moveLibrary(3);
-    check(parent.librarySelection() == 3,
-          "music settings rows are navigable in an empty playlist library");
+    check(parent.librarySelection() == 1,
+          "empty music library clamps after the two parent settings rows");
     parent.moveLibrary(1);
-    check(parent.librarySelection() == 3,
-          "empty music library clamps after its four parent settings rows");
+    check(parent.librarySelection() == 1,
+          "empty music library does not expose phantom configuration rows");
     parent.openCategory(Category::Games);
     check(parent.libraryItemOffset() == 2,
           "non-music categories retain only mode and clear rows");

@@ -4,6 +4,7 @@
 #include "UI.hpp"
 #include "ArtworkGrid.hpp"
 #include "../services/MusicCatalog.hpp"
+#include "../services/MusicArtworkResolver.hpp"
 
 
 #include <algorithm>
@@ -11,9 +12,6 @@
 #include <cstring>
 #include <cmath>
 #include <string>
-#include <cerrno>
-#include <sys/wait.h>
-#include <unistd.h>
 
 #include "../services/GameCatalog.hpp"
 #include "../services/BatteryService.hpp"
@@ -414,7 +412,7 @@ void drawSimplePanel(SDL_Renderer* r) {
     SDL_RenderClear(r);
 }
 
-void drawKiddosHeader(UI& ui) {
+void drawKiddosHeader(UI& ui, bool showNavigationHints) {
     SDL_Renderer* r = ui.renderer;
     const SDL_Color muted = {155, 177, 215, 255};
 
@@ -426,6 +424,11 @@ void drawKiddosHeader(UI& ui) {
     constexpr int brandTextX = 120;
     drawText(r, ui.heading, brandTextX + ui.heading.w / 2,
              52 - ui.heading.h / 2);
+
+    if (!showNavigationHints) {
+        drawBattery(ui);
+        return;
+    }
 
     int moveTextWidth = 0, moveTextHeight = 0;
     int selectTextWidth = 0, selectTextHeight = 0;
@@ -456,8 +459,10 @@ void drawKiddosHeader(UI& ui) {
 }
 
 void drawCollectionHeader(UI& ui, const char* category,
-                          int firstIndex, int itemCount) {
-    drawKiddosHeader(ui);
+                          int firstIndex, int itemCount,
+                          const char* backHint,
+                          bool showNavigationHints) {
+    drawKiddosHeader(ui, showNavigationHints);
     const int last = std::min(itemCount,
         firstIndex + KiddosUI::kArtworkGridPageSize);
     const std::string title = category ? category : "COLLECTION";
@@ -468,7 +473,8 @@ void drawCollectionHeader(UI& ui, const char* category,
     } else {
         label += "NO ITEMS";
     }
-    label += "  |  B HOME";
+    label += "  |  ";
+    label += backHint ? backHint : "B HOME";
     if (ui.collectionHeaderValue != label || !ui.collectionHeader.texture) {
         destroyText(ui.collectionHeader);
         ui.collectionHeader = makeText(ui.renderer, ui.footerFont,
@@ -603,42 +609,11 @@ bool loadMusicArtwork(UI& ui, const std::string& path) {
         ui.musicArtwork = nullptr;
     }
 
-    constexpr const char* output = "/tmp/kiddos-now-playing-cover.jpg";
-    unlink(output);
-
-    const pid_t pid = fork();
-    if (pid < 0) {
-        std::perror("KiddOS: artwork fork");
-        return false;
-    }
-    if (pid == 0) {
-        execlp("ffmpeg", "ffmpeg", "-y", "-loglevel", "error",
-               "-i", path.c_str(), "-an", "-map", "0:v:0",
-               "-frames:v", "1",
-               "-vf",
-               "scale=360:360:force_original_aspect_ratio=decrease,"
-               "pad=360:360:(ow-iw)/2:(oh-ih)/2",
-               "-q:v", "3", output, static_cast<char*>(nullptr));
-        _exit(127);
-    }
-
-    int status = 0;
-    while (waitpid(pid, &status, 0) < 0) {
-        if (errno == EINTR) continue;
-        unlink(output);
-        return false;
-    }
-
-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
-        unlink(output);
-        return false;
-    }
-
-    ui.musicArtwork = IMG_LoadTexture(ui.renderer, output);
-    unlink(output);
+    if (path.empty()) return false;
+    ui.musicArtwork = IMG_LoadTexture(ui.renderer, path.c_str());
     if (!ui.musicArtwork) {
-        std::fprintf(stderr, "KiddOS: embedded album art unavailable: %s\n",
-                     IMG_GetError());
+        std::fprintf(stderr, "KiddOS: music artwork unavailable (%s): %s\n",
+                     path.c_str(), IMG_GetError());
         return false;
     }
     return true;
@@ -660,6 +635,12 @@ void closeUI(UI& ui) {
     destroyText(ui.musicNowPlayingCount);
     destroyText(ui.musicNowPlayingPlaying);
     destroyText(ui.musicNowPlayingPaused);
+    destroyText(ui.musicNowPlayingSection);
+    destroyText(ui.musicTrackSelectionFooter);
+    destroyText(ui.musicShuffleOn);
+    destroyText(ui.musicShuffleOff);
+    destroyText(ui.musicRepeatOn);
+    destroyText(ui.musicRepeatOff);
     destroyText(ui.musicNowPlayingFooter);
     destroyText(ui.musicNowPlayingFooter2);
     if (ui.musicArtwork) SDL_DestroyTexture(ui.musicArtwork);
@@ -815,6 +796,38 @@ void refreshMediaArtwork(UI& ui) {
     replaceHomeArtwork(3, shows.empty() ? std::string() : shows[0].artwork);
 }
 
+void refreshMusicTrackArtwork(UI& ui, int playlistIndex,
+                              int firstIndex, int playingTrack) {
+    const auto& playlists = KiddosServices::musicPlaylists();
+    const KiddosMusicPlaylist* playlist =
+        playlistIndex >= 0 && playlistIndex < static_cast<int>(playlists.size())
+            ? &playlists[static_cast<std::size_t>(playlistIndex)] : nullptr;
+    for (int cell = 0; cell < 4; ++cell) {
+        if (ui.musicImages[cell]) SDL_DestroyTexture(ui.musicImages[cell]);
+        ui.musicImages[cell] = nullptr;
+        destroyText(ui.musicLabels[cell]);
+        const int index = firstIndex + cell;
+        if (!playlist || index < 0 ||
+            index >= static_cast<int>(playlist->tracks.size()))
+            continue;
+
+        const auto& track = playlist->tracks[static_cast<std::size_t>(index)];
+        const std::string artwork = KiddosServices::resolveMusicTrackArtwork(
+            track, playlist->artwork);
+        if (!artwork.empty())
+            ui.musicImages[cell] = IMG_LoadTexture(
+                ui.renderer, artwork.c_str());
+        if (!ui.musicImages[cell] && !playlist->artwork.empty() &&
+            artwork != playlist->artwork)
+            ui.musicImages[cell] = IMG_LoadTexture(
+                ui.renderer, playlist->artwork.c_str());
+
+        std::string caption = std::to_string(index + 1) + ". " + track.title;
+        if (index == playingTrack) caption = "PLAYING  " + caption;
+        ui.musicLabels[cell] = makeArtworkCaption(ui, caption);
+    }
+}
+
 bool openUI(UI& ui) {
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK | SDL_INIT_EVENTS) != 0) {
         std::fprintf(stderr, "KiddOS: SDL init failed: %s\n", SDL_GetError());
@@ -931,7 +944,7 @@ bool openUI(UI& ui) {
         "D-PAD MOVE   A PLAY   B BACK   START MENU", muted);
     ui.musicNowPlayingPlaylist = makeText(ui.renderer, ui.footerFont,
         "", muted);
-    ui.musicNowPlayingTitle = makeText(ui.renderer, ui.labelFont,
+    ui.musicNowPlayingTitle = makeText(ui.renderer, ui.headingFont,
         "", white);
     ui.musicNowPlayingArtist = makeText(ui.renderer, ui.footerFont,
         "", muted);
@@ -943,10 +956,22 @@ bool openUI(UI& ui) {
         "PLAYING", {110,230,160,255});
     ui.musicNowPlayingPaused = makeText(ui.renderer, ui.footerFont,
         "PAUSED", {255,210,110,255});
+    ui.musicNowPlayingSection = makeText(ui.renderer, ui.footerFont,
+        "NOW PLAYING", {155,177,215,255});
+    ui.musicTrackSelectionFooter = makeText(ui.renderer, ui.footerFont,
+        "A PLAY   B NOW PLAYING   L/R PREVIOUS/NEXT", muted);
+    ui.musicShuffleOn = makeText(ui.renderer, ui.footerFont,
+        "SHUFFLE ON", {110,230,160,255});
+    ui.musicShuffleOff = makeText(ui.renderer, ui.footerFont,
+        "SHUFFLE OFF", {155,177,215,255});
+    ui.musicRepeatOn = makeText(ui.renderer, ui.footerFont,
+        "REPEAT ON", {110,230,160,255});
+    ui.musicRepeatOff = makeText(ui.renderer, ui.footerFont,
+        "REPEAT OFF", {155,177,215,255});
     ui.musicNowPlayingFooter = makeText(ui.renderer, ui.footerFont,
-        "A PLAY/PAUSE   D-PAD TAP TRACK   HOLD TO SEEK", muted);
+        "A PLAY/PAUSE   B HOME   UP TRACKS", muted);
     ui.musicNowPlayingFooter2 = makeText(ui.renderer, ui.footerFont,
-        "L/R PREVIOUS/NEXT   UP/DOWN TRACK LIST   B HOME", muted);
+        "L PREVIOUS   R NEXT   X SHUFFLE   Y REPEAT", muted);
     ui.homeSubtitle = makeText(ui.renderer, ui.footerFont,
         "CHOOSE SOMETHING TO PLAY", muted);
     ui.homeLabels[0] = makeText(ui.renderer, ui.labelFont, "GAMES", white);

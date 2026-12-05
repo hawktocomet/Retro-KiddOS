@@ -46,6 +46,10 @@ fs::path bookmarkPath(const KiddosMusicPlaylist& playlist) {
     return stateDirectory() / (stableId(playlist.path) + ".conf");
 }
 
+fs::path optionsPath(const KiddosMusicPlaylist& playlist) {
+    return stateDirectory() / (stableId(playlist.path) + ".options");
+}
+
 bool readBookmark(const KiddosMusicPlaylist& playlist, Bookmark& bookmark) {
     std::ifstream in(bookmarkPath(playlist));
     std::string magic;
@@ -106,6 +110,8 @@ bool MusicWorkflow::restoreCurrentTrack() {
 
             currentPlaylist_ = static_cast<int>(playlistIndex);
             currentTrack_ = static_cast<int>(trackIndex);
+            (void)loadPlaybackOptions(currentPlaylist_, shuffle_,
+                                      repeatPlaylist_);
             buildOrder(currentPlaylist_, currentTrack_);
             updatePlaybackState();
             return true;
@@ -139,10 +145,20 @@ bool MusicWorkflow::playTrack(int playlistIndex, int trackIndex) {
         return true;
     }
 
+    bool nextShuffle = shuffle_;
+    bool nextRepeat = repeatPlaylist_;
+    if (playlistIndex != currentPlaylist_)
+        (void)loadPlaybackOptions(playlistIndex, nextShuffle, nextRepeat);
+
     const double startPosition =
         playlistIndex == currentPlaylist_ && currentPath_ == track.path
             ? 0.0 : resumePositionSeconds(playlistIndex, trackIndex);
     if (!launchMusic(track, startPosition)) return false;
+
+    if (playlistIndex != currentPlaylist_) {
+        shuffle_ = nextShuffle;
+        repeatPlaylist_ = nextRepeat;
+    }
 
     if (playlistIndex != currentPlaylist_ || playbackOrder_.empty())
         buildOrder(playlistIndex, trackIndex);
@@ -208,12 +224,6 @@ bool MusicWorkflow::togglePause() {
     return pauseMusic();
 }
 
-bool MusicWorkflow::seek(double seconds) {
-    if (!seekMusic(seconds)) return false;
-    updatePlaybackState();
-    return true;
-}
-
 bool MusicWorkflow::updatePlaybackState() {
     MusicPlaybackState next;
     if (!queryMusicPlaybackState(next)) return false;
@@ -221,9 +231,31 @@ bool MusicWorkflow::updatePlaybackState() {
     return true;
 }
 
-void MusicWorkflow::setPlaybackOptions(bool shuffle, bool repeatPlaylist) {
-    shuffle_ = shuffle;
-    repeatPlaylist_ = repeatPlaylist;
+void MusicWorkflow::setLegacyPlaybackDefaults(
+    bool shuffle, bool repeatPlaylist) {
+    legacyShuffle_ = shuffle;
+    legacyRepeatPlaylist_ = repeatPlaylist;
+}
+
+bool MusicWorkflow::toggleShuffle() {
+    if (!currentPlaylist()) return false;
+    shuffle_ = !shuffle_;
+    if (!savePlaybackOptions()) {
+        shuffle_ = !shuffle_;
+        return false;
+    }
+    if (currentTrack_ >= 0) buildOrder(currentPlaylist_, currentTrack_);
+    return true;
+}
+
+bool MusicWorkflow::toggleRepeatPlaylist() {
+    if (!currentPlaylist()) return false;
+    repeatPlaylist_ = !repeatPlaylist_;
+    if (!savePlaybackOptions()) {
+        repeatPlaylist_ = !repeatPlaylist_;
+        return false;
+    }
+    return true;
 }
 
 void MusicWorkflow::stop() {
@@ -301,6 +333,58 @@ void MusicWorkflow::clearResumeBookmark(int playlistIndex) const {
     std::error_code error;
     fs::remove(bookmarkPath(playlists[static_cast<std::size_t>(playlistIndex)]),
                 error);
+}
+
+bool MusicWorkflow::loadPlaybackOptions(
+    int playlistIndex, bool& shuffle, bool& repeatPlaylist) const {
+    const auto& playlists = musicPlaylists();
+    if (playlistIndex < 0 || playlistIndex >= static_cast<int>(playlists.size()))
+        return false;
+    std::ifstream input(optionsPath(
+        playlists[static_cast<std::size_t>(playlistIndex)]));
+    std::string magic;
+    char loadedShuffle = '\0';
+    char loadedRepeat = '\0';
+    if (!std::getline(input, magic) || magic != "KIDDOS_MUSIC_OPTIONS_V1" ||
+        !(input >> loadedShuffle >> loadedRepeat) ||
+        (loadedShuffle != '0' && loadedShuffle != '1') ||
+        (loadedRepeat != '0' && loadedRepeat != '1')) {
+        shuffle = legacyShuffle_;
+        repeatPlaylist = legacyRepeatPlaylist_;
+        return false;
+    }
+    shuffle = loadedShuffle == '1';
+    repeatPlaylist = loadedRepeat == '1';
+    return true;
+}
+
+bool MusicWorkflow::savePlaybackOptions() const {
+    const auto* playlist = currentPlaylist();
+    if (!playlist) return false;
+    const fs::path target = optionsPath(*playlist);
+    std::error_code error;
+    fs::create_directories(target.parent_path(), error);
+    if (error) return false;
+    fs::path temporary = target;
+    temporary += ".tmp";
+    {
+        std::ofstream output(temporary, std::ios::trunc);
+        if (!output) return false;
+        output << "KIDDOS_MUSIC_OPTIONS_V1\n"
+               << (shuffle_ ? '1' : '0') << ' '
+               << (repeatPlaylist_ ? '1' : '0') << '\n';
+        if (!output) {
+            output.close();
+            fs::remove(temporary, error);
+            return false;
+        }
+    }
+    fs::rename(temporary, target, error);
+    if (error) {
+        fs::remove(temporary, error);
+        return false;
+    }
+    return true;
 }
 
 bool MusicWorkflow::buildOrder(int playlistIndex, int firstTrack) {

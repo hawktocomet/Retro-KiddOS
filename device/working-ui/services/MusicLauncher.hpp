@@ -24,5 +24,4 @@ bool resumeMusic();
 bool musicPaused();
 bool musicPlaying();
 bool queryMusicPlaybackState(MusicPlaybackState& state);
-bool seekMusic(double seconds);
 }

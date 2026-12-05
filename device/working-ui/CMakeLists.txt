@@ -38,12 +38,14 @@ set(KIDDOS_SOURCES
     services/MediaPlaybackWorkflow.cpp
     services/MusicWorkflow.cpp
     services/MusicCatalog.cpp
+    services/MusicArtworkResolver.cpp
     services/TVShowCatalog.cpp
     services/MusicLauncher.cpp
     services/TVShowLauncher.cpp
     services/GameLauncher.cpp
     services/GameProgressStore.cpp
     services/GameAssistanceStore.cpp
+    services/GameLaunchProfile.cpp
     services/BatteryService.cpp
     services/WifiService.cpp
     services/PowerService.cpp

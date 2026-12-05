@@ -47,12 +47,12 @@ int main() {
           "new playlist resets track selection");
 
     state.musicTracks.selectedRow = 12;
-    state.musicTracks.scrollOffset = 5;
+    state.musicTracks.scrollOffset = 12;
     check(controller.openSelectedPlaylist(state, playlists),
           "reopen same playlist");
     check(state.musicTracks.selectedRow == 12 &&
-              state.musicTracks.scrollOffset == 5,
-          "same playlist preserves track selection");
+              state.musicTracks.scrollOffset == 12,
+          "same playlist preserves the selected four-item page");
 
     state.music.selectedRow = 1;
     check(controller.openSelectedPlaylist(state, playlists),
@@ -62,7 +62,7 @@ int main() {
           "switching playlist resets track selection");
 
     state.musicTracks.selectedRow = 19;
-    state.musicTracks.scrollOffset = 15;
+    state.musicTracks.scrollOffset = 16;
     check(controller.openSelectedPlaylist(state, playlists),
           "reopen shorter playlist");
     check(state.musicTracks.selectedRow == 2 &&
@@ -79,15 +79,24 @@ int main() {
     state.musicPlaylistIndex = 3;
     state.musicTracks.selectedRow = 0;
     state.musicTracks.scrollOffset = 0;
-    controller.moveTrackSelection(state, playlists, 12);
-    check(state.musicTracks.selectedRow == 12 &&
-              state.musicTracks.scrollOffset == 5,
-          "track movement scrolls selection into view");
-
-    controller.moveTrackSelection(state, playlists, 100);
-    check(state.musicTracks.selectedRow == 19 &&
-              state.musicTracks.scrollOffset == 12,
-          "track movement clamps at end");
+    controller.moveTrackSelection(state, playlists, 1);
+    check(state.musicTracks.selectedRow == 1 &&
+              state.musicTracks.scrollOffset == 0,
+          "right selects the neighbor within the artwork grid page");
+    controller.moveTrackSelection(state, playlists, 2);
+    check(state.musicTracks.selectedRow == 3,
+          "down preserves the column in the artwork grid");
+    controller.moveTrackSelection(state, playlists, 1);
+    check(state.musicTracks.selectedRow == 6 &&
+              state.musicTracks.scrollOffset == 4,
+          "right at the edge advances a page while preserving its row");
+    controller.moveTrackSelection(state, playlists, -1);
+    check(state.musicTracks.selectedRow == 3 &&
+              state.musicTracks.scrollOffset == 0,
+          "left at the edge returns to the prior page and same row");
+    controller.moveTrackSelection(state, playlists, 2);
+    check(state.musicTracks.selectedRow == 3,
+          "incomplete final row does not select a missing track");
 
     state.musicPlaylistIndex = -1;
     controller.moveTrackSelection(state, playlists, 1);

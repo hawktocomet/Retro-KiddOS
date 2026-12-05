@@ -338,21 +338,6 @@ bool queryMusicPlaybackState(MusicPlaybackState& state) {
     return true;
 }
 
-bool seekMusic(double seconds) {
-    if (musicPid <= 0 || paused || !std::isfinite(seconds) ||
-        seconds == 0.0 || seconds < -600.0 || seconds > 600.0)
-        return false;
-    char amount[64];
-    std::snprintf(amount, sizeof(amount), "%.3f", seconds);
-    const std::string command =
-        "{\"command\":[\"seek\",\"" + std::string(amount) +
-        "\",\"relative+exact\"],\"request_id\":" +
-        std::to_string(nextRequestId++) + "}";
-    std::string response;
-    return sendMusicCommand(command, &response) &&
-           response.find("success") != std::string::npos;
-}
-
 bool musicPaused() {
     return musicPid > 0 && paused;
 }

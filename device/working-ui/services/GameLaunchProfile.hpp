@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 hawktocomet
+#pragma once
+
+#include "GameAssistanceStore.hpp"
+#include "GameProgressStore.hpp"
+
+#include <string>
+
+namespace KiddosGames {
+
+// Returns the per-launch RetroArch config with every KiddOS-managed key
+// present exactly once, so the safety overlay cannot shadow runtime values.
+std::string buildRuntimeProfileConfig(
+    const std::string& baseProfile,
+    const ProgressLaunch& progress,
+    const AssistanceLaunch& assistance);
+
+} // namespace KiddosGames

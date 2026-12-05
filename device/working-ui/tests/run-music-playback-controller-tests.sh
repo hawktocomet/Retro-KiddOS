@@ -13,6 +13,7 @@ read -r -a SDL_CFLAGS <<< "$(pkg-config --cflags sdl2 SDL2_image SDL2_ttf)"
     "$SCRIPT_DIR/music_playback_controller_test.cpp" \
     "$SCRIPT_DIR/../app/MusicPlaybackController.cpp" \
     "$SCRIPT_DIR/../services/MusicWorkflow.cpp" \
+    "$SCRIPT_DIR/../services/MusicArtworkResolver.cpp" \
     -o "$TEMP_DIR/music-playback-controller-test"
 
 "$TEMP_DIR/music-playback-controller-test"

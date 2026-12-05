@@ -301,16 +301,16 @@ bool ProgressStore::recordSuccessfulExit(
     return writeMetadata(id, rom, core, automaticStatePath(launch.statePath));
 }
 
-bool ProgressStore::reset(const std::filesystem::path& rom) const {
+bool ProgressStore::resetAutomaticResumePoint(
+    const std::filesystem::path& rom) const {
     const auto id = identity(rom);
     if (id.empty()) return false;
-    const auto state = statePathFor(rom);
+    const auto automaticState = automaticStatePath(statePathFor(rom));
     std::error_code error;
     std::filesystem::create_directories(configRoot_, error);
     if (error) return false;
     bool success = true;
-    for (const auto& path : {
-             state, automaticStatePath(state), metadataPath(id)}) {
+    for (const auto& path : {automaticState, metadataPath(id)}) {
         error.clear();
         if (std::filesystem::exists(path, error) && !error) {
             std::filesystem::remove(path, error);

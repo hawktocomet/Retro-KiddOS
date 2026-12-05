@@ -76,7 +76,6 @@ bool queryMusicPlaybackState(MusicPlaybackState& state) {
     state.hasDuration = true;
     return true;
 }
-bool seekMusic(double) { return true; }
 } // namespace KiddosServices
 
 Text makeText(SDL_Renderer*, TTF_Font*, const char* value, SDL_Color) {

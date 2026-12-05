@@ -244,8 +244,6 @@ void drawParentLibrary(UI& ui, const ParentCenterController& parentCenter) {
         drawTextAt(r, ui.labelFont, "SLOT FILE UNAVAILABLE - NO CHANGES SAVED",
                      75, 240, {255,115,115,255});
     } else {
-        const bool musicCategory = parentCenter.category() ==
-            KiddosLibrary::Category::Music;
         SDL_Rect modeRow{32, 138, 656, 48};
         if (parentCenter.librarySelection() == 0) {
             SDL_SetRenderDrawColor(r, 42, 58, 88, 255);
@@ -270,33 +268,13 @@ void drawParentLibrary(UI& ui, const ParentCenterController& parentCenter) {
             chooseMode ? "CLEAR APPROVED COLLECTION" : "CLEAR DIRECT PLAY ITEM",
             52, 205, {255,190,110,255});
 
-        const int firstItemY = musicCategory ? 354 : 248;
-        const int rowStep = musicCategory ? 92 : 96;
-        const int rowHeight = musicCategory ? 84 : 92;
-        if (musicCategory) {
-            for (int row = 0; row < 2; ++row) {
-                const int selection = row + 2;
-                const int y = 246 + row * 52;
-                SDL_Rect settingRow{32, y, 656, 46};
-                SDL_SetRenderDrawColor(r,
-                    parentCenter.librarySelection() == selection ? 42 : 28,
-                    parentCenter.librarySelection() == selection ? 58 : 38,
-                    parentCenter.librarySelection() == selection ? 88 : 68,
-                    255);
-                drawParentRoundedRect(r, settingRow, 10);
-                const std::string label = row == 0
-                    ? std::string("SHUFFLE: ") +
-                        (parentCenter.musicShuffle() ? "ON" : "OFF")
-                    : std::string("REPEAT PLAYLIST: ") +
-                        (parentCenter.musicRepeatPlaylist() ? "ON" : "OFF");
-                drawTextAt(r, ui.labelFont, label + "     A TO CHANGE",
-                           52, y + 11, {245,248,255,255});
-            }
-        }
+        constexpr int firstItemY = 248;
+        constexpr int rowStep = 96;
+        constexpr int rowHeight = 92;
 
         const auto& items = parentCenter.items();
         const int scroll = parentCenter.libraryScroll();
-        const int visibleRows = musicCategory ? 3 : 4;
+        constexpr int visibleRows = 4;
 
         for (int row = 0; row < visibleRows; ++row) {
             const int itemIndex = scroll + row;
@@ -336,7 +314,7 @@ void drawParentLibrary(UI& ui, const ParentCenterController& parentCenter) {
                 drawParentRoundedRect(r, line, 12);
             }
 
-            const int thumbnailSize = musicCategory ? 76 : 84;
+            constexpr int thumbnailSize = 84;
             SDL_Rect thumbnail{48, y + 4, thumbnailSize, thumbnailSize};
             SDL_SetRenderDrawColor(r, 12, 18, 42, 255);
             SDL_RenderFillRect(r, &thumbnail);
@@ -382,7 +360,7 @@ void drawParentLibrary(UI& ui, const ParentCenterController& parentCenter) {
                 title += "...";
             }
 
-            drawTextAt(r, ui.parentLibraryFont, title, 152, y + (musicCategory ? 16 : 25),
+            drawTextAt(r, ui.parentLibraryFont, title, 152, y + 25,
                          {245,248,255,255});
             std::string status;
             const int order = parentCenter.approvedOrder(*item);
@@ -403,7 +381,7 @@ void drawParentLibrary(UI& ui, const ParentCenterController& parentCenter) {
                     (system ? system->title : item->platform.c_str()) +
                     std::string("   CORE: ") + item->requiredCore;
             }
-            drawTextAt(r, ui.footerFont, status, 152, y + (musicCategory ? 48 : 58),
+            drawTextAt(r, ui.footerFont, status, 152, y + 58,
                        {155,177,215,255});
         }
 
@@ -424,7 +402,7 @@ void drawParentLibrary(UI& ui, const ParentCenterController& parentCenter) {
             "UP/DOWN BROWSE   A SELECT / TOGGLE   L/R ORDER   B BACK",
             72, 688, {155,177,215,255});
         if (parentCenter.category() == KiddosLibrary::Category::Games)
-            drawTextAt(r, ui.footerFont, "X GAME PROGRESS SETTINGS",
+            drawTextAt(r, ui.footerFont, "X INDIVIDUAL GAME SETTINGS",
                        430, 654, {155,190,230,255});
     }
 
@@ -446,7 +424,7 @@ void drawParentGameProgress(
     const char* labels[] = {
         "RESUME AUTOMATIC PROGRESS",
         "FRESH START",
-        "RESET THIS GAME'S PROGRESS",
+        "RESET RESUME POINT",
         parentCenter.easyMode() ? "EASY MODE: ON" : "EASY MODE: OFF",
         "CONFIGURE GAME ASSISTANCE"
     };
@@ -469,6 +447,9 @@ void drawParentGameProgress(
                    row == 2 ? SDL_Color{255,190,110,255}
                             : SDL_Color{245,248,255,255});
     }
+    drawTextAt(r, ui.footerFont,
+        "REMOVES ONLY AUTOMATIC RESUME DATA; NATIVE SAVES ARE KEPT.",
+        82, 590, {190,195,210,255});
     drawTextAt(r, ui.footerFont, "A SELECT   B BACK", 270, 660,
                {190,195,210,255});
     drawHardwareNotice(ui);
@@ -538,13 +519,13 @@ void drawParentGameProgressResetConfirm(
     SDL_Renderer* r = ui.renderer;
     drawSimplePanel(r);
     drawKiddosHeader(ui);
-    drawTextAt(r, ui.headingFont, "RESET GAME PROGRESS?", 52, 128,
+    drawTextAt(r, ui.headingFont, "RESET RESUME POINT?", 52, 128,
                {255,190,110,255});
     drawTextAt(r, ui.parentLibraryFont,
                parentCenter.selectedProgressGameName(), 52, 208,
                {245,248,255,255});
     drawTextAt(r, ui.labelFont,
-               "ONLY THIS GAME'S AUTOMATIC SAVE STATE WILL BE REMOVED.",
+               "ONLY THIS GAME'S AUTOMATIC RESUME STATE WILL BE REMOVED.",
                52, 302, {245,248,255,255});
     drawTextAt(r, ui.labelFont,
                "IN-GAME NATIVE SAVES WILL BE KEPT.",

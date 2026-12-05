@@ -94,6 +94,7 @@ private:
     void handleRight();
     void handleStart();
     void moveCollection(int direction);
+    void moveMusicTrackGrid(int direction);
     void pageCollection(int direction);
     void beginPinChange();
     void cancelPinChange();

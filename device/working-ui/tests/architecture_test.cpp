@@ -27,7 +27,8 @@ int main() {
     using KiddosInput::Action;
     check(KiddosInput::fromJoystickButton(0) == Action::Back, "B maps to Back");
     check(KiddosInput::fromJoystickButton(1) == Action::Confirm, "A maps to Confirm");
-    check(KiddosInput::fromJoystickButton(3) == Action::None, "Y has no action");
+    check(KiddosInput::fromJoystickButton(3) == Action::MusicRepeat,
+          "Y toggles playlist repeat in Now Playing");
     check(KiddosInput::fromJoystickButton(4) == Action::PreviousSection, "L maps to previous section");
     check(KiddosInput::fromJoystickButton(5) == Action::NextSection, "R maps to next section");
     check(KiddosInput::fromJoystickButton(8) == Action::Up, "D-pad up mapping");
@@ -36,7 +37,7 @@ int main() {
     check(KiddosInput::fromJoystickButton(11) == Action::Right, "D-pad right mapping");
     check(KiddosInput::fromJoystickButton(13) == Action::Start, "Start mapping");
     check(KiddosInput::fromJoystickButton(2) == Action::ParentSettings,
-          "X maps to the parent-only game progress action");
+          "X opens individual game settings in Parent Center");
 
     KiddosNavigation::Navigation navigation;
     check(navigation.current() == KiddosNavigation::Home, "navigation starts at Home");

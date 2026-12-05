@@ -439,6 +439,7 @@ AssistanceLaunch GameAssistanceStore::prepareLaunch(
 
     std::ostringstream text;
     text << "cheats = " << game.cheats.size() << "\n\n";
+    const bool easyModeEnabled = easyMode();
     bool selected = false;
     for (std::size_t index = 0; index < game.cheats.size(); ++index) {
         const auto& cheat = game.cheats[index];
@@ -447,12 +448,13 @@ AssistanceLaunch GameAssistanceStore::prepareLaunch(
              << "cheat" << index << "_code = \""
              << escapeConfig(cheat.code) << "\"\n"
              << "cheat" << index << "_enable = "
-             << (cheat.enabled ? "true" : "false") << "\n\n";
+             << (cheat.enabled && easyModeEnabled ? "true" : "false")
+             << "\n\n";
         selected = selected || cheat.enabled;
     }
     if (!writeAtomic(autoFile, text.str())) return {};
     launch.compatible = true;
-    launch.applyAfterLoad = easyMode() && selected;
+    launch.applyAfterLoad = easyModeEnabled && selected;
     return launch;
 }
 

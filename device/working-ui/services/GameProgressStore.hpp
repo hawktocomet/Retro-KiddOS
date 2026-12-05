@@ -33,7 +33,7 @@ public:
     bool recordSuccessfulExit(const std::filesystem::path& rom,
                               const std::filesystem::path& core,
                               const ProgressLaunch& launch) const;
-    bool reset(const std::filesystem::path& rom) const;
+    bool resetAutomaticResumePoint(const std::filesystem::path& rom) const;
 
     std::filesystem::path statePathFor(
         const std::filesystem::path& rom) const;

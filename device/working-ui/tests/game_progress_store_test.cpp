@@ -59,7 +59,7 @@ int main() {
     assert(!unverified.autoLoad && !unverified.autoSave);
     assert(unverified.preserveExistingState);
 
-    assert(store.reset(romA));
+    assert(store.resetAutomaticResumePoint(romA));
     launchA = store.prepare(romA, core);
     assert(launchA.autoLoad && launchA.autoSave);
     writeFile(autoStateA, std::string(4096, 'B'));
@@ -73,7 +73,7 @@ int main() {
     assert(!changedState.autoLoad && !changedState.autoSave);
     assert(changedState.preserveExistingState);
 
-    assert(store.reset(romA));
+    assert(store.resetAutomaticResumePoint(romA));
     writeFile(autoStateA, std::string(4096, 'D'));
     assert(store.recordSuccessfulExit(romA, core, launchA));
     writeFile(core, "core version 2");
@@ -81,7 +81,7 @@ int main() {
     assert(!changedCore.autoLoad && !changedCore.autoSave);
     assert(changedCore.preserveExistingState);
 
-    assert(store.reset(romA));
+    assert(store.resetAutomaticResumePoint(romA));
     auto revisionA = store.prepare(romA, core);
     writeFile(autoStateA, std::string(4096, 'F'));
     assert(store.recordSuccessfulExit(romA, core, revisionA));
@@ -90,16 +90,22 @@ int main() {
     assert(!changedRom.autoLoad && !changedRom.autoSave);
     assert(changedRom.preserveExistingState);
 
+    const auto stateFileA = store.statePathFor(romA);
+    writeFile(stateFileA, "manual state must be preserved");
+    const auto metadataA = configRoot /
+        (stateFileA.stem().string() + ".state.meta");
     const auto nativeSave = fs::path(romA.string() + ".srm");
     const auto stateB = store.statePathFor(romB);
     writeFile(nativeSave, "native save");
     const auto autoStateB = stateB.parent_path() /
         (stateB.stem().string() + ".auto");
     writeFile(autoStateB, std::string(4096, 'E'));
-    assert(store.reset(romA));
+    assert(store.resetAutomaticResumePoint(romA));
+    assert(fs::exists(stateFileA));
     assert(fs::exists(nativeSave));
     assert(fs::exists(autoStateB));
     assert(!fs::exists(autoStateA));
+    assert(!fs::exists(metadataA));
 
     fs::remove_all(root);
     return 0;

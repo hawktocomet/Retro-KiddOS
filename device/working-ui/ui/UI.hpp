@@ -46,10 +46,16 @@ struct UI {
     Text musicNowPlayingPlaylist, musicNowPlayingTitle, musicNowPlayingArtist;
     Text musicNowPlayingTimes, musicNowPlayingCount;
     Text musicNowPlayingPlaying, musicNowPlayingPaused;
+    Text musicNowPlayingSection;
+    Text musicTrackSelectionFooter;
+    Text musicShuffleOn, musicShuffleOff;
+    Text musicRepeatOn, musicRepeatOff;
     Text musicNowPlayingFooter, musicNowPlayingFooter2;
     SDL_Texture* musicArtwork = nullptr;
     double musicProgress = 0.0;
     bool musicProgressKnown = false;
+    bool musicShuffleEnabled = false;
+    bool musicRepeatEnabled = true;
     SDL_Texture* parentLibraryImages[4] = {};
     std::string parentLibraryArtworkPaths[4];
     SDL_Texture* parentSlotImages[4] = {};
@@ -85,9 +91,11 @@ void drawTextAt(SDL_Renderer* renderer, TTF_Font* font,
                   const std::string& value, int x, int y, SDL_Color color);
 void drawBattery(UI& ui);
 void drawHardwareNotice(UI& ui);
-void drawKiddosHeader(UI& ui);
+void drawKiddosHeader(UI& ui, bool showNavigationHints = true);
 void drawCollectionHeader(UI& ui, const char* category,
-                          int firstIndex, int itemCount);
+                          int firstIndex, int itemCount,
+                          const char* backHint = "B HOME",
+                          bool showNavigationHints = true);
 void drawSimplePanel(SDL_Renderer* renderer);
 
 bool openUI(UI& ui);
@@ -110,6 +118,8 @@ void updateBattery(UI& ui);
 void updateSelectedGameText(UI& ui, int selected);
 void refreshGameArtwork(UI& ui);
 void refreshMediaArtwork(UI& ui);
+void refreshMusicTrackArtwork(UI& ui, int playlistIndex,
+                              int firstIndex, int playingTrack);
 
 void drawHome(UI& ui, int selected);
 void drawUI(UI& ui, int selected);

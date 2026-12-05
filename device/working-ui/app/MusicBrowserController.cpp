@@ -4,6 +4,7 @@
 #include "MusicBrowserController.hpp"
 
 #include "../navigation/LibraryGrid.hpp"
+#include "../navigation/CollectionGrid.hpp"
 
 #include <algorithm>
 #include <array>
@@ -12,7 +13,6 @@
 namespace KiddosApp {
 
 namespace {
-constexpr int kVisibleRows = 8;
 }
 
 void MusicBrowserController::moveSelection(
@@ -25,17 +25,9 @@ void MusicBrowserController::moveSelection(
         return;
     }
 
-    selection.selectedRow = std::clamp(
-        selection.selectedRow + delta, 0, count - 1);
-
-    if (selection.selectedRow < selection.scrollOffset)
-        selection.scrollOffset = selection.selectedRow;
-
-    if (selection.selectedRow >= selection.scrollOffset + kVisibleRows)
-        selection.scrollOffset = selection.selectedRow - kVisibleRows + 1;
-
-    selection.scrollOffset = std::clamp(
-        selection.scrollOffset, 0, std::max(0, count - kVisibleRows));
+    KiddosUI::CollectionGrid::move(selection.selectedRow, count, delta);
+    selection.scrollOffset =
+        KiddosUI::CollectionGrid::pageStart(selection.selectedRow);
 }
 
 void MusicBrowserController::movePlaylistSelection(
@@ -97,9 +89,9 @@ bool MusicBrowserController::openSelectedPlaylist(
     } else {
         state.musicTracks.selectedRow = std::clamp(
             state.musicTracks.selectedRow, 0, trackCount - 1);
-        state.musicTracks.scrollOffset = std::clamp(
-            state.musicTracks.scrollOffset, 0,
-            std::max(0, trackCount - kVisibleRows));
+        state.musicTracks.scrollOffset =
+            KiddosUI::CollectionGrid::pageStart(
+                state.musicTracks.selectedRow);
     }
 
     return true;

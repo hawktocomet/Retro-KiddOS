@@ -101,7 +101,7 @@ void ParentCenterController::moveSlot(int rowDelta, int columnDelta) {
 
 void ParentCenterController::moveLibrary(int delta) {
     const int offset = libraryItemOffset();
-    const int visibleRows = category_ == KiddosLibrary::Category::Music ? 3 : 4;
+    const int visibleRows = 4;
     const int total = static_cast<int>(items_.size()) + offset;
     librarySelection_ = std::clamp(librarySelection_ + delta, 0, total - 1);
 
@@ -254,7 +254,7 @@ bool ParentCenterController::moveApprovedItem(int direction) {
     librarySelection_ = libraryItemOffset() + static_cast<int>(targetIndex);
     if (static_cast<int>(targetIndex) < libraryScroll_)
         libraryScroll_ = static_cast<int>(targetIndex);
-    const int visibleRows = category_ == KiddosLibrary::Category::Music ? 3 : 4;
+    const int visibleRows = 4;
     if (static_cast<int>(targetIndex) >= libraryScroll_ + visibleRows)
         libraryScroll_ = static_cast<int>(targetIndex) - visibleRows + 1;
     return true;
@@ -319,9 +319,9 @@ bool ParentCenterController::applyGameProgressSelection() {
     return true;
 }
 
-bool ParentCenterController::resetSelectedGameProgress() {
+bool ParentCenterController::resetSelectedResumePoint() {
     return !progressGamePath_.empty() &&
-           progressStore_.reset(progressGamePath_);
+           progressStore_.resetAutomaticResumePoint(progressGamePath_);
 }
 
 int ParentCenterController::gameProgressSelection() const {
@@ -437,7 +437,7 @@ int ParentCenterController::slotSelection() const { return slotSelection_; }
 int ParentCenterController::librarySelection() const { return librarySelection_; }
 int ParentCenterController::libraryScroll() const { return libraryScroll_; }
 int ParentCenterController::libraryItemOffset() const {
-    return category_ == KiddosLibrary::Category::Music ? 4 : 2;
+    return 2;
 }
 bool ParentCenterController::musicShuffle() const {
     return experience_.musicShuffle;

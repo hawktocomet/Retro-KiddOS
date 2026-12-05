@@ -28,14 +28,17 @@ public:
     bool nextTrack(UI& ui);
     bool advanceIfFinished(UI& ui);
     bool togglePause(UI& ui);
-    bool seek(double seconds);
+    bool toggleShuffle();
+    bool toggleRepeatPlaylist();
     bool updateProgress(UI& ui);
     void stopAndRemember(UI& ui);
     int resumeTrackIndex(int playlistIndex) const;
     int currentPlaylistIndex() const;
     bool playing() const;
     bool paused() const;
-    void setPlaybackOptions(bool shuffle, bool repeatPlaylist);
+    void setLegacyPlaybackDefaults(bool shuffle, bool repeatPlaylist);
+    bool shuffleEnabled() const;
+    bool repeatPlaylistEnabled() const;
 
     KiddosNavigation::Screen closeIfPlaybackEnded(
         KiddosNavigation::Screen currentScreen) const;

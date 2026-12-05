@@ -4,6 +4,8 @@
 #include "MusicPlaybackController.hpp"
 
 #include "../services/MusicWorkflow.hpp"
+#include "../services/MusicArtworkResolver.hpp"
+#include "../navigation/CollectionGrid.hpp"
 #include "../ui/UI.hpp"
 
 #include <algorithm>
@@ -54,16 +56,21 @@ bool MusicPlaybackController::refreshResources(UI& ui, bool updateArtwork) {
     if (!playlist || !track) return false;
 
     if (updateArtwork) {
-        loadMusicArtwork(ui, playlist->artwork.empty()
-            ? track->path : playlist->artwork);
+        const std::string artwork = KiddosServices::resolveMusicTrackArtwork(
+            *track, playlist->artwork);
+        if (!loadMusicArtwork(ui, artwork) &&
+            artwork != playlist->artwork)
+            (void)loadMusicArtwork(ui, playlist->artwork);
     }
+    ui.musicShuffleEnabled = workflow_.shuffleEnabled();
+    ui.musicRepeatEnabled = workflow_.repeatPlaylistEnabled();
 
     constexpr SDL_Color muted = {155, 177, 215, 255};
     constexpr SDL_Color white = {245, 248, 255, 255};
     replaceText(ui.musicNowPlayingPlaylist, ui, ui.footerFont,
                 "PLAYLIST / ALBUM: " + playlist->title,
                 muted, displayedPlaylist_);
-    replaceText(ui.musicNowPlayingTitle, ui, ui.labelFont,
+    replaceText(ui.musicNowPlayingTitle, ui, ui.headingFont,
                 track->title, white, displayedTitle_);
 
     char count[48];
@@ -83,12 +90,18 @@ bool MusicPlaybackController::playPlaylist(
     state.music.selectedRow = playlistIndex;
     state.musicPlaylistIndex = playlistIndex;
     state.musicTracks.selectedRow = trackIndex;
-    state.musicTracks.scrollOffset = std::max(0, trackIndex - 7);
+    state.musicTracks.scrollOffset = KiddosUI::CollectionGrid::pageStart(trackIndex);
     return true;
 }
 
 bool MusicPlaybackController::playSelectedTrack(
     UI& ui, int playlistIndex, int trackIndex) {
+    const bool sameTrack =
+        playlistIndex == workflow_.currentPlaylistIndex() &&
+        trackIndex == workflow_.currentTrackIndex() &&
+        !workflow_.currentPath().empty();
+    if (sameTrack && workflow_.playing() && !workflow_.paused())
+        return refreshResources(ui, false);
     const bool resuming =
         playlistIndex == workflow_.currentPlaylistIndex() &&
         trackIndex == workflow_.currentTrackIndex() &&
@@ -122,8 +135,10 @@ bool MusicPlaybackController::togglePause(UI& ui) {
     return changed;
 }
 
-bool MusicPlaybackController::seek(double seconds) {
-    return workflow_.seek(seconds);
+bool MusicPlaybackController::toggleShuffle() { return workflow_.toggleShuffle(); }
+
+bool MusicPlaybackController::toggleRepeatPlaylist() {
+    return workflow_.toggleRepeatPlaylist();
 }
 
 bool MusicPlaybackController::updateProgress(UI& ui) {
@@ -133,7 +148,7 @@ bool MusicPlaybackController::updateProgress(UI& ui) {
     if (track) {
         const std::string title = playback.trackTitle.empty()
             ? track->title : playback.trackTitle;
-        replaceText(ui.musicNowPlayingTitle, ui, ui.labelFont,
+        replaceText(ui.musicNowPlayingTitle, ui, ui.headingFont,
                     title, {245,248,255,255}, displayedTitle_);
     }
     std::string metadata = playback.artist;
@@ -169,7 +184,8 @@ void MusicPlaybackController::stopAndRemember(UI& ui) {
         ui.mediaBrowser->music.selectedRow = playlistIndex;
         ui.mediaBrowser->musicPlaylistIndex = playlistIndex;
         ui.mediaBrowser->musicTracks.selectedRow = trackIndex;
-        ui.mediaBrowser->musicTracks.scrollOffset = std::max(0, trackIndex - 7);
+        ui.mediaBrowser->musicTracks.scrollOffset =
+            KiddosUI::CollectionGrid::pageStart(trackIndex);
     }
     workflow_.stop();
 }
@@ -186,9 +202,17 @@ int MusicPlaybackController::currentTrackIndex() const {
     return workflow_.currentTrackIndex();
 }
 
-void MusicPlaybackController::setPlaybackOptions(
+void MusicPlaybackController::setLegacyPlaybackDefaults(
     bool shuffle, bool repeatPlaylist) {
-    workflow_.setPlaybackOptions(shuffle, repeatPlaylist);
+    workflow_.setLegacyPlaybackDefaults(shuffle, repeatPlaylist);
+}
+
+bool MusicPlaybackController::shuffleEnabled() const {
+    return workflow_.shuffleEnabled();
+}
+
+bool MusicPlaybackController::repeatPlaylistEnabled() const {
+    return workflow_.repeatPlaylistEnabled();
 }
 
 bool MusicPlaybackController::playing() const { return workflow_.playing(); }
@@ -196,7 +220,8 @@ bool MusicPlaybackController::paused() const { return workflow_.paused(); }
 
 KiddosNavigation::Screen MusicPlaybackController::closeIfPlaybackEnded(
     KiddosNavigation::Screen currentScreen) const {
-    if (currentScreen == KiddosNavigation::NowPlaying &&
+    if ((currentScreen == KiddosNavigation::NowPlaying ||
+         currentScreen == KiddosNavigation::MusicPlaylist) &&
         !workflow_.playing() && !workflow_.paused())
         return KiddosNavigation::Home;
     return currentScreen;

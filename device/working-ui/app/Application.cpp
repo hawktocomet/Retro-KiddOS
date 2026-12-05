@@ -5,7 +5,6 @@
 #include "ParentCenter.hpp"
 #include "MusicBrowserController.hpp"
 #include "MusicPlaybackController.hpp"
-#include "MusicSeekGesture.hpp"
 #include "PinScreenController.hpp"
 #include "NavigationController.hpp"
 #include "CatalogRefreshController.hpp"
@@ -100,7 +99,7 @@ int Application::run() {
         std::fprintf(stderr, "KiddOS: hardware control events unavailable.\n");
     if (!parentCenter.initialize())
         std::fprintf(stderr, "KiddOS: native Parent Center slots unavailable or invalid.\n");
-    musicPlaybackController.setPlaybackOptions(
+    musicPlaybackController.setLegacyPlaybackDefaults(
         parentCenter.musicShuffle(), parentCenter.musicRepeatPlaylist());
 
     if (!KiddosPin::initializePinStore("/storage/.config/kiddos")) {
@@ -166,7 +165,6 @@ int Application::run() {
         bool hardwareMusicActive = false;
         auto lastMusicHeartbeat = std::chrono::steady_clock::now();
         auto lastMusicProgressUpdate = std::chrono::steady_clock::now();
-        KiddosApp::MusicSeekGesture musicSeekGesture;
 
         while (running && !launch && !launchMovie && !launchTVShow) {
             KiddosControl::Event controlEvent;
@@ -184,7 +182,7 @@ int Application::run() {
                         ui.hardwareNotice = "USE B TO LEAVE PARENT SETTINGS";
                         ui.hardwareNoticeUntil = SDL_GetTicks() + 1600;
                     } else {
-                        if (screen == NowPlaying)
+                        if (screen == NowPlaying || screen == MusicPlaylist)
                             musicPlaybackController.stopAndRemember(ui);
                         screen = Home;
                         ui.hardwareNotice = "HOME";
@@ -212,14 +210,6 @@ int Application::run() {
                 }
 
                 if (event.type == SDL_JOYBUTTONDOWN) {
-                    if (screen == NowPlaying &&
-                        (event.jbutton.button == 10 ||
-                         event.jbutton.button == 11)) {
-                        musicSeekGesture.press(
-                            event.jbutton.button == 10 ? -1 : 1,
-                            KiddosApp::MusicSeekGesture::Clock::now());
-                        continue;
-                    }
                     const KiddosInput::Action inputAction =
                         KiddosInput::fromJoystickButton(event.jbutton.button);
                     switch (navigationController.handleAction(inputAction)) {
@@ -240,40 +230,16 @@ int Application::run() {
                     }
                 }
 
-                if (event.type == SDL_JOYBUTTONUP &&
-                    (event.jbutton.button == 10 ||
-                     event.jbutton.button == 11) &&
-                    screen == NowPlaying) {
-                    const auto action = musicSeekGesture.release(
-                        KiddosApp::MusicSeekGesture::Clock::now());
-                    if (action == KiddosApp::MusicSeekGesture::Action::PreviousTrack)
-                        musicPlaybackController.previousTrack(ui);
-                    else if (action == KiddosApp::MusicSeekGesture::Action::NextTrack)
-                        musicPlaybackController.nextTrack(ui);
-                    continue;
-                }
-
                 if (event.type == SDL_JOYHATMOTION) {
                     navigationController.handleHat(event.jhat.value);
                 }
             }
 
-            if (screen != NowPlaying) {
-                musicSeekGesture.cancel();
-            } else {
-                const auto action = musicSeekGesture.poll(
-                    KiddosApp::MusicSeekGesture::Clock::now());
-                if (action == KiddosApp::MusicSeekGesture::Action::SeekBackward &&
-                    musicPlaybackController.seek(-5.0))
-                    musicPlaybackController.updateProgress(ui);
-                else if (action == KiddosApp::MusicSeekGesture::Action::SeekForward &&
-                         musicPlaybackController.seek(5.0))
-                    musicPlaybackController.updateProgress(ui);
-            }
-
             // Keep the hardware service informed while Now Playing is active.
             const auto heartbeatNow = std::chrono::steady_clock::now();
-            if (running && screen == NowPlaying) {
+            const bool musicScreen =
+                screen == NowPlaying || screen == MusicPlaylist;
+            if (running && musicScreen) {
                 if (!hardwareMusicActive ||
                     heartbeatNow - lastMusicHeartbeat >=
                         std::chrono::seconds(5)) {
@@ -293,7 +259,7 @@ int Application::run() {
 
             // The double Start+Select exit chord is only active in Now Playing.
             if (gamepadChordMonitor.pollDoubleChord(
-                    running && screen == NowPlaying)) {
+                    running && (screen == NowPlaying || screen == MusicPlaylist))) {
                 musicPlaybackController.stopAndRemember(ui);
                 screen = Home;
             }
@@ -313,7 +279,14 @@ int Application::run() {
                     screen = Games;
             }
 
-            musicPlaybackController.advanceIfFinished(ui);
+            const bool trackAdvanced =
+                musicPlaybackController.advanceIfFinished(ui);
+            if (trackAdvanced && screen == MusicPlaylist) {
+                refreshMusicTrackArtwork(ui,
+                    musicPlaybackController.currentPlaylistIndex(),
+                    ui.mediaBrowser->musicTracks.scrollOffset,
+                    musicPlaybackController.currentTrackIndex());
+            }
             screen = musicPlaybackController.closeIfPlaybackEnded(screen);
 
             if (running && !launch && !launchMovie && !launchTVShow) {
@@ -345,9 +318,10 @@ int Application::run() {
                     KiddosLibrary::Category::TVShows) ==
                     KiddosLibrary::PlayMode::Choose;
 
-                musicPlaybackController.setPlaybackOptions(
-                    parentCenter.musicShuffle(),
-                    parentCenter.musicRepeatPlaylist());
+                ui.musicShuffleEnabled =
+                    musicPlaybackController.shuffleEnabled();
+                ui.musicRepeatEnabled =
+                    musicPlaybackController.repeatPlaylistEnabled();
 
                 if (screen == Home) drawHome(ui, homeSelected);
                 else if (screen == Games) drawUI(ui, selected);

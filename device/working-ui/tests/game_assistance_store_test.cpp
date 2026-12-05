@@ -127,6 +127,12 @@ int main(int argc, char** argv) {
     assert(disabledLaunch.compatible && !disabledLaunch.applyAfterLoad);
     assert(store.cheatsForRom(sample,
         KiddosGames::AssistanceFilter::Enabled).size() == 1);
+    std::ifstream disabledGenerated(generatedCheat);
+    const std::string disabledText(
+        (std::istreambuf_iterator<char>(disabledGenerated)),
+        std::istreambuf_iterator<char>());
+    assert(disabledText.find("cheat0_enable = false") != std::string::npos);
+    assert(disabledText.find("cheat1_enable = false") != std::string::npos);
     assert(!store.prepareLaunch(sample,
         "/usr/lib/libretro/mgba_libretro.so").compatible);
 
