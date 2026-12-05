@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 namespace KiddosUI {
 
 struct ArtworkTileRect {
@@ -15,6 +17,21 @@ struct ArtworkTileRect {
 constexpr int kArtworkGridPageSize = 4;
 constexpr int kArtworkGridWidth = 720;
 constexpr int kArtworkGridHeight = 720;
+constexpr std::uint32_t kArtworkPageTransitionMs = 130;
+constexpr int kArtworkPageTransitionPixels = 56;
+
+constexpr int artworkPageTransitionOffset(int direction,
+                                          std::uint32_t startedAt,
+                                          std::uint32_t now) {
+    const std::uint32_t elapsed = now - startedAt;
+    if ((direction != -1 && direction != 1) ||
+        elapsed >= kArtworkPageTransitionMs)
+        return 0;
+    const int remaining = static_cast<int>(
+        kArtworkPageTransitionMs - elapsed);
+    return direction * kArtworkPageTransitionPixels * remaining /
+        static_cast<int>(kArtworkPageTransitionMs);
+}
 
 constexpr ArtworkTileRect artworkGridTileRect(int cell) {
     switch (cell) {

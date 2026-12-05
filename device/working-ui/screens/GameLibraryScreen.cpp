@@ -17,14 +17,14 @@ void drawUI(UI& ui, int selected) {
     const auto& games = KiddosServices::games();
     const int pageStart = ui.mediaBrowser
         ? ui.mediaBrowser->games.scrollOffset : 0;
-    KiddosUI::ArtworkTileCaption captions[4]{};
-    for (int i = 0; i < 4; ++i)
-        captions[i] = {ui.slotLabels[i].texture,
-                       ui.slotLabels[i].w, ui.slotLabels[i].h};
+    const int slide = artworkPageOffset(ui);
     drawCollectionHeader(ui, "GAMES", pageStart,
                          static_cast<int>(games.size()));
-    KiddosUI::drawArtworkGrid(r, ui.images, captions, pageStart,
-        static_cast<int>(games.size()), selected, ui.homeSelectionFrame);
+    KiddosUI::drawArtworkGrid(r, ui.images, nullptr, pageStart,
+        static_cast<int>(games.size()), selected, ui.homeSelectionFrame,
+        slide);
+    KiddosUI::drawArtworkGridCategoryIcons(r, ui.homeIcons[0], pageStart,
+        static_cast<int>(games.size()), slide);
     drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 hawktocomet
 
 #include "../app/NavigationController.hpp"
+#include "../input/MusicStartGate.hpp"
 
 #include <cstdlib>
 #include <iostream>
@@ -24,9 +25,15 @@ int main() {
     using KiddosApp::NavigationCommand;
     using KiddosApp::NavigationController;
 
+    check(KiddosInput::fromJoystickButton(13) ==
+              KiddosInput::Action::Start,
+          "controller START button maps to the music track selector action");
+    check(KiddosInput::fromJoystickButton(8) == KiddosInput::Action::Up,
+          "controller D-pad remains a distinct direction action");
+
     const Screen eligible[] = {
         Screen::Home, Screen::Games, Screen::Movies, Screen::TVShows,
-        Screen::Music, Screen::MusicPlaylist,
+        Screen::Music,
         Screen::SelectedGame, Screen::GameInfo
     };
 
@@ -37,6 +44,7 @@ int main() {
     const Screen ineligible[] = {
         Screen::SystemMenu, Screen::PinEntry, Screen::ParentCenter,
         Screen::ParentSlots, Screen::ParentLibrary, Screen::NowPlaying,
+        Screen::MusicPlaylist,
         Screen::ParentGameProgress, Screen::ConfirmGameProgressReset,
         Screen::WifiSettings,
         Screen::WifiPassword, Screen::ConfirmShutdown
@@ -45,6 +53,22 @@ int main() {
     for (Screen screen : ineligible)
         check(!NavigationController::startMenuEligible(screen),
               "Start menu is blocked from a modal/parent screen");
+
+    KiddosInput::MusicStartGate musicStartGate;
+    const auto pressTime = KiddosInput::MusicStartGate::Clock::now();
+    musicStartGate.request(pressTime);
+    check(!musicStartGate.consumeIfReady(pressTime +
+              KiddosInput::MusicStartGate::kChordGrace -
+              std::chrono::milliseconds(1)),
+          "music Start waits briefly for a Start+Select chord");
+    check(musicStartGate.consumeIfReady(pressTime +
+              KiddosInput::MusicStartGate::kChordGrace),
+          "music Start opens track selection after the chord grace period");
+    musicStartGate.request(pressTime);
+    musicStartGate.cancel();
+    check(!musicStartGate.consumeIfReady(pressTime +
+              KiddosInput::MusicStartGate::kChordGrace),
+          "Start+Select chord cancels track selection");
 
     check(NavigationController::confirmationCommand(
               Screen::Movies, true) == NavigationCommand::LaunchMovie,

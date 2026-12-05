@@ -101,10 +101,9 @@ int main() {
     check(controller.playSelectedTrack(ui, 0, 0),
           "starts a selected track and refreshes Now Playing resources");
     check(madeText.size() >= 4 &&
-              madeText[0] == "PLAYLIST / ALBUM: Test Playlist" &&
-              madeText[1] == "Track One" &&
-              madeText[2] == "TRACK 1 OF 2",
-          "refreshes playlist, track, count, and progress labels on track changes");
+              madeText[0] == "Track One" &&
+              madeText[1] == "1 / 2",
+          "refreshes track, compact count, artist, and progress on track changes");
     check(std::find(madeText.begin(), madeText.end(),
                     "Test Artist  /  Test Album") != madeText.end(),
           "displays embedded artist and album metadata when available");

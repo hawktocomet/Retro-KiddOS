@@ -36,6 +36,10 @@ struct UI {
     Text movieLabels[4], tvLabels[4], musicLabels[4];
     Text collectionHeader;
     std::string collectionHeaderValue;
+    Text collectionBackHint;
+    std::string collectionBackHintValue;
+    std::uint32_t artworkTransitionStarted = 0;
+    int artworkTransitionDirection = 0;
     bool homeChooseMode[4] = {};
     Text slotLabels[4];
     Text homeLabels[4];
@@ -43,14 +47,12 @@ struct UI {
     Text homeSubtitle, movieSubtitle, movieFooter;
     Text tvSubtitle, tvFooter;
     Text musicSubtitle, musicFooter;
-    Text musicNowPlayingPlaylist, musicNowPlayingTitle, musicNowPlayingArtist;
+    Text musicNowPlayingTitle, musicNowPlayingArtist;
     Text musicNowPlayingTimes, musicNowPlayingCount;
-    Text musicNowPlayingPlaying, musicNowPlayingPaused;
     Text musicNowPlayingSection;
-    Text musicTrackSelectionFooter;
     Text musicShuffleOn, musicShuffleOff;
     Text musicRepeatOn, musicRepeatOff;
-    Text musicNowPlayingFooter, musicNowPlayingFooter2;
+    Text musicNowPlayingFooter;
     SDL_Texture* musicArtwork = nullptr;
     double musicProgress = 0.0;
     bool musicProgressKnown = false;
@@ -96,6 +98,8 @@ void drawCollectionHeader(UI& ui, const char* category,
                           int firstIndex, int itemCount,
                           const char* backHint = "B HOME",
                           bool showNavigationHints = true);
+void beginArtworkPageTransition(UI& ui, int direction);
+int artworkPageOffset(const UI& ui);
 void drawSimplePanel(SDL_Renderer* renderer);
 
 bool openUI(UI& ui);

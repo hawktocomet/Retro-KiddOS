@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cassert>
+#include <cstdint>
 
 int main() {
     using KiddosUI::artworkGridTileRect;
@@ -22,5 +23,11 @@ int main() {
     }
     const auto invalid = artworkGridTileRect(4);
     assert(invalid.width == 0 && invalid.height == 0);
+    assert(KiddosUI::kArtworkPageTransitionMs == 130);
+    assert(KiddosUI::artworkPageTransitionOffset(1, 100, 100) == 56);
+    assert(KiddosUI::artworkPageTransitionOffset(1, 100, 165) == 28);
+    assert(KiddosUI::artworkPageTransitionOffset(1, 100, 230) == 0);
+    assert(KiddosUI::artworkPageTransitionOffset(-1, 100, 100) == -56);
+    assert(KiddosUI::artworkPageTransitionOffset(1, UINT32_MAX - 40, 30) > 0);
     return 0;
 }

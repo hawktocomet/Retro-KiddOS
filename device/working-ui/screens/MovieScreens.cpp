@@ -11,15 +11,14 @@ void drawMovies(UI& ui) {
 
     const auto& movieList = KiddosServices::movies();
     const int pageStart = ui.mediaBrowser->movies.scrollOffset;
-    KiddosUI::ArtworkTileCaption captions[4]{};
-    for (int i = 0; i < 4; ++i)
-        captions[i] = {ui.movieLabels[i].texture,
-                       ui.movieLabels[i].w, ui.movieLabels[i].h};
+    const int slide = artworkPageOffset(ui);
     drawCollectionHeader(ui, "MOVIES", pageStart,
                          static_cast<int>(movieList.size()));
-    KiddosUI::drawArtworkGrid(r, ui.movieImages, captions, pageStart,
+    KiddosUI::drawArtworkGrid(r, ui.movieImages, nullptr, pageStart,
         static_cast<int>(movieList.size()),
-        ui.mediaBrowser->movies.selectedRow, ui.homeSelectionFrame);
+        ui.mediaBrowser->movies.selectedRow, ui.homeSelectionFrame, slide);
+    KiddosUI::drawArtworkGridCategoryIcons(r, ui.homeIcons[1], pageStart,
+        static_cast<int>(movieList.size()), slide);
     drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }

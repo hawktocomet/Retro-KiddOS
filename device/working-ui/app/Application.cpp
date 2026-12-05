@@ -11,6 +11,7 @@
 
 #include "../input/GamepadChordMonitor.hpp"
 #include "../input/HardwareControlChannel.hpp"
+#include "../input/MusicStartGate.hpp"
 #include "../navigation/CollectionGrid.hpp"
 #include "../services/HardwareServiceClient.hpp"
 
@@ -163,6 +164,7 @@ int Application::run() {
         });
 
         bool hardwareMusicActive = false;
+        KiddosInput::MusicStartGate musicStartGate;
         auto lastMusicHeartbeat = std::chrono::steady_clock::now();
         auto lastMusicProgressUpdate = std::chrono::steady_clock::now();
 
@@ -212,6 +214,12 @@ int Application::run() {
                 if (event.type == SDL_JOYBUTTONDOWN) {
                     const KiddosInput::Action inputAction =
                         KiddosInput::fromJoystickButton(event.jbutton.button);
+                    if (inputAction == KiddosInput::Action::Start &&
+                        screen == NowPlaying) {
+                        musicStartGate.request(
+                            KiddosInput::MusicStartGate::Clock::now());
+                        continue;
+                    }
                     switch (navigationController.handleAction(inputAction)) {
                         case KiddosApp::NavigationCommand::LaunchGame:
                             launch = true;
@@ -257,11 +265,20 @@ int Application::run() {
                 hardwareMusicActive = false;
             }
 
-            // The double Start+Select exit chord is only active in Now Playing.
-            if (gamepadChordMonitor.pollDoubleChord(
-                    running && (screen == NowPlaying || screen == MusicPlaylist))) {
+            // The double Start+Select exit chord remains active on both music screens.
+            const bool musicChordExit = gamepadChordMonitor.pollDoubleChord(
+                running && (screen == NowPlaying || screen == MusicPlaylist));
+            const bool musicChordActivated =
+                gamepadChordMonitor.consumeChordActivation();
+            if (musicChordExit) {
+                musicStartGate.cancel();
                 musicPlaybackController.stopAndRemember(ui);
                 screen = Home;
+            } else if (musicChordActivated || screen != NowPlaying) {
+                musicStartGate.cancel();
+            } else if (musicStartGate.consumeIfReady(
+                           KiddosInput::MusicStartGate::Clock::now())) {
+                navigationController.handleAction(KiddosInput::Action::Start);
             }
 
             // Apply presentation updates after a successful catalog reload.

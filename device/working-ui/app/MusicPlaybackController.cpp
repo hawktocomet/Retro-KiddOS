@@ -67,14 +67,11 @@ bool MusicPlaybackController::refreshResources(UI& ui, bool updateArtwork) {
 
     constexpr SDL_Color muted = {155, 177, 215, 255};
     constexpr SDL_Color white = {245, 248, 255, 255};
-    replaceText(ui.musicNowPlayingPlaylist, ui, ui.footerFont,
-                "PLAYLIST / ALBUM: " + playlist->title,
-                muted, displayedPlaylist_);
     replaceText(ui.musicNowPlayingTitle, ui, ui.headingFont,
                 track->title, white, displayedTitle_);
 
     char count[48];
-    std::snprintf(count, sizeof(count), "TRACK %d OF %zu",
+    std::snprintf(count, sizeof(count), "%d / %zu",
                   workflow_.currentTrackIndex() + 1, playlist->tracks.size());
     replaceText(ui.musicNowPlayingCount, ui, ui.footerFont,
                 count, muted, displayedCount_);

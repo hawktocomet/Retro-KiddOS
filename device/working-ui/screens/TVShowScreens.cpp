@@ -11,15 +11,14 @@ void drawTVShows(UI& ui) {
 
     const auto& shows = KiddosServices::tvShows();
     const int pageStart = ui.mediaBrowser->tvShows.scrollOffset;
-    KiddosUI::ArtworkTileCaption captions[4]{};
-    for (int i = 0; i < 4; ++i)
-        captions[i] = {ui.tvLabels[i].texture,
-                       ui.tvLabels[i].w, ui.tvLabels[i].h};
+    const int slide = artworkPageOffset(ui);
     drawCollectionHeader(ui, "TV SEASONS", pageStart,
                          static_cast<int>(shows.size()));
-    KiddosUI::drawArtworkGrid(r, ui.tvImages, captions, pageStart,
+    KiddosUI::drawArtworkGrid(r, ui.tvImages, nullptr, pageStart,
         static_cast<int>(shows.size()),
-        ui.mediaBrowser->tvShows.selectedRow, ui.homeSelectionFrame);
+        ui.mediaBrowser->tvShows.selectedRow, ui.homeSelectionFrame, slide);
+    KiddosUI::drawArtworkGridCategoryIcons(r, ui.homeIcons[3], pageStart,
+        static_cast<int>(shows.size()), slide);
     drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }

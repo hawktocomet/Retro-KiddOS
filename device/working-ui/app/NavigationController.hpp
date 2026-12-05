@@ -80,7 +80,6 @@ public:
                screen == Screen::Movies ||
                screen == Screen::TVShows ||
                screen == Screen::Music ||
-               screen == Screen::MusicPlaylist ||
                screen == Screen::SelectedGame ||
                screen == Screen::GameInfo;
     }

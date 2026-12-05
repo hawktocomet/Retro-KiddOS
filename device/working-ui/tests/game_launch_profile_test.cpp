@@ -63,6 +63,7 @@ int main(int argc, char** argv) {
         assert(countKey(active, key) == 1);
     assert(hasLine(active, "savestate_auto_load = \"true\""));
     assert(hasLine(active, "savestate_auto_save = \"true\""));
+    assert(hasLine(active, "savestate_auto_index = \"false\""));
     assert(hasLine(active,
         "cheat_database_path = \"/tmp/game assistance\""));
     assert(hasLine(active, "apply_cheats_after_load = \"true\""));
@@ -81,6 +82,7 @@ int main(int argc, char** argv) {
         assert(countKey(inactive, key) == 1);
     assert(hasLine(inactive, "savestate_auto_load = \"false\""));
     assert(hasLine(inactive, "savestate_auto_save = \"false\""));
+    assert(hasLine(inactive, "savestate_auto_index = \"false\""));
     assert(hasLine(inactive,
         "cheat_database_path = \"/storage/.config/kiddos/disabled-cheats\""));
     assert(hasLine(inactive, "apply_cheats_after_load = \"false\""));

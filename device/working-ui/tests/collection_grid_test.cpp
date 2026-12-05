@@ -38,6 +38,12 @@ int main() {
     selected = 7;
     check(KiddosUI::CollectionGrid::normalize(selected, 5) && selected == 4,
           "catalog shrink clamps a remembered selection safely");
+    selected = 6;
+    int rememberedPage = KiddosUI::CollectionGrid::pageStart(selected);
+    check(!KiddosUI::CollectionGrid::normalize(selected, 9) &&
+              selected == 6 && rememberedPage == 4 &&
+              KiddosUI::CollectionGrid::pageStart(selected) == rememberedPage,
+          "reopening Choose & Play restores a valid remembered selection and page");
 
     return failures == 0 ? 0 : 1;
 }

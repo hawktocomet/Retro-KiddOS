@@ -463,18 +463,7 @@ void drawCollectionHeader(UI& ui, const char* category,
                           const char* backHint,
                           bool showNavigationHints) {
     drawKiddosHeader(ui, showNavigationHints);
-    const int last = std::min(itemCount,
-        firstIndex + KiddosUI::kArtworkGridPageSize);
-    const std::string title = category ? category : "COLLECTION";
-    std::string label = title + "  |  ";
-    if (itemCount > 0) {
-        label += std::to_string(firstIndex + 1) + "-" +
-            std::to_string(last) + " OF " + std::to_string(itemCount);
-    } else {
-        label += "NO ITEMS";
-    }
-    label += "  |  ";
-    label += backHint ? backHint : "B HOME";
+    const std::string label = category ? category : "COLLECTION";
     if (ui.collectionHeaderValue != label || !ui.collectionHeader.texture) {
         destroyText(ui.collectionHeader);
         ui.collectionHeader = makeText(ui.renderer, ui.footerFont,
@@ -482,6 +471,63 @@ void drawCollectionHeader(UI& ui, const char* category,
         ui.collectionHeaderValue = label;
     }
     drawText(ui.renderer, ui.collectionHeader, 360, 72);
+    const std::string back = backHint ? backHint : "B HOME";
+    if (ui.collectionBackHintValue != back ||
+        !ui.collectionBackHint.texture) {
+        destroyText(ui.collectionBackHint);
+        ui.collectionBackHint = makeText(ui.renderer, ui.footerFont,
+            back.c_str(), {155, 177, 215, 255});
+        ui.collectionBackHintValue = back;
+    }
+    drawText(ui.renderer, ui.collectionBackHint, 622, 72);
+
+    const int pages = itemCount > 0
+        ? (itemCount + KiddosUI::kArtworkGridPageSize - 1) /
+            KiddosUI::kArtworkGridPageSize
+        : 0;
+    if (pages <= 1) return;
+
+    SDL_Renderer* renderer = ui.renderer;
+    const int currentPage = std::clamp(firstIndex /
+        KiddosUI::kArtworkGridPageSize, 0, pages - 1);
+    if (pages <= 7) {
+        constexpr int dot = 4;
+        constexpr int gap = 9;
+        const int width = pages * dot + (pages - 1) * gap;
+        for (int page = 0; page < pages; ++page) {
+            const SDL_Rect marker{
+                360 - width / 2 + page * (dot + gap), 85, dot, dot
+            };
+            const SDL_Color color = page == currentPage
+                ? SDL_Color{80, 190, 255, 255}
+                : SDL_Color{62, 77, 104, 255};
+            SDL_SetRenderDrawColor(renderer, color.r, color.g,
+                                   color.b, color.a);
+            SDL_RenderFillRect(renderer, &marker);
+        }
+    } else {
+        constexpr int width = 72;
+        const SDL_Rect track{324, 86, width, 2};
+        SDL_SetRenderDrawColor(renderer, 38, 51, 82, 255);
+        SDL_RenderFillRect(renderer, &track);
+        const int markerX = track.x + (width - 12) * currentPage /
+            std::max(1, pages - 1);
+        const SDL_Rect marker{markerX, track.y - 1, 12, 4};
+        SDL_SetRenderDrawColor(renderer, 80, 190, 255, 255);
+        SDL_RenderFillRect(renderer, &marker);
+    }
+}
+
+void beginArtworkPageTransition(UI& ui, int direction) {
+    if (direction != -1 && direction != 1) return;
+    ui.artworkTransitionDirection = direction;
+    ui.artworkTransitionStarted = SDL_GetTicks();
+}
+
+int artworkPageOffset(const UI& ui) {
+    return KiddosUI::artworkPageTransitionOffset(
+        ui.artworkTransitionDirection, ui.artworkTransitionStarted,
+        SDL_GetTicks());
 }
 
 void drawBattery(UI& ui) {
@@ -628,21 +674,16 @@ void closeUI(UI& ui) {
     destroyText(ui.tvFooter);
     destroyText(ui.musicSubtitle);
     destroyText(ui.musicFooter);
-    destroyText(ui.musicNowPlayingPlaylist);
     destroyText(ui.musicNowPlayingTitle);
     destroyText(ui.musicNowPlayingArtist);
     destroyText(ui.musicNowPlayingTimes);
     destroyText(ui.musicNowPlayingCount);
-    destroyText(ui.musicNowPlayingPlaying);
-    destroyText(ui.musicNowPlayingPaused);
     destroyText(ui.musicNowPlayingSection);
-    destroyText(ui.musicTrackSelectionFooter);
     destroyText(ui.musicShuffleOn);
     destroyText(ui.musicShuffleOff);
     destroyText(ui.musicRepeatOn);
     destroyText(ui.musicRepeatOff);
     destroyText(ui.musicNowPlayingFooter);
-    destroyText(ui.musicNowPlayingFooter2);
     if (ui.musicArtwork) SDL_DestroyTexture(ui.musicArtwork);
     if (ui.brandingEmblem) SDL_DestroyTexture(ui.brandingEmblem);
     if (ui.homeSelectionFrame) SDL_DestroyTexture(ui.homeSelectionFrame);
@@ -677,6 +718,7 @@ void closeUI(UI& ui) {
     destroyText(ui.wifiFooter);
     destroyText(ui.batteryLabel);
     destroyText(ui.collectionHeader);
+    destroyText(ui.collectionBackHint);
     for (int i = 0; i < 4; ++i) {
         if (ui.parentLibraryImages[i])
             SDL_DestroyTexture(ui.parentLibraryImages[i]);
@@ -942,8 +984,6 @@ bool openUI(UI& ui) {
     ui.musicSubtitle = makeText(ui.renderer, ui.footerFont, "CHOOSE A SONG", muted);
     ui.musicFooter = makeText(ui.renderer, ui.footerFont,
         "D-PAD MOVE   A PLAY   B BACK   START MENU", muted);
-    ui.musicNowPlayingPlaylist = makeText(ui.renderer, ui.footerFont,
-        "", muted);
     ui.musicNowPlayingTitle = makeText(ui.renderer, ui.headingFont,
         "", white);
     ui.musicNowPlayingArtist = makeText(ui.renderer, ui.footerFont,
@@ -951,27 +991,19 @@ bool openUI(UI& ui) {
     ui.musicNowPlayingTimes = makeText(ui.renderer, ui.footerFont,
         "0:00  /  0:00", muted);
     ui.musicNowPlayingCount = makeText(ui.renderer, ui.footerFont,
-        "TRACK 1 OF 1", muted);
-    ui.musicNowPlayingPlaying = makeText(ui.renderer, ui.footerFont,
-        "PLAYING", {110,230,160,255});
-    ui.musicNowPlayingPaused = makeText(ui.renderer, ui.footerFont,
-        "PAUSED", {255,210,110,255});
+        "1 / 1", muted);
     ui.musicNowPlayingSection = makeText(ui.renderer, ui.footerFont,
         "NOW PLAYING", {155,177,215,255});
-    ui.musicTrackSelectionFooter = makeText(ui.renderer, ui.footerFont,
-        "A PLAY   B NOW PLAYING   L/R PREVIOUS/NEXT", muted);
     ui.musicShuffleOn = makeText(ui.renderer, ui.footerFont,
-        "SHUFFLE ON", {110,230,160,255});
+        "X SHUFFLE ON", {110,230,160,255});
     ui.musicShuffleOff = makeText(ui.renderer, ui.footerFont,
-        "SHUFFLE OFF", {155,177,215,255});
+        "X SHUFFLE OFF", {155,177,215,255});
     ui.musicRepeatOn = makeText(ui.renderer, ui.footerFont,
-        "REPEAT ON", {110,230,160,255});
+        "Y REPEAT ON", {110,230,160,255});
     ui.musicRepeatOff = makeText(ui.renderer, ui.footerFont,
-        "REPEAT OFF", {155,177,215,255});
+        "Y REPEAT OFF", {155,177,215,255});
     ui.musicNowPlayingFooter = makeText(ui.renderer, ui.footerFont,
-        "A PLAY/PAUSE   B HOME   UP TRACKS", muted);
-    ui.musicNowPlayingFooter2 = makeText(ui.renderer, ui.footerFont,
-        "L PREVIOUS   R NEXT   X SHUFFLE   Y REPEAT", muted);
+        "A PLAY/PAUSE   START TRACKS   B HOME   L/R TRACKS", muted);
     ui.homeSubtitle = makeText(ui.renderer, ui.footerFont,
         "CHOOSE SOMETHING TO PLAY", muted);
     ui.homeLabels[0] = makeText(ui.renderer, ui.labelFont, "GAMES", white);

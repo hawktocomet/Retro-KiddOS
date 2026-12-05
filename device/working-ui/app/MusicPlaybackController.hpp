@@ -49,7 +49,6 @@ private:
     bool refreshResources(UI& ui, bool updateArtwork);
 
     KiddosServices::MusicWorkflow& workflow_;
-    std::string displayedPlaylist_;
     std::string displayedTitle_;
     std::string displayedArtist_;
     std::string displayedCount_;

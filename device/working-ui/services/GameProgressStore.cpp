@@ -45,9 +45,9 @@ bool stamp(const std::filesystem::path& path,
 
 std::filesystem::path automaticStatePath(
     const std::filesystem::path& statePath) {
-    auto result = statePath;
-    result.replace_extension(".auto");
-    return result;
+    // RetroArch's auto state suffix is appended to the complete state path:
+    // --savestate /path/game.state produces /path/game.state.auto.
+    return std::filesystem::path(statePath.string() + ".auto");
 }
 
 bool checksum(const std::filesystem::path& path, std::uint64_t& result) {
@@ -312,10 +312,15 @@ bool ProgressStore::resetAutomaticResumePoint(
     bool success = true;
     for (const auto& path : {automaticState, metadataPath(id)}) {
         error.clear();
-        if (std::filesystem::exists(path, error) && !error) {
-            std::filesystem::remove(path, error);
-            if (error) success = false;
+        const bool present = std::filesystem::exists(path, error);
+        if (error) {
+            success = false;
+            continue;
         }
+        if (!present) continue;
+
+        const bool removed = std::filesystem::remove(path, error);
+        if (error || !removed) success = false;
     }
     return success;
 }

@@ -46,8 +46,11 @@ int main() {
     assert(store.setMode(romA, KiddosGames::ProgressMode::FreshStart));
     assert(store.modeFor(romA) == KiddosGames::ProgressMode::FreshStart);
     const auto stateA = store.statePathFor(romA);
-    const auto autoStateA = stateA.parent_path() /
-        (stateA.stem().string() + ".auto");
+    // The launcher passes this .state path to RetroArch with --savestate.
+    // RetroArch's automatic checkpoint is the complete path plus .auto.
+    const auto autoStateA = fs::path(stateA.string() + ".auto");
+    assert(autoStateA.filename().string().find(".state.auto") !=
+           std::string::npos);
     writeFile(autoStateA, std::string(4096, 'A'));
     auto fresh = store.prepare(romA, core);
     assert(!fresh.autoLoad && !fresh.autoSave);
@@ -60,6 +63,7 @@ int main() {
     assert(unverified.preserveExistingState);
 
     assert(store.resetAutomaticResumePoint(romA));
+    assert(!fs::exists(autoStateA));
     launchA = store.prepare(romA, core);
     assert(launchA.autoLoad && launchA.autoSave);
     writeFile(autoStateA, std::string(4096, 'B'));
@@ -97,8 +101,7 @@ int main() {
     const auto nativeSave = fs::path(romA.string() + ".srm");
     const auto stateB = store.statePathFor(romB);
     writeFile(nativeSave, "native save");
-    const auto autoStateB = stateB.parent_path() /
-        (stateB.stem().string() + ".auto");
+    const auto autoStateB = fs::path(stateB.string() + ".auto");
     writeFile(autoStateB, std::string(4096, 'E'));
     assert(store.resetAutomaticResumePoint(romA));
     assert(fs::exists(stateFileA));
@@ -106,6 +109,13 @@ int main() {
     assert(fs::exists(autoStateB));
     assert(!fs::exists(autoStateA));
     assert(!fs::exists(metadataA));
+
+    // Filesystem setup failures must be returned to Parent Center instead of
+    // being mistaken for a successful reset.
+    const auto blockedConfig = root / "config-is-a-file";
+    writeFile(blockedConfig, "not a directory");
+    KiddosGames::ProgressStore blockedStore(blockedConfig, romRoot);
+    assert(!blockedStore.resetAutomaticResumePoint(romA));
 
     fs::remove_all(root);
     return 0;

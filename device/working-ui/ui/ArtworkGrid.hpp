@@ -17,7 +17,11 @@ struct ArtworkTileCaption {
 
 void drawArtworkTileSurface(SDL_Renderer* renderer,
                             const ArtworkTileRect& tile,
-                            SDL_Texture* artwork);
+                            SDL_Texture* artwork,
+                            SDL_Color cornerColor = {12, 18, 42, 255});
+void drawArtworkRoundedFill(SDL_Renderer* renderer,
+                            const SDL_Rect& rect, SDL_Color color,
+                            int radius);
 void drawArtworkTileCaption(SDL_Renderer* renderer,
                             const ArtworkTileRect& tile,
                             const ArtworkTileCaption& caption);
@@ -29,6 +33,11 @@ void drawArtworkGrid(SDL_Renderer* renderer,
                      SDL_Texture* const artwork[4],
                      const ArtworkTileCaption captions[4],
                      int firstIndex, int itemCount, int selectedIndex,
-                     SDL_Texture* selectionFrame);
+                     SDL_Texture* selectionFrame,
+                     int horizontalOffset = 0);
+void drawArtworkGridCategoryIcons(SDL_Renderer* renderer,
+                                  SDL_Texture* categoryIcon,
+                                  int firstIndex, int itemCount,
+                                  int horizontalOffset = 0);
 
 } // namespace KiddosUI

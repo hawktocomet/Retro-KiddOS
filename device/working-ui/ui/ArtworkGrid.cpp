@@ -4,16 +4,17 @@
 #include "ArtworkGrid.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace KiddosUI {
 namespace {
 constexpr SDL_Color kTileBackground{28, 38, 68, 255};
-constexpr SDL_Color kCanvasBackground{12, 18, 42, 255};
 
 void maskRoundedCorners(SDL_Renderer* renderer,
-                        const SDL_Rect& rect, int radius) {
-    SDL_SetRenderDrawColor(renderer, kCanvasBackground.r,
-        kCanvasBackground.g, kCanvasBackground.b, kCanvasBackground.a);
+                        const SDL_Rect& rect, int radius,
+                        SDL_Color cornerColor) {
+    SDL_SetRenderDrawColor(renderer, cornerColor.r,
+        cornerColor.g, cornerColor.b, cornerColor.a);
     for (int y = 0; y < radius; ++y) {
         for (int x = 0; x < radius; ++x) {
             const int dx = radius - x;
@@ -33,11 +34,38 @@ void maskRoundedCorners(SDL_Renderer* renderer,
 SDL_Rect toSDLRect(const ArtworkTileRect& tile) {
     return {tile.x, tile.y, tile.width, tile.height};
 }
+
+void drawRoundedBadge(SDL_Renderer* renderer, const SDL_Rect& rect,
+                      int radius) {
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    drawArtworkRoundedFill(renderer, rect, {12, 18, 42, 220}, radius);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+}
 } // namespace
+
+void drawArtworkRoundedFill(SDL_Renderer* renderer, const SDL_Rect& rect,
+                            SDL_Color color, int radius) {
+    if (!renderer || rect.w <= 0 || rect.h <= 0) return;
+    radius = std::max(0, std::min(radius,
+        std::min(rect.w, rect.h) / 2));
+    SDL_SetRenderDrawColor(renderer, color.r, color.g, color.b, color.a);
+    for (int row = 0; row < rect.h; ++row) {
+        const int edge = std::min(row, rect.h - 1 - row);
+        int inset = 0;
+        if (edge < radius) {
+            const int dy = radius - edge;
+            inset = radius - static_cast<int>(std::floor(
+                std::sqrt(radius * radius - dy * dy)));
+        }
+        SDL_RenderDrawLine(renderer, rect.x + inset, rect.y + row,
+                           rect.x + rect.w - 1 - inset, rect.y + row);
+    }
+}
 
 void drawArtworkTileSurface(SDL_Renderer* renderer,
                             const ArtworkTileRect& tile,
-                            SDL_Texture* artwork) {
+                            SDL_Texture* artwork,
+                            SDL_Color cornerColor) {
     if (!renderer || tile.width <= 0 || tile.height <= 0) return;
     const SDL_Rect target = toSDLRect(tile);
     SDL_SetRenderDrawColor(renderer, kTileBackground.r,
@@ -63,7 +91,7 @@ void drawArtworkTileSurface(SDL_Renderer* renderer,
         }
         SDL_RenderCopy(renderer, artwork, &source, &target);
     }
-    maskRoundedCorners(renderer, target, 16);
+    maskRoundedCorners(renderer, target, 16, cornerColor);
 }
 
 void drawArtworkTileCaption(SDL_Renderer* renderer,
@@ -115,16 +143,38 @@ void drawArtworkGrid(SDL_Renderer* renderer,
                      SDL_Texture* const artwork[4],
                      const ArtworkTileCaption captions[4],
                      int firstIndex, int itemCount, int selectedIndex,
-                     SDL_Texture* selectionFrame) {
+                     SDL_Texture* selectionFrame,
+                     int horizontalOffset) {
     if (itemCount <= 0) return;
     for (int cell = 0; cell < kArtworkGridPageSize; ++cell) {
         const int index = firstIndex + cell;
         if (index < 0 || index >= itemCount) continue;
-        const ArtworkTileRect tile = artworkGridTileRect(cell);
+        ArtworkTileRect tile = artworkGridTileRect(cell);
+        tile.x += horizontalOffset;
         drawArtworkTileSurface(renderer, tile, artwork[cell]);
         if (captions) drawArtworkTileCaption(renderer, tile, captions[cell]);
         drawArtworkTileSelection(renderer, tile, selectionFrame,
                                  index == selectedIndex);
+    }
+}
+
+void drawArtworkGridCategoryIcons(SDL_Renderer* renderer,
+                                  SDL_Texture* categoryIcon,
+                                  int firstIndex, int itemCount,
+                                  int horizontalOffset) {
+    if (!renderer || !categoryIcon || itemCount <= 0) return;
+    for (int cell = 0; cell < kArtworkGridPageSize; ++cell) {
+        const int index = firstIndex + cell;
+        if (index < 0 || index >= itemCount) continue;
+        const ArtworkTileRect tile = artworkGridTileRect(cell);
+        const SDL_Rect badge{
+            tile.x + horizontalOffset + tile.width - 80,
+            tile.y + 12,
+            68, 68
+        };
+        drawRoundedBadge(renderer, badge, 17);
+        const SDL_Rect icon{badge.x + 10, badge.y + 10, 48, 48};
+        SDL_RenderCopy(renderer, categoryIcon, nullptr, &icon);
     }
 }
 

@@ -31,15 +31,18 @@ public:
     GamepadChordMonitor& operator=(const GamepadChordMonitor&) = delete;
 
     bool pollDoubleChord(bool enabled) {
+        chordActivated_ = false;
         if (!enabled) {
             wasEnabled_ = false;
             selectDown_ = false;
             startDown_ = false;
+            chordWasDown_ = false;
             policy_ = DoubleChordPolicy{};
         } else if (!wasEnabled_) {
             // Require fresh button presses after entering Now Playing.
             selectDown_ = false;
             startDown_ = false;
+            chordWasDown_ = false;
             policy_ = DoubleChordPolicy{};
             wasEnabled_ = true;
         }
@@ -79,6 +82,11 @@ public:
             else
                 continue;
 
+            const bool chordDown = selectDown_ && startDown_;
+            if (chordDown && !chordWasDown_)
+                chordActivated_ = true;
+            chordWasDown_ = chordDown;
+
             if (policy_.update(selectDown_, startDown_, Clock::now()))
                 return true;
         }
@@ -88,6 +96,12 @@ public:
 
     bool available() const noexcept {
         return fd_ >= 0;
+    }
+
+    bool consumeChordActivation() noexcept {
+        const bool activated = chordActivated_;
+        chordActivated_ = false;
+        return activated;
     }
 
 private:
@@ -134,12 +148,15 @@ private:
         fd_ = -1;
         selectDown_ = false;
         startDown_ = false;
+        chordWasDown_ = false;
         policy_ = DoubleChordPolicy{};
     }
 
     int fd_ = -1;
     bool selectDown_ = false;
     bool startDown_ = false;
+    bool chordWasDown_ = false;
+    bool chordActivated_ = false;
     bool wasEnabled_ = false;
     Clock::time_point nextDiscovery_{};
     DoubleChordPolicy policy_;

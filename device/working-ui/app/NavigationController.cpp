@@ -331,8 +331,14 @@ NavigationCommand NavigationController::handleConfirm() {
     } else if (screen == Screen::ParentGameAssistance) {
         context_.parentCenter.toggleSelectedCheat();
     } else if (screen == Screen::ConfirmGameProgressReset) {
-        if (context_.parentCenter.resetSelectedResumePoint())
+        if (context_.parentCenter.resetSelectedResumePoint()) {
             screen = Screen::ParentLibrary;
+            ui.hardwareNotice = "RESUME POINT RESET";
+            ui.hardwareNoticeUntil = SDL_GetTicks() + 1800;
+        } else {
+            ui.hardwareNotice = "RESET FAILED - CHECK RESUME POINT";
+            ui.hardwareNoticeUntil = SDL_GetTicks() + 2400;
+        }
     } else if (screen == Screen::WifiSettings) {
         if (ui.wifi.selectedRow == 0) {
             toggleWifiPower(ui);
@@ -358,20 +364,6 @@ void NavigationController::handleUp() {
 
     if (screen == Screen::MusicPlaylist) {
         moveMusicTrackGrid(-2);
-    } else if (screen == Screen::NowPlaying) {
-        const int playlist = context_.musicPlayback.currentPlaylistIndex();
-        const int track = context_.musicPlayback.currentTrackIndex();
-        if (playlist >= 0 && track >= 0) {
-            ui.mediaBrowser->musicPlaylistIndex = playlist;
-            ui.mediaBrowser->music.selectedRow = playlist;
-            ui.mediaBrowser->musicTracks.selectedRow = track;
-            ui.mediaBrowser->musicTracks.scrollOffset =
-                KiddosUI::CollectionGrid::pageStart(track);
-            ui.mediaBrowser->musicTrackListFromNowPlaying = true;
-            refreshMusicTrackArtwork(ui, playlist,
-                ui.mediaBrowser->musicTracks.scrollOffset, track);
-            context_.navigation.show(Screen::MusicPlaylist);
-        }
     } else if (screen == Screen::Home) {
         context_.homeGrid.moveUp();
     } else if (screen == Screen::Music) {
@@ -550,8 +542,12 @@ void NavigationController::moveCollection(int direction) {
 
     if (changed && pageChanged &&
         (screen == Screen::Movies || screen == Screen::TVShows ||
-         screen == Screen::Music))
+         screen == Screen::Music)) {
         refreshMediaArtwork(ui);
+        beginArtworkPageTransition(ui, direction < 0 ? -1 : 1);
+    } else if (changed && pageChanged && screen == Screen::Games) {
+        beginArtworkPageTransition(ui, direction < 0 ? -1 : 1);
+    }
 }
 
 void NavigationController::pageCollection(int direction) {
@@ -602,15 +598,33 @@ void NavigationController::pageCollection(int direction) {
 
     if (changed && pageChanged &&
         (screen == Screen::Movies || screen == Screen::TVShows ||
-         screen == Screen::Music))
+         screen == Screen::Music)) {
         refreshMediaArtwork(ui);
+        beginArtworkPageTransition(ui, direction);
+    } else if (changed && pageChanged && screen == Screen::Games) {
+        beginArtworkPageTransition(ui, direction);
+    }
 }
 
 void NavigationController::handleStart() {
     Screen& screen = context_.navigation.currentRef();
     UI& ui = context_.ui;
 
-    if (screen == Screen::WifiPassword) {
+    if (screen == Screen::NowPlaying) {
+        const int playlist = context_.musicPlayback.currentPlaylistIndex();
+        const int track = context_.musicPlayback.currentTrackIndex();
+        if (playlist >= 0 && track >= 0) {
+            ui.mediaBrowser->musicPlaylistIndex = playlist;
+            ui.mediaBrowser->music.selectedRow = playlist;
+            ui.mediaBrowser->musicTracks.selectedRow = track;
+            ui.mediaBrowser->musicTracks.scrollOffset =
+                KiddosUI::CollectionGrid::pageStart(track);
+            ui.mediaBrowser->musicTrackListFromNowPlaying = true;
+            refreshMusicTrackArtwork(ui, playlist,
+                ui.mediaBrowser->musicTracks.scrollOffset, track);
+            context_.navigation.show(Screen::MusicPlaylist);
+        }
+    } else if (screen == Screen::WifiPassword) {
         ui.wifi.keyboardRow = 3;
         ui.wifi.keyboardCol = 5;
         if (activateWifiKeyboardKey(ui)) {
@@ -641,9 +655,11 @@ void NavigationController::moveMusicTrackGrid(int direction) {
     const int oldPage = selection.scrollOffset;
     context_.musicBrowser.moveTrackSelection(
         *ui.mediaBrowser, KiddosServices::musicPlaylists(), direction);
-    if (oldPage != selection.scrollOffset)
+    if (oldPage != selection.scrollOffset) {
         refreshMusicTrackArtwork(ui, ui.mediaBrowser->musicPlaylistIndex,
             selection.scrollOffset, context_.musicPlayback.currentTrackIndex());
+        beginArtworkPageTransition(ui, direction < 0 ? -1 : 1);
+    }
 }
 
 void NavigationController::handleHat(std::uint8_t value) {
