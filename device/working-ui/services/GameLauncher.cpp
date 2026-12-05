@@ -2,7 +2,6 @@
 // Copyright (C) 2026 hawktocomet
 
 #include "GameLauncher.hpp"
-#include "GameNetworkDiagnostics.hpp"
 
 #include <cerrno>
 #include <chrono>
@@ -215,9 +214,6 @@ bool launchGame(const Game& game,
 
     const int gamepadFd = openGamepadEventDevice();
 
-    KiddosDiagnostics::GameNetworkDiagnostics networkDiagnostics;
-    networkDiagnostics.record("before_game", -1);
-
     std::printf("KiddOS: launching %s (%s)\n",
                 game.name.c_str(), game.platform.c_str());
     std::fflush(stdout);
@@ -257,21 +253,12 @@ bool launchGame(const Game& game,
     bool haveFirstChord = false;
     bool requestedExit = false;
     bool childReaped = false;
-    auto nextNetworkSample = std::chrono::steady_clock::now() +
-        std::chrono::seconds(1);
-
     auto firstChord = std::chrono::steady_clock::time_point{};
     int status = 0;
 
     while (!childReaped) {
         if (reapChild(child, status, childReaped))
             break;
-
-        const auto now = std::chrono::steady_clock::now();
-        if (now >= nextNetworkSample) {
-            networkDiagnostics.record("during_game", child);
-            nextNetworkSample = now + std::chrono::seconds(1);
-        }
 
         KiddosControl::Event controlEvent;
         while (controls.receive(controlEvent)) {
@@ -364,8 +351,6 @@ bool launchGame(const Game& game,
 
     if (requestedExit)
         stopRetroArch(child, status, childReaped);
-
-    networkDiagnostics.record("after_game", child);
 
     if (!childReaped)
         return false;
