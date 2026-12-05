@@ -1,0 +1,114 @@
+# KiddOS stock-image builder
+
+`build.sh` turns a checksum-pinned FunnyPlaying Retro Pixel Pocket V1.1.3
+image into a flashable KiddOS image. It copies the stock image first, then
+replaces only the SquashFS `SYSTEM` file in the disposable copy. The stock
+input, recovery image and deployed devices are never written.
+
+The builder installs the maintained ARM64 frontend, hardware service, Wi-Fi
+helper, UI assets, Gambatte core, RetroArch profiles, ALSA/mpv settings,
+startup units and the Aircrack overlay package. It removes the stock WebUI,
+masks the stock rocker-volume service, and patches the stock autostart script
+so it does not launch the legacy hardware daemon or reset KiddOS's mixer policy.
+
+The stock RetroArch udev and SDL profiles map the volume-rocker input to R2
+and fast-forward. The image disables both bindings in both profiles, and the
+first-boot seeder selectively repairs existing profiles while preserving all
+other mappings. RetroArch reads persistent profiles from `/storage/joypads`.
+Gambatte's X/Y Turbo A/B inputs are redirected per core to unused L3/R3
+controls. This keeps X/Y behavior independent of other emulator cores.
+
+Audio from RetroArch and MPV uses the shared `alsa-output.conf` PCM named
+`kiddos_guard`. The hardware service initializes its ALSA boolean mute gate
+before the frontend starts. During output restoration it keeps the gate closed,
+sets the parent-capped hardware mixer, restores the speaker/headphone route,
+reapplies and verifies the mixer value, then releases the gate. The physical
+Playback Path remains OFF at logical zero. The product owner accepted the
+component behavior on Blue; cold-boot persistence and three-device validation
+remain release qualification gates.
+
+Normal display brightness is stored as a logical percentage in
+`/storage/.config/kiddos/brightness.conf`, in fixed 10% steps from 10% through
+100%. Older unaligned values are normalized on first startup. Logical levels
+are mapped to the hardware backlight range; music inactivity dimming still uses
+a temporary hardware value and wake restores the saved normal level.
+
+## Build
+
+Requirements are recorded in `build.sh`: ARM64 cross compiler and build
+workspace, SquashFS 4.7.5, mtools, `sfdisk`, ext/fat filesystem checkers,
+`modinfo`, `systemd-analyze`, and standard shell utilities. Provide the pinned
+stock image and validated Aircrack module explicitly using
+`KIDDOS_STOCK_IMAGE` and `KIDDOS_AIRCRACK_MODULE`; the builder verifies their
+hashes and module metadata and has no machine-specific input paths.
+
+```sh
+tools/release-image/build.sh /path/to/build-workspace/christmas-image
+```
+
+The output directory must not already exist. It contains `kiddos-christmas-2026.img`,
+`manifest.txt`, `SHA256SUMS`, build logs, and disposable inspection files. The
+image remains uncompressed so the checksum identifies the exact flash input.
+
+The builder uses one marked, per-run scratch directory under
+`$KIDDOS_IMAGE_SCRATCH_ROOT` (default:
+`$KIDDOS_BUILD_WORKSPACE/.kiddos-image-scratch`). `TMPDIR`, expanded rootfs,
+SquashFS files and filesystem-check copies are all kept there. The preflight
+rejects tmpfs/ramfs, requires 20 GiB free on each involved filesystem and at
+least 6 GiB of available RAM. SquashFS extraction is limited to two workers
+and a 1 GiB cache; compression is limited to two workers and a 2 GiB cache.
+These are explicit cache limits, not a claim that total process RSS cannot
+exceed them. `/usr/bin/time` records maximum RSS and elapsed time for the large
+SquashFS operations.
+
+A `flock` lock in the shared Git directory prevents concurrent builder runs
+across linked worktrees. On success the builder removes only its marked
+per-run scratch directory; output image, build log, manifest, checksums and
+resource timing reports remain. A failed build keeps the newest three marked
+scratch directories. Pruning verifies the builder marker and never selects
+output directories, unmarked folders, symlinks, stock inputs or recovery
+images. Once it holds the shared lock, a new run marks any remaining marked
+`running` directories as interrupted failures before applying the same
+three-run retention bound. The host preflight can be run without building an image:
+
+```sh
+python3 tools/release-image/build-safety.py preflight \
+  --path "$KIDDOS_BUILD_WORKSPACE"
+```
+
+The build is repeatable and normalizes the SquashFS timestamps. The manifest
+records source commit and dirty-diff hashes, firmware/kernel/DTB/module hashes,
+tool version and payload hashes. The Aircrack binary is an externally supplied,
+validated module artifact; the builder deliberately does not claim a clean-room
+source rebuild because the exact stock kernel build inputs and ABI metadata
+are incomplete.
+
+## First boot and storage
+
+The image retains the stock first-boot resize marker. Stock storage resize
+creates the GAMES partition and reboots. The KiddOS seed service waits for that
+partition mount, then copies only missing payload files. A completion marker is
+written last, so an interrupted seed can resume; later boots exit without
+touching user content. No media or Wi-Fi credentials are included.
+
+That initial resize boot selects the untouched stock wireless module. After
+storage seeding, the Aircrack choice is armed for the next boot. The guard then
+selects it before the stock kernel-overlay merge. This avoids creating
+`/storage/.config` or `.cache` before the vendor resize helper has run.
+
+Stock `machine-id.service` generates a per-device ID on writable storage.
+KiddOS derives and persists a unique hostname from that ID. The stock SSH
+service generates host keys locally; no identity or host key is copied from a
+development device.
+
+## Validation boundary
+
+The builder verifies partition geometry, FAT32, ext4, embedded SquashFS,
+payload hashes, service syntax, protected file modes, expected kernel/DTB
+hashes, WebUI absence, and unchanged stock-input checksum. This verifies image
+structure only. No output has been flashed or boot-tested on a physical card.
+
+The release image is a derivative of vendor firmware and includes GPL software.
+Before any public redistribution, confirm the vendor firmware redistribution
+terms and provide the corresponding Aircrack-ng source and local patch/source
+offer as required by its license.

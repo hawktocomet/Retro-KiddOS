@@ -1,0 +1,16 @@
+[Unit]
+Description=KiddOS hardware control service
+Requires=kiddos-storage-seed.service
+After=kiddos-storage-seed.service
+Before=kiddos-early.service
+
+[Service]
+Type=exec
+Environment=HOME=/storage
+Environment=ALSA_CONFIG_PATH=/storage/.config/kiddos/alsa-output.conf
+ExecStart=/storage/roms/.kiddos/retropixel-server --apply
+Restart=always
+RestartSec=2s
+
+[Install]
+WantedBy=multi-user.target

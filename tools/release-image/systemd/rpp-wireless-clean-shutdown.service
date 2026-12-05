@@ -1,0 +1,17 @@
+[Unit]
+Description=Record a healthy wireless boot before orderly shutdown
+DefaultDependencies=no
+RequiresMountsFor=/storage
+After=storage.mount
+Conflicts=shutdown.target
+Before=shutdown.target umount.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+ExecStop=/bin/sh /usr/share/kiddos-release/wireless/clean-shutdown.sh
+TimeoutStopSec=20s
+
+[Install]
+WantedBy=multi-user.target

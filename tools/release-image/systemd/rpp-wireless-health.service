@@ -1,0 +1,7 @@
+[Unit]
+Description=Check persistent wireless driver health and disarm on confirmed failure
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /usr/share/kiddos-release/wireless/health-check.sh
+TimeoutStartSec=30s

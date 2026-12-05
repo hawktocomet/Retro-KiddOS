@@ -1,6 +1,7 @@
 [Unit]
 Description=Start KiddOS early without delaying system boot
-After=local-fs.target
+Requires=kiddos-hardware.service
+After=local-fs.target kiddos-hardware.service
 
 [Service]
 Type=oneshot

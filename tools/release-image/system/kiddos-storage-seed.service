@@ -1,0 +1,14 @@
+[Unit]
+Description=Seed KiddOS runtime files after stock first-boot storage resize
+RequiresMountsFor=/storage
+After=local-fs.target storage.mount
+Before=kiddos-hardware.service kiddos-early.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/kiddos-storage-seed
+TimeoutStartSec=31min
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

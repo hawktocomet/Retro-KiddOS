@@ -10,18 +10,7 @@ READY=0
 ATTEMPT=0
 
 while [ "$ATTEMPT" -lt 45 ]; do
-    SERVER=0
-
-    for PROC in /proc/[0-9]*; do
-        [ -r "$PROC/comm" ] || continue
-        IFS= read -r NAME < "$PROC/comm"
-        if [ "$NAME" = "retropixel-serv" ]; then
-            SERVER=1
-            break
-        fi
-    done
-
-    if [ "$SERVER" = 1 ] &&
+    if systemctl is-active --quiet kiddos-hardware.service &&
        [ -e /dev/input/js0 ] &&
        [ -e /dev/dri/card0 ] &&
        [ -x "$KIDDOS" ]; then

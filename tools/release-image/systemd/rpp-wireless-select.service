@@ -1,0 +1,14 @@
+[Unit]
+Description=Select a one-boot wireless module overlay before native overlay merge
+DefaultDependencies=no
+RequiresMountsFor=/storage
+After=storage.mount
+Before=kernel-overlays.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /usr/share/kiddos-release/wireless/boot-guard.sh
+TimeoutStartSec=20s
+
+[Install]
+RequiredBy=kernel-overlays.service
