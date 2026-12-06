@@ -64,8 +64,8 @@ struct UI {
     int themedMusicResources = -1;
     bool musicShuffleEnabled = false;
     bool musicRepeatEnabled = true;
-    SDL_Texture* parentLibraryImages[4] = {};
-    std::string parentLibraryArtworkPaths[4];
+    SDL_Texture* parentLibraryImages[5] = {};
+    std::string parentLibraryArtworkPaths[5];
     SDL_Texture* parentSlotImages[4] = {};
     std::string parentSlotArtworkPaths[4];
     TTF_Font* headingFont = nullptr;
@@ -146,12 +146,17 @@ void drawSystemMenu(UI& ui, int selected);
 void drawShutdownConfirm(UI& ui);
 void drawPinEntry(UI& ui, const char* digits, int position, bool error);
 class ParentCenterController;
+namespace KiddosServices { struct DeviceInformation; }
 
 void drawParentCenter(UI& ui, int selected);
 void drawParentAudio(UI& ui, int volumeMaximum, int brightnessMaximum,
                      int selectedSetting);
 void drawParentAppearance(UI& ui);
-void drawParentDeviceInfo(UI& ui, const std::vector<std::string>& lines);
+void drawParentDeviceInfo(
+    UI& ui, const KiddosServices::DeviceInformation& information);
+void drawParentItemList(UI& ui, const ParentCenterController& parentCenter);
+void drawParentSystemVisualStyles(
+    UI& ui, const ParentCenterController& parentCenter);
 void drawParentContentOrder(UI& ui,
                             const ParentCenterController& parentCenter);
 void applyUITheme(UI& ui, int themeIndex);

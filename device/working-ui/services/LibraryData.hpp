@@ -26,15 +26,12 @@ struct Item {
 using Slots = std::array<std::array<std::string, 4>, 4>;
 
 enum class PlayMode { Direct = 0, Choose = 1 };
-enum class ItemOrder { Alphabetical = 0, Manual = 1 };
 
 struct Experience {
     std::array<PlayMode, 4> modes{};
-    std::array<std::vector<std::string>, 4> approvedItems{};
-    // Parent approval is independent of playback mode. New imports are absent
-    // from this set until a parent approves them.
-    std::array<std::vector<std::string>, 4> contentApproved{};
-    std::array<ItemOrder, 4> itemOrder{};
+    // All valid installed content is available in Choose & Play. This list
+    // stores only its presentation order; it is not an approval list.
+    std::array<std::vector<std::string>, 4> collectionOrder{};
     bool musicShuffle = false;
     bool musicRepeatPlaylist = true;
 };
@@ -49,7 +46,9 @@ bool saveExperience(const fs::path& configPath,
 bool loadOrMigrateExperience(const fs::path& configPath,
                              const Slots& legacySlots,
                              Experience& experience,
-                             bool* migrated = nullptr);
+                             bool* migrated = nullptr,
+                             const std::array<std::vector<Item>, 4>* catalogs = nullptr,
+                             const fs::path& romRoot = {});
 bool assign(Slots& slots, Category category, std::size_t slot,
             const std::string& relativePath);
 bool clear(Slots& slots, Category category, std::size_t slot);

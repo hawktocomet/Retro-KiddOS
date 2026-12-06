@@ -157,21 +157,19 @@ int main() {
           KiddosGames::installedCore(cores, "gba").empty(),
           "runtime core selection uses only readable installed candidates");
 
+    std::array<std::vector<Item>, 4> catalogs = {games, movies, music, shows};
     Experience experience{};
     experience.modes[0] = PlayMode::Choose;
-    experience.approvedItems[0] = {"gb/Tetris.gb", "gb/Archive.zip"};
-    experience.contentApproved[0] = experience.approvedItems[0];
-    experience.itemOrder[0] = ItemOrder::Alphabetical;
+    experience.collectionOrder[0] = {"gb/Tetris.gb", "gb/Archive.zip"};
     const fs::path experiencePath = root / "settings/experience.conf";
     check(saveExperience(experiencePath, experience),
-          "category modes and ordered approved items save atomically");
+          "V4 category mode and collection order save atomically");
     Experience restoredExperience{};
     check(loadExperience(experiencePath, restoredExperience) &&
           restoredExperience.modes[0] == PlayMode::Choose &&
-          restoredExperience.approvedItems[0] == experience.approvedItems[0] &&
-          restoredExperience.contentApproved[0] == experience.contentApproved[0] &&
-          restoredExperience.itemOrder[0] == ItemOrder::Alphabetical,
-          "category modes, independent approval state, and order mode survive reload");
+          restoredExperience.collectionOrder[0] ==
+              experience.collectionOrder[0],
+          "V4 retains mode and order without an approval field");
     check(!restoredExperience.musicShuffle &&
           restoredExperience.musicRepeatPlaylist,
           "music defaults to ordered playlist repeat");
@@ -195,28 +193,21 @@ int main() {
     experienceSlots[0][0] = "gb/Tetris.gb";
     const auto chosenGames = resolveExperience(
         root, experienceSlots, restoredExperience, Category::Games, games);
-    check(chosenGames.size() == 2 && chosenGames[0].title == "Archive" &&
-          chosenGames[1].title == "Tetris",
-          "alphabetical Choose and Play resolves approved items by title");
-    restoredExperience.itemOrder[0] = ItemOrder::Manual;
-    const auto manuallyOrderedGames = resolveExperience(
-        root, experienceSlots, restoredExperience, Category::Games, games);
-    check(manuallyOrderedGames.size() == 2 &&
-          manuallyOrderedGames[0].title == "Tetris" &&
-          manuallyOrderedGames[1].title == "Archive",
-          "manual Choose and Play retains the saved parent order");
-    restoredExperience.itemOrder[0] = ItemOrder::Alphabetical;
+    check(chosenGames.size() == games.size() &&
+          chosenGames[0].title == "Tetris" &&
+          chosenGames[1].title == "Archive",
+          "Choose and Play includes all valid installed games in saved order");
     restoredExperience.modes[0] = PlayMode::Direct;
     const auto directGames = resolveExperience(
         root, experienceSlots, restoredExperience, Category::Games, games);
     check(directGames.size() == 1 && directGames[0].title == "Tetris",
-          "Direct Play remains backed by the legacy featured assignment");
+          "Direct Play remains backed by its independent featured assignment");
 
     Experience unsafeExperience{};
-    unsafeExperience.approvedItems[0] = {"../outside"};
+    unsafeExperience.collectionOrder[0] = {"../outside"};
     check(!saveExperience(root / "settings/unsafe-experience.conf",
                           unsafeExperience),
-          "unsafe approved item references cannot be saved");
+          "unsafe collection references cannot be saved");
 
     Slots legacySlots{};
     legacySlots[0][0] = "gb/Tetris.gb";
@@ -225,29 +216,53 @@ int main() {
     const fs::path migratedPath = root / "settings/migrated-experience.conf";
     Experience migratedExperience{};
     bool migrated = false;
-    check(loadOrMigrateExperience(
-              migratedPath, legacySlots, migratedExperience, &migrated) &&
-          migrated,
-          "missing experience config migrates existing content selections");
+    check(loadOrMigrateExperience(migratedPath, legacySlots,
+              migratedExperience, &migrated, &catalogs, root) && migrated,
+          "missing config initializes from installed valid content");
     check(migratedExperience.modes[0] == PlayMode::Direct &&
-          migratedExperience.approvedItems[0] ==
-              std::vector<std::string>{"gb/Tetris.gb", "gb/Archive.zip"} &&
-          migratedExperience.approvedItems[1] ==
-              std::vector<std::string>{"movies/Film.mp4"},
-          "migration retains legacy item order and defaults categories to Direct Play");
-    check(migratedExperience.contentApproved[0] ==
-              migratedExperience.approvedItems[0] &&
-          migratedExperience.itemOrder[0] == ItemOrder::Manual &&
-          migratedExperience.contentApproved[1] ==
-              std::vector<std::string>{"movies/Film.mp4"},
-          "legacy assignments migrate as approved content with their prior order");
+          migratedExperience.collectionOrder[0].size() == games.size() &&
+          migratedExperience.collectionOrder[1].size() == movies.size() &&
+          legacySlots[0][0] == "gb/Tetris.gb",
+          "initial collection is complete while Direct Play assignment remains separate");
     bool migratedAgain = true;
-    check(loadOrMigrateExperience(
-              migratedPath, Slots{}, migratedExperience, &migratedAgain) &&
-          !migratedAgain &&
-          migratedExperience.approvedItems[0] ==
-              std::vector<std::string>{"gb/Tetris.gb", "gb/Archive.zip"},
-          "existing migrated config loads without overwriting selections");
+    check(loadOrMigrateExperience(migratedPath, Slots{}, migratedExperience,
+              &migratedAgain, &catalogs, root) && !migratedAgain &&
+          migratedExperience.collectionOrder[0].size() == games.size(),
+          "V4 reload keeps collection order without rewriting unchanged settings");
+
+    const fs::path oldV3Path = root / "settings/migrated-v3.conf";
+    {
+        std::ofstream old(oldV3Path);
+        old << "KIDDOS_EXPERIENCE_V3\n"
+            << "C 1\n\"gb/Tetris.gb\"\n2\n"
+            << "\"gb/Tetris.gb\"\n\"gb/Archive.zip\"\nM\n"
+            << "D 0\n0\nA\nD 0\n0\nA\nD 0\n0\nA\n0 1\n";
+    }
+    Experience upgradedV3{};
+    bool upgraded = false;
+    check(loadOrMigrateExperience(oldV3Path, legacySlots, upgradedV3,
+              &upgraded, &catalogs, root) && upgraded &&
+          upgradedV3.modes[0] == PlayMode::Choose &&
+          upgradedV3.collectionOrder[0].front() == "gb/Tetris.gb" &&
+          upgradedV3.collectionOrder[0].size() == games.size() &&
+          fs::exists(oldV3Path.string() + ".pre-v4"),
+          "V3 migration preserves manual order, reveals formerly hidden installs, and retains a rollback copy");
+
+    const fs::path oldAlphabeticalPath = root / "settings/migrated-v3-alpha.conf";
+    {
+        std::ofstream old(oldAlphabeticalPath);
+        old << "KIDDOS_EXPERIENCE_V3\n"
+            << "C 2\n\"gb/Tetris.gb\"\n\"gb/Archive.zip\"\n2\n"
+            << "\"gb/Tetris.gb\"\n\"gb/Archive.zip\"\nA\n"
+            << "D 0\n0\nA\nD 0\n0\nA\nD 0\n0\nA\n0 1\n";
+    }
+    Experience upgradedAlpha{};
+    check(loadOrMigrateExperience(oldAlphabeticalPath, Slots{}, upgradedAlpha,
+              nullptr, &catalogs, root) &&
+          upgradedAlpha.collectionOrder[0][0] == "gb/Archive.zip" &&
+          upgradedAlpha.collectionOrder[0][1] == "gb/Tetris.gb" &&
+          upgradedAlpha.collectionOrder[0].size() == games.size(),
+          "V3 alphabetical mode preserves its displayed order, then appends hidden installs");
 
     const fs::path oldV2Path = root / "settings/migrated-v2.conf";
     {
@@ -256,16 +271,13 @@ int main() {
             << "D 0\nC 1\n\"movies/Film.mp4\"\nD 0\nD 0\n0 1\n";
     }
     Experience upgradedV2{};
-    bool upgraded = false;
     check(loadOrMigrateExperience(oldV2Path, legacySlots, upgradedV2,
-                                  &upgraded) && upgraded &&
+              &upgraded, &catalogs, root) && upgraded &&
           upgradedV2.modes[1] == PlayMode::Choose &&
-          upgradedV2.contentApproved[1] ==
-              std::vector<std::string>{"movies/Film.mp4"} &&
-          upgradedV2.approvedItems[0] ==
-              std::vector<std::string>{"gb/Tetris.gb"} &&
-          upgradedV2.itemOrder[1] == ItemOrder::Manual,
-          "version 2 migration preserves chosen content, slot assignment, and ordering");
+          upgradedV2.collectionOrder[1].front() == "movies/Film.mp4" &&
+          upgradedV2.collectionOrder[1].size() == movies.size() &&
+          fs::exists(oldV2Path.string() + ".pre-v4"),
+          "V2 migration preserves saved order, includes all valid content, and backs up the prior file");
 
     check(movies.size() == 2,
           "movies require artwork and accept mixed-case extensions");

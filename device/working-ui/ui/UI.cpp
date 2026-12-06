@@ -876,12 +876,14 @@ void closeUI(UI& ui) {
     destroyText(ui.batteryLabel);
     destroyText(ui.collectionHeader);
     destroyText(ui.collectionBackHint);
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 5; ++i) {
         if (ui.parentLibraryImages[i])
             SDL_DestroyTexture(ui.parentLibraryImages[i]);
         ui.parentLibraryImages[i] = nullptr;
         ui.parentLibraryArtworkPaths[i].clear();
+    }
 
+    for (int i = 0; i < 4; ++i) {
         if (ui.parentSlotImages[i])
             SDL_DestroyTexture(ui.parentSlotImages[i]);
         ui.parentSlotImages[i] = nullptr;

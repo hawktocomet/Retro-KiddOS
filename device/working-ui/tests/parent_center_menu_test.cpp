@@ -3,143 +3,102 @@
 
 #include "../app/ParentCenter.hpp"
 
-#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <unistd.h>
+
+namespace fs = std::filesystem;
 
 namespace {
 int failures = 0;
 
 void check(bool condition, const char* description) {
-    std::printf("%s: %s\n", condition ? "PASS" : "FAIL", description);
+    std::cout << (condition ? "PASS: " : "FAIL: ") << description << '\n';
     if (!condition) ++failures;
+}
+
+void file(const fs::path& path) {
+    fs::create_directories(path.parent_path());
+    std::ofstream(path) << "data";
 }
 }
 
 int main() {
-    ParentCenterController parent;
+    char temporary[] = "/tmp/kiddos-parent-menu-XXXXXX";
+    char* directory = mkdtemp(temporary);
+    if (!directory) return 1;
+    const fs::path root(directory);
+    const fs::path roms = root / "roms";
+    const fs::path config = root / "config";
+    const fs::path cores = root / "cores";
+    file(roms / "movies/Film.mp4");
+    file(roms / "movies/Film.png");
+    file(roms / "gb/Tetris.gb");
+    file(roms / "gb/Tetris.png");
+    file(cores / "gambatte_libretro.so");
 
+    ParentCenterController parent(roms, config, {cores});
     using Action = ParentCenterController::MenuAction;
     using Category = KiddosLibrary::Category;
-
-    check(parent.menuSelection() == 0, "menu starts at Games");
-    check(parent.selectedMenuAction() == Action::OpenLibrary,
-          "first four entries open a library category");
-    check(parent.selectedCategory() == Category::Games,
-          "first menu entry selects Games");
-
-    parent.moveMenuSelection(1);
-    check(parent.menuSelection() == 1 &&
-          parent.selectedCategory() == Category::Movies,
-          "menu moves down to Movies");
-
-    parent.moveMenuSelection(1);
-    check(parent.selectedCategory() == Category::Music,
-          "menu selects Music");
-
-    parent.moveMenuSelection(1);
+    check(parent.initialize(), "Parent Center loads simplified content settings");
+    check(parent.menuSelection() == 0 &&
+          parent.selectedMenuAction() == Action::OpenLibrary &&
+          parent.selectedCategory() == Category::Games,
+          "navigation starts at Games");
+    for (int index = 0; index < 3; ++index) parent.moveMenuSelection(1);
     check(parent.selectedCategory() == Category::TVShows,
-          "menu selects TV Shows");
-
+          "vertical navigation reaches TV Shows in the Content section");
     parent.moveMenuSelection(1);
-    check(parent.menuSelection() == 4 &&
-          parent.selectedMenuAction() == Action::OpenWifi,
-          "fifth entry opens Wi-Fi");
-
+    check(parent.selectedMenuAction() == Action::OpenWifi,
+          "Device section starts with Wi-Fi");
     parent.moveMenuSelection(1);
-    check(parent.menuSelection() == 5 &&
-          parent.selectedMenuAction() == Action::OpenAudio,
-          "sixth entry opens Sound and Display settings");
-
+    check(parent.selectedMenuAction() == Action::OpenAudio,
+          "Sound and Display is a direct Parent Center destination");
     parent.moveMenuSelection(1);
-    check(parent.menuSelection() == 6 &&
-          parent.selectedMenuAction() == Action::OpenAppearance,
-          "seventh entry opens Appearance");
-
+    check(parent.selectedMenuAction() == Action::OpenAppearance,
+          "Appearance is a direct Parent Center destination");
     parent.moveMenuSelection(1);
-    check(parent.menuSelection() == 7 &&
-          parent.selectedMenuAction() == Action::ChangePin,
-          "eighth entry changes PIN");
-
+    check(parent.selectedMenuAction() == Action::ChangePin,
+          "Security section exposes Change PIN");
     parent.moveMenuSelection(1);
-    check(parent.menuSelection() == 8 &&
-          parent.selectedMenuAction() == Action::OpenDeviceInfo,
-          "ninth entry opens Device Information");
+    check(parent.selectedMenuAction() == Action::OpenDeviceInfo,
+          "Information section exposes Device Information");
 
-    parent.moveMenuSelection(1);
-    check(parent.menuSelection() == 0,
-          "menu wraps from last entry to first");
-
-    parent.moveMenuSelection(-1);
-    check(parent.menuSelection() == 8,
-          "menu wraps backward from first to last");
-
-    parent.setMenuSelection(0);
-    check(parent.menuSelection() == 0,
-          "PIN unlock can select first entry");
-
-    parent.setMenuSelection(7);
-    check(parent.menuSelection() == 7 &&
-          parent.selectedMenuAction() == Action::ChangePin,
-          "PIN change can select Change PIN");
-
-    parent.setMenuSelection(99);
-    check(parent.menuSelection() == 8,
-          "menu selection clamps at upper bound");
-
-    parent.setMenuSelection(-1);
-    check(parent.menuSelection() == 0,
-          "menu selection clamps at lower bound");
-
-    parent.openCategory(Category::Games);
-    check(parent.slotSelection() == 0, "slot grid starts at top-left");
-
-    parent.moveSlot(0, 1);
-    check(parent.slotSelection() == 1, "right moves to top-right slot");
-
-    parent.moveSlot(1, 0);
-    check(parent.slotSelection() == 3,
-          "down preserves column and moves to bottom-right");
-
-    parent.moveSlot(0, -1);
-    check(parent.slotSelection() == 2, "left moves to bottom-left slot");
-
-    parent.moveSlot(-1, 0);
-    check(parent.slotSelection() == 0,
-          "up preserves column and moves to top-left");
-
-    parent.moveSlot(-1, 0);
-    parent.moveSlot(0, -1);
-    check(parent.slotSelection() == 0, "top and left edges do not wrap");
-
-    parent.moveSlot(0, 1);
-    parent.moveSlot(0, 1);
-    check(parent.slotSelection() == 1, "right edge does not wrap");
-
-    parent.moveSlot(1, 0);
-    parent.moveSlot(1, 0);
-    check(parent.slotSelection() == 3, "bottom edge does not wrap");
-
+    parent.openCategory(Category::Movies);
+    check(parent.categoryMenuRowCount() == 2 &&
+          parent.directAssignmentName() == "No item selected",
+          "non-game Direct Play menu contains mode and item selection only");
+    parent.moveLibrary(1);
+    check(parent.librarySelection() == 1 && parent.openDirectItemPicker() &&
+          parent.items().size() == 1,
+          "Direct Play item selection opens a valid artwork-backed catalog");
+    check(parent.assignSelectedItem() &&
+          parent.directAssignmentName() == "Film",
+          "A assignment path stores and reports the selected Direct Play item");
+    check(parent.togglePlayMode() &&
+          parent.playMode() == KiddosLibrary::PlayMode::Choose &&
+          parent.directAssignmentName() == "Film",
+          "switching modes retains the independent Direct Play assignment");
     parent.openLibrary();
     parent.moveLibrary(1);
-    check(parent.librarySelection() == 1 && parent.libraryScroll() == 0,
-          "empty library exposes the clear action after the mode row");
+    check(parent.librarySelection() == 1 && parent.openOrderEditor() &&
+          parent.orderItems().size() == 1,
+          "Choose and Play exposes one Arrange action for the complete collection");
 
-    parent.moveLibrary(-1);
-    check(parent.librarySelection() == 0 && parent.libraryScroll() == 0,
-          "empty library keeps the mode row at the top");
-
-    parent.openCategory(Category::Music);
-    check(parent.libraryItemOffset() == 5,
-          "content list exposes mode, clear, filters, ordering, and bulk controls");
-    parent.openLibrary();
-    parent.moveLibrary(4);
-    check(parent.librarySelection() == 4,
-          "empty music library exposes all five content controls");
-    parent.moveLibrary(1);
-    check(parent.librarySelection() == 4,
-          "empty music library does not expose phantom configuration rows");
     parent.openCategory(Category::Games);
-    check(parent.libraryItemOffset() == 5,
-          "all categories share the same five content control rows");
+    check(parent.categoryMenuRowCount() == 5,
+          "Games additionally exposes game settings, Easy Mode, and system styles");
+    parent.moveLibrary(99);
+    check(parent.librarySelection() == 4,
+          "Games category menu clamps to its last visible action");
+    parent.moveLibrary(-99);
+    check(parent.librarySelection() == 0,
+          "category menu clamps to its first visible action");
+    check(parent.systemVisualStyleRows().size() == 1 &&
+          parent.systemVisualStyleRows()[0].find("ORIGINAL") != std::string::npos,
+          "system style page reports the validated Original default only");
 
+    fs::remove_all(root);
     return failures == 0 ? 0 : 1;
 }

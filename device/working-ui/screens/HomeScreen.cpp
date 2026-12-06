@@ -56,9 +56,9 @@ void drawHome(UI& ui, int selected) {
             drawTextAt(r, ui.parentLibraryFont, "EMPTY",
                 tile.x + 117, tile.y + 145, ui.palette.muted);
             drawTextAt(r, ui.footerFont,
-                i == 0 ? "NO APPROVED GAMES" :
-                i == 1 ? "NO APPROVED MOVIES" :
-                i == 2 ? "NO APPROVED PLAYLISTS" : "NO APPROVED TV SEASONS",
+                i == 0 ? "NO GAMES INSTALLED" :
+                i == 1 ? "NO MOVIES INSTALLED" :
+                i == 2 ? "NO PLAYLISTS INSTALLED" : "NO TV SEASONS INSTALLED",
                 tile.x + 18, tile.y + 185, ui.palette.muted);
         }
 

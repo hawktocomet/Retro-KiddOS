@@ -37,7 +37,7 @@ int main() {
     check(KiddosInput::fromJoystickButton(11) == Action::Right, "D-pad right mapping");
     check(KiddosInput::fromJoystickButton(13) == Action::Start, "Start mapping");
     check(KiddosInput::fromJoystickButton(2) == Action::ParentSettings,
-          "X opens individual game settings in Parent Center");
+          "X remains a separate action; Parent Center submenus use A");
 
     KiddosNavigation::Navigation navigation;
     check(navigation.current() == KiddosNavigation::Home, "navigation starts at Home");

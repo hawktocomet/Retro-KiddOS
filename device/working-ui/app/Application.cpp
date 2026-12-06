@@ -165,13 +165,15 @@ int Application::run() {
         });
 
         bool hardwareMusicActive = false;
-        std::vector<std::string> deviceInfoLines;
+        KiddosServices::DeviceInformation deviceInformation;
+        bool deviceInformationRead = false;
         std::uint32_t deviceInfoRefreshAt = 0;
         std::uint32_t parentLastActivity = SDL_GetTicks();
         const auto isParentSessionScreen = [](Screen destination) {
             return destination == PinEntry || destination == ParentCenter ||
                 destination == ParentSlots || destination == ParentLibrary ||
-                destination == ParentContentOrder || destination == ParentAudio ||
+                destination == ParentItemList || destination == ParentContentOrder ||
+                destination == ParentSystemVisualStyles || destination == ParentAudio ||
                 destination == ParentGameProgress ||
                 destination == ParentGameAssistance ||
                 destination == ConfirmGameProgressReset ||
@@ -190,7 +192,8 @@ int Application::run() {
                     const bool protectedScreen =
                         screen == PinEntry || screen == ParentCenter ||
                         screen == ParentSlots || screen == ParentLibrary ||
-                        screen == ParentContentOrder ||
+                        screen == ParentItemList || screen == ParentContentOrder ||
+                        screen == ParentSystemVisualStyles ||
                         screen == ParentAudio || screen == ParentGameProgress ||
                         screen == ParentGameAssistance ||
                         screen == ConfirmGameProgressReset ||
@@ -395,6 +398,8 @@ int Application::run() {
                     drawParentSlots(ui, parentCenter);
                 else if (screen == ParentLibrary)
                     drawParentLibrary(ui, parentCenter);
+                else if (screen == ParentItemList)
+                    drawParentItemList(ui, parentCenter);
                 else if (screen == ParentGameProgress)
                     drawParentGameProgress(ui, parentCenter);
                 else if (screen == ParentGameAssistance)
@@ -409,15 +414,18 @@ int Application::run() {
                     drawParentAppearance(ui);
                 else if (screen == ParentDeviceInfo) {
                     const std::uint32_t now = SDL_GetTicks();
-                    if (deviceInfoLines.empty() ||
+                    if (!deviceInformationRead ||
                         SDL_TICKS_PASSED(now, deviceInfoRefreshAt)) {
-                        deviceInfoLines =
+                        deviceInformation =
                             KiddosServices::readDeviceInformation();
+                        deviceInformationRead = true;
                         deviceInfoRefreshAt = now + 30000U;
                     }
-                    drawParentDeviceInfo(ui, deviceInfoLines);
+                    drawParentDeviceInfo(ui, deviceInformation);
                 } else if (screen == ParentContentOrder)
                     drawParentContentOrder(ui, parentCenter);
+                else if (screen == ParentSystemVisualStyles)
+                    drawParentSystemVisualStyles(ui, parentCenter);
                 else if (screen == WifiSettings)
                     drawWifiSettings(ui);
                 else if (screen == WifiPassword)

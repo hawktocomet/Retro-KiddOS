@@ -425,7 +425,10 @@ bool saveSlots(const fs::path& path, const Slots& slots) {
     return true;
 }
 
-bool loadExperience(const fs::path& path, Experience& experience) {
+namespace {
+
+bool readExperience(const fs::path& path, Experience& experience,
+                    std::array<bool, 4>* legacyAlphabetical) {
     std::ifstream in(path);
     if (!in) return false;
 
@@ -433,66 +436,67 @@ bool loadExperience(const fs::path& path, Experience& experience) {
     if (!std::getline(in, magic) ||
         (magic != "KIDDOS_EXPERIENCE_V1" &&
          magic != "KIDDOS_EXPERIENCE_V2" &&
-         magic != "KIDDOS_EXPERIENCE_V3"))
+         magic != "KIDDOS_EXPERIENCE_V3" &&
+         magic != "KIDDOS_EXPERIENCE_V4"))
         return false;
     const bool hasMusicOptions = magic != "KIDDOS_EXPERIENCE_V1";
     const bool hasApprovalAndOrder = magic == "KIDDOS_EXPERIENCE_V3";
+    const bool isCurrent = magic == "KIDDOS_EXPERIENCE_V4";
 
     Experience loaded{};
-    constexpr std::size_t kMaximumApprovedItems = 4096;
+    constexpr std::size_t kMaximumCollectionItems = 4096;
+    std::array<bool, 4> alphabetical{};
     for (std::size_t category = 0; category < loaded.modes.size(); ++category) {
         char mode = '\0';
         std::size_t count = 0;
         if (!(in >> mode >> count) || (mode != 'D' && mode != 'C') ||
-            count > kMaximumApprovedItems)
+            count > kMaximumCollectionItems)
             return false;
         loaded.modes[category] =
             mode == 'C' ? PlayMode::Choose : PlayMode::Direct;
 
-        auto& approved = loaded.approvedItems[category];
-        approved.reserve(count);
+        auto& order = loaded.collectionOrder[category];
+        order.reserve(count);
         for (std::size_t index = 0; index < count; ++index) {
             std::string pathValue;
             if (!(in >> std::quoted(pathValue)) ||
                 !validRelativeReference(pathValue) ||
-                std::find(approved.begin(), approved.end(), pathValue) !=
-                    approved.end())
+                std::find(order.begin(), order.end(), pathValue) !=
+                    order.end())
                 return false;
-            approved.push_back(std::move(pathValue));
+            order.push_back(std::move(pathValue));
         }
 
-        auto& contentApproved = loaded.contentApproved[category];
         if (hasApprovalAndOrder) {
             std::size_t approvedCount = 0;
             if (!(in >> approvedCount) ||
-                approvedCount > kMaximumApprovedItems)
+                approvedCount > kMaximumCollectionItems)
                 return false;
-            contentApproved.reserve(approvedCount);
+            std::vector<std::string> formerlyAvailable;
+            formerlyAvailable.reserve(approvedCount);
             for (std::size_t index = 0; index < approvedCount; ++index) {
                 std::string pathValue;
                 if (!(in >> std::quoted(pathValue)) ||
                     !validRelativeReference(pathValue) ||
-                    std::find(contentApproved.begin(), contentApproved.end(),
-                              pathValue) != contentApproved.end())
+                    std::find(formerlyAvailable.begin(), formerlyAvailable.end(),
+                              pathValue) != formerlyAvailable.end())
                     return false;
-                contentApproved.push_back(std::move(pathValue));
+                formerlyAvailable.push_back(std::move(pathValue));
             }
             char order = '\0';
             if (!(in >> order) || (order != 'A' && order != 'M'))
                 return false;
-            loaded.itemOrder[category] = order == 'M'
-                ? ItemOrder::Manual : ItemOrder::Alphabetical;
-            for (const auto& value : approved)
-                if (std::find(contentApproved.begin(), contentApproved.end(),
-                              value) == contentApproved.end())
+            alphabetical[category] = order == 'A';
+            for (const auto& value : loaded.collectionOrder[category])
+                if (std::find(formerlyAvailable.begin(), formerlyAvailable.end(),
+                              value) == formerlyAvailable.end())
                     return false;
+            // Hidden entries were not part of the previous child collection.
+            // They become available after the installed catalog is merged.
         } else {
-            contentApproved = approved;
-            // V1/V2 stored the child collection in parent-defined order.
-            // Retain that order when upgrading the file.
-            loaded.itemOrder[category] = approved.empty()
-                ? ItemOrder::Alphabetical : ItemOrder::Manual;
+            alphabetical[category] = false;
         }
+        if (isCurrent) alphabetical[category] = false;
     }
 
     if (hasMusicOptions) {
@@ -509,17 +513,62 @@ bool loadExperience(const fs::path& path, Experience& experience) {
     std::string extra;
     if (in >> extra) return false;
     experience = std::move(loaded);
+    if (legacyAlphabetical) *legacyAlphabetical = alphabetical;
     return true;
 }
 
+std::vector<std::string> sortedCatalogReferences(
+    const fs::path& romRoot, const std::vector<Item>& catalog) {
+    std::vector<const Item*> sorted;
+    sorted.reserve(catalog.size());
+    for (const auto& item : catalog) sorted.push_back(&item);
+    std::sort(sorted.begin(), sorted.end(), [](const Item* left,
+                                                const Item* right) {
+        if (naturalLess(left->title, right->title)) return true;
+        if (naturalLess(right->title, left->title)) return false;
+        return left->path < right->path;
+    });
+    std::vector<std::string> references;
+    references.reserve(sorted.size());
+    for (const Item* item : sorted) {
+        std::error_code ec;
+        const auto relative = fs::relative(item->path, romRoot, ec);
+        if (ec || relative.empty()) continue;
+        const auto reference = relative.generic_string();
+        if (validRelativeReference(reference) &&
+            std::find(references.begin(), references.end(), reference) ==
+                references.end())
+            references.push_back(reference);
+    }
+    return references;
+}
+
+void mergeInstalledOrder(std::vector<std::string>& order,
+                         const std::vector<std::string>& installed,
+                         bool resetToAlphabetical) {
+    if (resetToAlphabetical) order.clear();
+    order.erase(std::remove_if(order.begin(), order.end(),
+        [&](const std::string& reference) {
+            return std::find(installed.begin(), installed.end(), reference) ==
+                   installed.end();
+        }), order.end());
+    for (const auto& reference : installed)
+        if (std::find(order.begin(), order.end(), reference) == order.end())
+            order.push_back(reference);
+}
+
+} // namespace
+
+bool loadExperience(const fs::path& path, Experience& experience) {
+    return readExperience(path, experience, nullptr);
+}
+
 bool saveExperience(const fs::path& path, const Experience& experience) {
-    constexpr std::size_t kMaximumApprovedItems = 4096;
-    for (std::size_t category = 0; category < experience.approvedItems.size();
-         ++category) {
-        const auto& approved = experience.approvedItems[category];
-        const auto& contentApproved = experience.contentApproved[category];
-        if (approved.size() > kMaximumApprovedItems ||
-            contentApproved.size() > kMaximumApprovedItems)
+    constexpr std::size_t kMaximumCollectionItems = 4096;
+    for (std::size_t category = 0;
+         category < experience.collectionOrder.size(); ++category) {
+        const auto& order = experience.collectionOrder[category];
+        if (order.size() > kMaximumCollectionItems)
             return false;
         const auto validUnique = [](const std::vector<std::string>& values) {
             for (std::size_t index = 0; index < values.size(); ++index)
@@ -529,17 +578,7 @@ bool saveExperience(const fs::path& path, const Experience& experience) {
                     return false;
             return true;
         };
-        if (!validUnique(approved) || !validUnique(contentApproved) ||
-            (experience.itemOrder[category] != ItemOrder::Alphabetical &&
-             experience.itemOrder[category] != ItemOrder::Manual))
-            return false;
-        std::size_t additionalApproved = 0;
-        for (const auto& value : approved)
-            if (std::find(contentApproved.begin(), contentApproved.end(),
-                          value) == contentApproved.end())
-                ++additionalApproved;
-        if (additionalApproved > kMaximumApprovedItems -
-                                contentApproved.size())
+        if (!validUnique(order))
             return false;
     }
 
@@ -553,7 +592,7 @@ bool saveExperience(const fs::path& path, const Experience& experience) {
     {
         std::ofstream out(temp, std::ios::trunc);
         if (!out) return false;
-        out << "KIDDOS_EXPERIENCE_V3\n";
+        out << "KIDDOS_EXPERIENCE_V4\n";
         for (std::size_t category = 0;
              category < experience.modes.size(); ++category) {
             const auto mode = experience.modes[category];
@@ -562,22 +601,11 @@ bool saveExperience(const fs::path& path, const Experience& experience) {
                 fs::remove(temp, ec);
                 return false;
             }
-            const auto& approved = experience.approvedItems[category];
+            const auto& order = experience.collectionOrder[category];
             out << (mode == PlayMode::Choose ? 'C' : 'D') << ' '
-                << approved.size() << '\n';
-            for (const auto& value : approved)
+                << order.size() << '\n';
+            for (const auto& value : order)
                 out << std::quoted(value) << '\n';
-            std::vector<std::string> allApproved =
-                experience.contentApproved[category];
-            for (const auto& value : approved)
-                if (std::find(allApproved.begin(), allApproved.end(), value) ==
-                    allApproved.end())
-                    allApproved.push_back(value);
-            out << allApproved.size() << '\n';
-            for (const auto& value : allApproved)
-                out << std::quoted(value) << '\n';
-            out << (experience.itemOrder[category] == ItemOrder::Manual
-                        ? 'M' : 'A') << '\n';
         }
         out << (experience.musicShuffle ? '1' : '0') << ' '
             << (experience.musicRepeatPlaylist ? '1' : '0') << '\n';
@@ -598,7 +626,9 @@ bool saveExperience(const fs::path& path, const Experience& experience) {
 bool loadOrMigrateExperience(const fs::path& path,
                              const Slots& legacySlots,
                              Experience& experience,
-                             bool* migrated) {
+                             bool* migrated,
+                             const std::array<std::vector<Item>, 4>* catalogs,
+                             const fs::path& romRoot) {
     if (migrated) *migrated = false;
     std::error_code error;
     const bool exists = fs::exists(path, error);
@@ -607,32 +637,65 @@ bool loadOrMigrateExperience(const fs::path& path,
         std::ifstream versionInput(path);
         std::string version;
         if (!std::getline(versionInput, version)) return false;
-        const bool needsUpgrade = version != "KIDDOS_EXPERIENCE_V3";
+        const bool needsUpgrade = version != "KIDDOS_EXPERIENCE_V4";
         Experience loaded{};
-        if (!loadExperience(path, loaded)) return false;
+        std::array<bool, 4> legacyAlphabetical{};
+        if (!readExperience(path, loaded, &legacyAlphabetical)) return false;
         bool changed = needsUpgrade;
         for (std::size_t category = 0; category < legacySlots.size();
              ++category) {
-            auto& contentApproved = loaded.contentApproved[category];
-            if (needsUpgrade &&
-                loaded.modes[category] == PlayMode::Direct &&
-                !legacySlots[category][0].empty()) {
-                auto& ordered = loaded.approvedItems[category];
-                const auto& direct = legacySlots[category][0];
-                if (std::find(ordered.begin(), ordered.end(), direct) ==
-                    ordered.end())
-                    ordered.push_back(direct);
-            }
-            for (const auto& reference : legacySlots[category]) {
-                if (!reference.empty() &&
-                    std::find(contentApproved.begin(), contentApproved.end(),
-                              reference) == contentApproved.end()) {
-                    contentApproved.push_back(reference);
-                    changed = true;
+            auto& order = loaded.collectionOrder[category];
+            if (catalogs) {
+                const auto installed = sortedCatalogReferences(
+                    romRoot, (*catalogs)[category]);
+                if (needsUpgrade && legacyAlphabetical[category]) {
+                    const auto& catalog = (*catalogs)[category];
+                    const auto titleFor = [&](const std::string& reference) {
+                        const auto found = std::find_if(catalog.begin(),
+                            catalog.end(), [&](const Item& item) {
+                                std::error_code ec;
+                                const auto relative = fs::relative(
+                                    item.path, romRoot, ec);
+                                return !ec && relative.generic_string() == reference;
+                            });
+                        return found == catalog.end() ? reference : found->title;
+                    };
+                    std::stable_sort(order.begin(), order.end(),
+                        [&](const std::string& left, const std::string& right) {
+                            const auto leftTitle = titleFor(left);
+                            const auto rightTitle = titleFor(right);
+                            if (naturalLess(leftTitle, rightTitle)) return true;
+                            if (naturalLess(rightTitle, leftTitle)) return false;
+                            return left < right;
+                        });
+                }
+                const auto previous = order;
+                mergeInstalledOrder(order, installed, false);
+                if (order != previous) changed = true;
+            } else {
+                for (const auto& reference : legacySlots[category]) {
+                    if (!reference.empty() &&
+                        std::find(order.begin(), order.end(), reference) ==
+                            order.end()) {
+                        order.push_back(reference);
+                        changed = true;
+                    }
                 }
             }
         }
-        if (changed && !saveExperience(path, loaded)) return false;
+        if (changed) {
+            if (needsUpgrade) {
+                fs::path backup = path;
+                backup += ".pre-v4";
+                std::error_code backupError;
+                if (!fs::exists(backup, backupError) && !backupError) {
+                    fs::copy_file(path, backup,
+                                  fs::copy_options::none, backupError);
+                    if (backupError) return false;
+                }
+            }
+            if (!saveExperience(path, loaded)) return false;
+        }
         experience = std::move(loaded);
         if (migrated) *migrated = changed;
         return true;
@@ -641,20 +704,17 @@ bool loadOrMigrateExperience(const fs::path& path,
     Experience initial{};
     for (std::size_t category = 0;
          category < legacySlots.size(); ++category) {
-        auto& approved = initial.approvedItems[category];
-        auto& contentApproved = initial.contentApproved[category];
-        for (const auto& reference : legacySlots[category]) {
-            if (!reference.empty() &&
-                std::find(approved.begin(), approved.end(), reference) ==
-                    approved.end())
-                approved.push_back(reference);
-            if (!reference.empty() &&
-                std::find(contentApproved.begin(), contentApproved.end(),
-                          reference) == contentApproved.end())
-                contentApproved.push_back(reference);
+        auto& order = initial.collectionOrder[category];
+        if (catalogs) {
+            order = sortedCatalogReferences(
+                romRoot, (*catalogs)[category]);
+        } else {
+            for (const auto& reference : legacySlots[category])
+                if (!reference.empty() &&
+                    std::find(order.begin(), order.end(), reference) ==
+                        order.end())
+                    order.push_back(reference);
         }
-        if (!approved.empty())
-            initial.itemOrder[category] = ItemOrder::Manual;
     }
     if (!saveExperience(path, initial)) return false;
     experience = std::move(initial);
@@ -716,7 +776,12 @@ std::vector<Item> resolveExperience(
     if (experience.modes[index] == PlayMode::Direct) {
         if (!slots[index][0].empty()) references.push_back(slots[index][0]);
     } else {
-        references = experience.approvedItems[index];
+        references = experience.collectionOrder[index];
+        auto remaining = sortedCatalogReferences(romRoot, items);
+        for (const auto& reference : remaining)
+            if (std::find(references.begin(), references.end(), reference) ==
+                references.end())
+                references.push_back(reference);
     }
 
     for (const auto& reference : references) {
@@ -729,12 +794,6 @@ std::vector<Item> resolveExperience(
             });
         if (found != items.end()) resolved.push_back(*found);
     }
-    if (experience.itemOrder[index] == ItemOrder::Alphabetical) {
-        std::sort(resolved.begin(), resolved.end(),
-            [](const Item& left, const Item& right) {
-                return naturalLess(left.title, right.title);
-            });
-    }
     return resolved;
 }
 
@@ -746,11 +805,18 @@ bool loadConfiguredItems(const fs::path& romRoot,
                          const std::vector<fs::path>& coreRoots) {
     Slots slots{};
     Experience experience{};
-    if (!loadSlots(slotsPath, slots) ||
-        !loadExperience(experiencePath, experience))
+    if (!loadSlots(slotsPath, slots)) return false;
+    const std::array<Category, 4> categories = {
+        Category::Games, Category::Movies, Category::Music, Category::TVShows
+    };
+    std::array<std::vector<Item>, 4> catalogs;
+    for (std::size_t index = 0; index < categories.size(); ++index)
+        catalogs[index] = discover(romRoot, categories[index], coreRoots);
+    if (!loadOrMigrateExperience(
+            experiencePath, slots, experience, nullptr, &catalogs, romRoot))
         return false;
 
-    const auto discovered = discover(romRoot, category, coreRoots);
+    const auto discovered = catalogs[static_cast<std::size_t>(category)];
     auto resolved = resolveExperience(
         romRoot, slots, experience, category, discovered);
     items = std::move(resolved);

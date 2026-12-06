@@ -7,7 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
-#include <string>
+#include <iterator>
 #include <unistd.h>
 
 namespace fs = std::filesystem;
@@ -20,9 +20,6 @@ int main() {
     const fs::path roms = root / "roms";
     const fs::path config = root / "config";
     const fs::path cores = root / "cores";
-    fs::create_directories(roms / "gb");
-    fs::create_directories(roms / "gba");
-    fs::create_directories(cores);
 
     auto file = [](const fs::path& path) {
         fs::create_directories(path.parent_path());
@@ -40,91 +37,82 @@ int main() {
     ParentCenterController parent(roms, config, {cores});
     if (!parent.initialize()) return 2;
     parent.openCategory(KiddosLibrary::Category::Games);
-    auto byTitle = [&](const std::string& title) {
-        return std::find_if(parent.items().begin(), parent.items().end(),
-            [&](const auto& item) { return item.title == title; });
-    };
-    if (parent.items().size() != 3 || parent.itemApproved(*byTitle("Alpha")) ||
-        parent.itemApproved(*byTitle("Beta")) ||
-        parent.itemApproved(*byTitle("Colorful"))) return 3;
+    if (parent.items().size() != 3 ||
+        std::any_of(parent.items().begin(), parent.items().end(),
+            [](const auto& item) { return item.artwork.empty(); })) return 3;
 
-    // A new import remains hidden after the Parent Center is already configured.
-    file(roms / "gb/New Import.gb");
-    file(roms / "gb/New Import.png");
-    parent.openCategory(KiddosLibrary::Category::Games);
-    auto newImport = byTitle("New Import");
-    if (newImport == parent.items().end() || parent.itemApproved(*newImport))
-        return 4;
+    // The Direct Play selector assigns one valid item without changing the
+    // collection. Every valid install already appears in Choose & Play.
+    if (!parent.openDirectItemPicker() || parent.items().size() != 3) return 4;
+    parent.moveItemList(1);
+    if (parent.items()[static_cast<std::size_t>(parent.itemListSelection())].title !=
+            "Beta" || !parent.assignSelectedItem() ||
+        parent.slots()[0][0] != "gb/Beta.gb") return 5;
+    const auto directAssignment = parent.slots()[0][0];
+    if (!parent.togglePlayMode() ||
+        parent.playMode() != KiddosLibrary::PlayMode::Choose ||
+        parent.slots()[0][0] != directAssignment ||
+        parent.items().size() != 3) return 6;
 
-    // A direct assignment is approved and remains assigned after mode changes.
-    parent.moveLibrary(parent.libraryItemOffset() + 1);
-    if (!parent.assignSelected() || parent.slots()[0][0] != "gb/Beta.gb" ||
-        !parent.togglePlayMode() ||
-        parent.playMode() != KiddosLibrary::PlayMode::Choose)
-        return 5;
-    auto beta = byTitle("Beta");
-    if (beta == parent.items().end() || !parent.itemApproved(*beta)) return 6;
-
-    // Filtered bulk approval affects only the selected platform scope.
-    parent.cyclePlatformFilter(1); // All platforms -> GB.
-    if (!parent.bulkSetVisible(true)) return 7;
-    parent.cyclePlatformFilter(1); // GBA.
-    parent.cyclePlatformFilter(1); // All platforms.
-    auto colorful = byTitle("Colorful");
-    auto alpha = byTitle("Alpha");
-    beta = byTitle("Beta");
-    if (colorful == parent.items().end() || alpha == parent.items().end() ||
-        beta == parent.items().end() || parent.itemApproved(*colorful) ||
-        !parent.itemApproved(*alpha) || !parent.itemApproved(*beta)) return 8;
-
-    // A bulk hide that includes a direct assignment is blocked atomically.
-    if (parent.bulkSetVisible(false) || !parent.itemApproved(*beta)) return 9;
-
-    if (!parent.bulkSetVisible(true)) return 10;
-    if (!parent.toggleItemOrder() ||
-        parent.itemOrder() != KiddosLibrary::ItemOrder::Manual ||
-        !parent.openOrderEditor() || parent.orderItems().size() != 4)
-        return 11;
-
-    // A picks, Up/Down moves, B cancels an unfinished edit.
+    // Choose & Play ordering starts alphabetically and uses A pickup, d-pad
+    // movement, A drop/save, and B cancellation with restoration.
+    if (!parent.openOrderEditor() || parent.orderItems().size() != 3 ||
+        parent.orderItems()[0].title != "Alpha") return 7;
     const std::string beforeCancel = parent.itemReference(parent.orderItems()[0]);
-    if (!parent.toggleOrderMove()) return 12;
+    if (!parent.toggleOrderMove()) return 8;
     parent.moveOrderSelection(1);
-    if (!parent.cancelOrderMove() || parent.orderMovePending() ||
-        parent.itemReference(parent.orderItems()[0]) != beforeCancel) return 13;
-
-    // Dropping with A persists manual ordering; new approval appends to it.
-    if (!parent.toggleOrderMove()) return 14;
+    if (!parent.orderMovePending() || !parent.cancelOrderMove() ||
+        parent.orderMovePending() ||
+        parent.itemReference(parent.orderItems()[0]) != beforeCancel) return 9;
+    if (!parent.toggleOrderMove()) return 10;
     parent.moveOrderSelection(1);
-    if (!parent.toggleOrderMove()) return 15;
+    if (!parent.toggleOrderMove()) return 11;
     KiddosLibrary::Experience saved{};
     if (!KiddosLibrary::loadExperience(config / "experience.conf", saved) ||
-        saved.itemOrder[0] != KiddosLibrary::ItemOrder::Manual ||
-        saved.approvedItems[0].size() != 4) return 16;
+        saved.collectionOrder[0].size() != 3 ||
+        saved.collectionOrder[0][0] != "gb/Beta.gb" ||
+        saved.collectionOrder[0][1] != "gb/Alpha.gb") {
+        std::cerr << "order after placement:";
+        for (const auto& value : saved.collectionOrder[0])
+            std::cerr << ' ' << value;
+        std::cerr << '\n';
+        return 12;
+    }
 
-    file(roms / "gb/Another Import.gb");
-    file(roms / "gb/Another Import.png");
-    parent.openCategory(KiddosLibrary::Category::Games);
-    auto appended = std::find_if(parent.items().begin(), parent.items().end(),
-        [&](const auto& item) { return item.title == "Another Import"; });
-    if (appended == parent.items().end() || parent.itemApproved(*appended))
-        return 17;
-    const std::string appendedRef = parent.itemReference(*appended);
-    parent.moveLibrary(parent.libraryItemOffset() +
-        static_cast<int>(appended - parent.items().begin()));
-    if (!parent.assignSelected() || !KiddosLibrary::loadExperience(
-            config / "experience.conf", saved) ||
-        saved.approvedItems[0].back() != appendedRef) return 18;
-
-    // Switching back to Direct retains approved collection membership.
-    const auto approvedBefore = saved.approvedItems[0];
-    if (!parent.togglePlayMode() ||
-        parent.playMode() != KiddosLibrary::PlayMode::Direct ||
+    // New installs append after the saved order on configuration load.
+    file(roms / "gb/New Import.gb");
+    file(roms / "gb/New Import.png");
+    ParentCenterController afterImport(roms, config, {cores});
+    if (!afterImport.initialize()) return 13;
+    afterImport.openCategory(KiddosLibrary::Category::Games);
+    if (afterImport.items().size() != 4 ||
+        afterImport.items().back().title != "New Import" ||
         !KiddosLibrary::loadExperience(config / "experience.conf", saved) ||
-        saved.approvedItems[0] != approvedBefore ||
-        parent.slots()[0][0] != "gb/Beta.gb") return 19;
+        saved.collectionOrder[0].back() != "gb/New Import.gb") return 14;
+
+    // The artwork list is also the explicit game settings entry point. Platform
+    // remains visible item metadata, with no filter state in the controller.
+    if (!afterImport.openGameList() || afterImport.items().size() != 4 ||
+        afterImport.items()[0].platform.empty() ||
+        !afterImport.openGameProgress() ||
+        afterImport.selectedProgressGameName() != "Beta") return 15;
+
+    // Direct assignment and Choose order remain independent after a round trip.
+    const auto savedOrder = saved.collectionOrder[0];
+    if (!afterImport.togglePlayMode() ||
+        afterImport.playMode() != KiddosLibrary::PlayMode::Direct ||
+        afterImport.slots()[0][0] != directAssignment ||
+        !KiddosLibrary::loadExperience(config / "experience.conf", saved) ||
+        saved.collectionOrder[0] != savedOrder) return 16;
+
+    std::ifstream configFile(config / "experience.conf");
+    const std::string configText((std::istreambuf_iterator<char>(configFile)),
+                                 std::istreambuf_iterator<char>());
+    if (configText.find("KIDDOS_EXPERIENCE_V4") != 0 ||
+        configText.find("approval") != std::string::npos ||
+        !fs::exists(roms / "gb/New Import.gb")) return 17;
 
     fs::remove_all(root);
-    std::cout << "PASS: Parent Center approval, scope, ordering, and mode persistence\n";
+    std::cout << "PASS: Direct Play, full installed collections, artwork lists, ordering, and game settings\n";
     return 0;
 }
