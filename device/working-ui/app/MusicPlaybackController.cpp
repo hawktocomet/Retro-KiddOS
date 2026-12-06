@@ -6,6 +6,7 @@
 #include "../services/MusicWorkflow.hpp"
 #include "../services/MusicArtworkResolver.hpp"
 #include "../navigation/CollectionGrid.hpp"
+#include "../screens/MusicTransportLayout.hpp"
 #include "../ui/UI.hpp"
 
 #include <algorithm>
@@ -98,8 +99,11 @@ bool MusicPlaybackController::refreshResources(UI& ui, bool updateArtwork) {
     ui.musicShuffleEnabled = workflow_.shuffleEnabled();
     ui.musicRepeatEnabled = workflow_.repeatPlaylistEnabled();
 
-    replaceText(ui.musicNowPlayingTitle, ui, ui.headingFont,
-                fitUtf8Text(track->title, ui.headingFont, 620),
+    const std::string title = track->title.empty()
+        ? "Unknown track" : track->title;
+    replaceText(ui.musicNowPlayingTitle, ui, ui.musicTitleFont,
+                fitUtf8Text(title, ui.musicTitleFont,
+                    KiddosUI::MusicTransportLayout::titleWidth),
                 ui.palette.text, displayedTitle_);
 
     char count[48];
@@ -177,8 +181,11 @@ bool MusicPlaybackController::updateProgress(UI& ui) {
     if (track) {
         const std::string title = playback.trackTitle.empty()
             ? track->title : playback.trackTitle;
-        replaceText(ui.musicNowPlayingTitle, ui, ui.headingFont,
-                    fitUtf8Text(title, ui.headingFont, 620),
+        const std::string displayTitle = title.empty()
+            ? "Unknown track" : title;
+        replaceText(ui.musicNowPlayingTitle, ui, ui.musicTitleFont,
+                    fitUtf8Text(displayTitle, ui.musicTitleFont,
+                        KiddosUI::MusicTransportLayout::titleWidth),
                     ui.palette.text, displayedTitle_);
     }
     std::string metadata = playback.artist;

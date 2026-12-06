@@ -5,6 +5,7 @@
 
 #include "MusicBrowserController.hpp"
 #include "MusicPlaybackController.hpp"
+#include "MusicBackPolicy.hpp"
 #include "ParentCenter.hpp"
 #include "PinScreenController.hpp"
 
@@ -141,15 +142,17 @@ void NavigationController::handleBack() {
     } else if (screen == Screen::GameInfo) {
         screen = Screen::SelectedGame;
     } else if (screen == Screen::NowPlaying) {
-        context_.musicPlayback.stopAndRemember(ui);
-        screen = Screen::Home;
+        // B is intentionally inert here. The Home rocker and legacy exit
+        // chord are the deliberate music exit controls.
     } else if (screen == Screen::SelectedGame) {
         screen = Screen::Games;
     } else if (screen == Screen::MusicPlaylist) {
-        if (ui.mediaBrowser->musicTrackListFromNowPlaying) {
+        const auto destination = musicBackDestination(
+            screen, ui.mediaBrowser->musicTrackListFromNowPlaying);
+        if (destination == MusicBackDestination::NowPlaying) {
             ui.mediaBrowser->musicTrackListFromNowPlaying = false;
             screen = Screen::NowPlaying;
-        } else {
+        } else if (destination == MusicBackDestination::MusicCollection) {
             screen = Screen::Music;
         }
     } else if (screen == Screen::TVShows ||

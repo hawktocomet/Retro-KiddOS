@@ -57,9 +57,7 @@ struct UI {
     Text musicNowPlayingCount;
     Text musicNowPlayingSection;
     Text musicTrackPlayingBadge;
-    Text musicShuffleOn, musicShuffleOff;
-    Text musicRepeatOn, musicRepeatOff;
-    Text musicNowPlayingFooter;
+    Text musicButtonGlyphs[7];
     SDL_Texture* musicArtwork = nullptr;
     double musicProgress = 0.0;
     bool musicProgressKnown = false;
@@ -72,6 +70,7 @@ struct UI {
     SDL_Texture* parentSlotImages[4] = {};
     std::string parentSlotArtworkPaths[4];
     TTF_Font* headingFont = nullptr;
+    TTF_Font* musicTitleFont = nullptr;
     TTF_Font* labelFont = nullptr;
     TTF_Font* parentLibraryFont = nullptr;
     TTF_Font* footerFont = nullptr;

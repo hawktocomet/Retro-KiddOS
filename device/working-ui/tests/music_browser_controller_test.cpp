@@ -2,6 +2,7 @@
 // Copyright (C) 2026 hawktocomet
 
 #include "../app/MusicBrowserController.hpp"
+#include "../screens/MusicTrackPageLayout.hpp"
 
 #include <iostream>
 #include <vector>
@@ -16,9 +17,10 @@ int main() {
 
     KiddosApp::MusicBrowserController controller;
     KiddosScreens::MediaBrowserState state;
-    std::vector<::KiddosMusicPlaylist> playlists(4);
+    std::vector<::KiddosMusicPlaylist> playlists(5);
     playlists[1].tracks.resize(3);
     playlists[3].tracks.resize(20);
+    playlists[4].tracks.resize(5);
 
     controller.movePlaylistSelection(state, playlists, 2);
     check(state.music.selectedRow == 1,
@@ -68,6 +70,34 @@ int main() {
     check(state.musicTracks.selectedRow == 2 &&
               state.musicTracks.scrollOffset == 0,
           "shorter playlist clamps selection and scroll");
+
+    state.music.selectedRow = 4;
+    check(controller.openSelectedPlaylist(state, playlists),
+          "five-track test playlist opens");
+    check(state.musicTracks.selectedRow == 0 &&
+              state.musicTracks.scrollOffset == 0,
+          "new five-track playlist opens on its first page");
+    controller.moveTrackSelection(state, playlists, 1);
+    controller.moveTrackSelection(state, playlists, 2);
+    check(state.musicTracks.selectedRow == 3,
+          "five-track grid navigates through the fourth item");
+    controller.moveTrackSelection(state, playlists, 1);
+    check(state.musicTracks.selectedRow == 4 &&
+              state.musicTracks.scrollOffset == 4,
+          "fifth item opens the incomplete final artwork page");
+    check(KiddosUI::musicTrackVisibleInPage(
+              state.musicTracks.selectedRow, state.musicTracks.scrollOffset),
+          "selection and current-track badge remain visible on final page");
+    check(!KiddosUI::musicTrackVisibleInPage(0,
+              state.musicTracks.scrollOffset),
+          "earlier current track is not drawn on the final page");
+    controller.moveTrackSelection(state, playlists, -1);
+    check(state.musicTracks.selectedRow == 1 &&
+              state.musicTracks.scrollOffset == 0,
+          "left navigation returns from fifth track to earlier page");
+    controller.moveTrackSelection(state, playlists, 2);
+    check(state.musicTracks.selectedRow == 3,
+          "return page navigation can select the fourth item");
 
     state.music.selectedRow = 0;
     check(!controller.openSelectedPlaylist(state, playlists),

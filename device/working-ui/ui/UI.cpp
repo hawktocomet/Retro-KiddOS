@@ -497,14 +497,16 @@ void drawCollectionHeader(UI& ui, const char* category,
     }
     drawText(ui.renderer, ui.collectionHeader, 360, 72);
     const std::string back = backHint ? backHint : "B HOME";
-    if (ui.collectionBackHintValue != back ||
-        !ui.collectionBackHint.texture) {
-        destroyText(ui.collectionBackHint);
-        ui.collectionBackHint = makeText(ui.renderer, ui.footerFont,
-            back.c_str(), ui.palette.muted);
-        ui.collectionBackHintValue = back;
+    if (!back.empty()) {
+        if (ui.collectionBackHintValue != back ||
+            !ui.collectionBackHint.texture) {
+            destroyText(ui.collectionBackHint);
+            ui.collectionBackHint = makeText(ui.renderer, ui.footerFont,
+                back.c_str(), ui.palette.muted);
+            ui.collectionBackHintValue = back;
+        }
+        drawText(ui.renderer, ui.collectionBackHint, 622, 72);
     }
-    drawText(ui.renderer, ui.collectionBackHint, 622, 72);
 
     const int pages = itemCount > 0
         ? (itemCount + KiddosUI::kArtworkGridPageSize - 1) /
@@ -684,12 +686,12 @@ void applyUITheme(UI& ui, int themeIndex) {
         replace(ui.musicNowPlayingSection, ui.footerFont, "NOW PLAYING", muted);
         replace(ui.musicTrackPlayingBadge, ui.footerFont,
                 "NOW PLAYING", ui.palette.background);
-        replace(ui.musicShuffleOn, ui.footerFont, "X SHUFFLE ON", ui.palette.success);
-        replace(ui.musicShuffleOff, ui.footerFont, "X SHUFFLE OFF", muted);
-        replace(ui.musicRepeatOn, ui.footerFont, "Y REPEAT ALL", ui.palette.success);
-        replace(ui.musicRepeatOff, ui.footerFont, "Y REPEAT OFF", muted);
-        replace(ui.musicNowPlayingFooter, ui.footerFont,
-            "A PLAY/PAUSE   START TRACKS   B HOME   L/R TRACKS", muted);
+        constexpr const char* musicGlyphs[] = {
+            "X", "L", "A", "R", "Y", "START", "B"
+        };
+        for (int i = 0; i < 7; ++i)
+            replace(ui.musicButtonGlyphs[i], ui.footerFont,
+                    musicGlyphs[i], text);
         replace(ui.homeSubtitle, ui.footerFont,
             "CHOOSE SOMETHING TO PLAY", muted);
         replace(ui.homeLabels[0], ui.labelFont, "GAMES", text);
@@ -840,11 +842,7 @@ void closeUI(UI& ui) {
     destroyText(ui.musicNowPlayingCount);
     destroyText(ui.musicNowPlayingSection);
     destroyText(ui.musicTrackPlayingBadge);
-    destroyText(ui.musicShuffleOn);
-    destroyText(ui.musicShuffleOff);
-    destroyText(ui.musicRepeatOn);
-    destroyText(ui.musicRepeatOff);
-    destroyText(ui.musicNowPlayingFooter);
+    for (int i = 0; i < 7; ++i) destroyText(ui.musicButtonGlyphs[i]);
     if (ui.musicArtwork) SDL_DestroyTexture(ui.musicArtwork);
     if (ui.brandingEmblem) SDL_DestroyTexture(ui.brandingEmblem);
     if (ui.homeSelectionFrame) SDL_DestroyTexture(ui.homeSelectionFrame);
@@ -909,6 +907,7 @@ void closeUI(UI& ui) {
         if (ui.musicImages[i]) SDL_DestroyTexture(ui.musicImages[i]);
     }
     if (ui.headingFont) TTF_CloseFont(ui.headingFont);
+    if (ui.musicTitleFont) TTF_CloseFont(ui.musicTitleFont);
     if (ui.labelFont) TTF_CloseFont(ui.labelFont);
     if (ui.parentLibraryFont) TTF_CloseFont(ui.parentLibraryFont);
     if (ui.footerFont) TTF_CloseFont(ui.footerFont);
@@ -1134,10 +1133,11 @@ bool openUI(UI& ui) {
     }
 
     ui.headingFont = TTF_OpenFont(FONT, 38);
+    ui.musicTitleFont = TTF_OpenFont(FONT, 30);
     ui.labelFont = TTF_OpenFont(FONT, 20);
     ui.parentLibraryFont = TTF_OpenFont(FONT, 28);
     ui.footerFont = TTF_OpenFont(FONT, 17);
-    if (!ui.headingFont || !ui.labelFont || !ui.footerFont ||
+    if (!ui.headingFont || !ui.musicTitleFont || !ui.labelFont || !ui.footerFont ||
         !ui.parentLibraryFont) {
         std::fprintf(stderr, "KiddOS: font open failed: %s\n", TTF_GetError());
         closeUI(ui);
@@ -1159,7 +1159,7 @@ bool openUI(UI& ui) {
     ui.musicSubtitle = makeText(ui.renderer, ui.footerFont, "CHOOSE A SONG", muted);
     ui.musicFooter = makeText(ui.renderer, ui.footerFont,
         "D-PAD MOVE   A PLAY   B BACK   START MENU", muted);
-    ui.musicNowPlayingTitle = makeText(ui.renderer, ui.headingFont,
+    ui.musicNowPlayingTitle = makeText(ui.renderer, ui.musicTitleFont,
         "", white);
     ui.musicNowPlayingArtist = makeText(ui.renderer, ui.footerFont,
         "", muted);
@@ -1173,16 +1173,12 @@ bool openUI(UI& ui) {
         "NOW PLAYING", muted);
     ui.musicTrackPlayingBadge = makeText(ui.renderer, ui.footerFont,
         "NOW PLAYING", ui.palette.background);
-    ui.musicShuffleOn = makeText(ui.renderer, ui.footerFont,
-        "X SHUFFLE ON", ui.palette.success);
-    ui.musicShuffleOff = makeText(ui.renderer, ui.footerFont,
-        "X SHUFFLE OFF", muted);
-    ui.musicRepeatOn = makeText(ui.renderer, ui.footerFont,
-        "Y REPEAT ALL", ui.palette.success);
-    ui.musicRepeatOff = makeText(ui.renderer, ui.footerFont,
-        "Y REPEAT OFF", muted);
-    ui.musicNowPlayingFooter = makeText(ui.renderer, ui.footerFont,
-        "A PLAY/PAUSE   START TRACKS   B HOME   L/R TRACKS", muted);
+    constexpr const char* musicGlyphs[] = {
+        "X", "L", "A", "R", "Y", "START", "B"
+    };
+    for (int i = 0; i < 7; ++i)
+        ui.musicButtonGlyphs[i] = makeText(
+            ui.renderer, ui.footerFont, musicGlyphs[i], white);
     ui.homeSubtitle = makeText(ui.renderer, ui.footerFont,
         "CHOOSE SOMETHING TO PLAY", muted);
     ui.homeLabels[0] = makeText(ui.renderer, ui.labelFont, "GAMES", white);

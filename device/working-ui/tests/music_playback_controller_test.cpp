@@ -20,6 +20,8 @@ std::vector<KiddosMusicPlaylist> playlists;
 bool isPlaying = false;
 bool isPaused = false;
 double positionSeconds = 0.0;
+std::string playbackArtist = "Test Artist";
+std::string playbackAlbum = "Test Album";
 std::vector<std::string> madeText;
 std::vector<std::string> artworkPaths;
 std::vector<double> startPositions;
@@ -39,7 +41,17 @@ void setupCatalog() {
         MusicTrack{"Track One", "/music/one.mp3"},
         MusicTrack{"Track Two", "/music/two.mp3"}
     };
-    playlists = {playlist};
+    KiddosMusicPlaylist longer;
+    longer.title = "Five Track Test";
+    longer.artwork = "/music/five-track-cover.jpg";
+    longer.tracks = {
+        MusicTrack{"One", "/music/five/01.mp3"},
+        MusicTrack{"Two", "/music/five/02.mp3"},
+        MusicTrack{"Three", "/music/five/03.mp3"},
+        MusicTrack{"Four", "/music/five/04.mp3"},
+        MusicTrack{"Five", "/music/five/05.mp3"}
+    };
+    playlists = {playlist, longer};
 }
 } // namespace
 
@@ -76,8 +88,8 @@ bool queryMusicPlaybackState(MusicPlaybackState& state) {
     if (!isPlaying && !isPaused) return false;
     state.positionSeconds = positionSeconds;
     state.durationSeconds = 120.0;
-    state.artist = "Test Artist";
-    state.album = "Test Album";
+    state.artist = playbackArtist;
+    state.album = playbackAlbum;
     state.hasPosition = true;
     state.hasDuration = true;
     return true;
@@ -165,6 +177,28 @@ int main() {
     check(controller.playSelectedTrack(ui, 0, 1) &&
           startPositions.back() == 0.0,
           "grid selection restarts even the checkpointed track from zero");
+
+    playbackArtist.clear();
+    playbackAlbum.clear();
+    check(controller.updateProgress(ui),
+          "music progress updates when optional metadata is missing");
+    check(std::find(madeText.begin(), madeText.end(), "Unknown artist") !=
+              madeText.end(),
+          "missing artist and album use a readable fallback label");
+
+    check(controller.playSelectedTrack(ui, 1, 4) &&
+              controller.currentPlaylistIndex() == 1 &&
+              controller.currentTrackIndex() == 4 &&
+              startPositions.back() == 0.0,
+          "selecting the fifth item in a larger playlist starts at zero");
+    check(std::find(madeText.begin(), madeText.end(), "Five") !=
+              madeText.end(),
+          "fifth-track selection refreshes the Now Playing title");
+    playlists[1].tracks[4].title.clear();
+    check(controller.playSelectedTrack(ui, 1, 4) &&
+              std::find(madeText.begin(), madeText.end(), "Unknown track") !=
+                  madeText.end(),
+          "missing title metadata uses a readable fallback");
 
     std::filesystem::remove_all(stateDirectory);
     std::cout << "PASS: MusicPlaybackController coordination tests\n";

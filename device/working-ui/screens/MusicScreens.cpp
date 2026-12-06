@@ -7,6 +7,8 @@
 #include "../services/MusicLauncher.hpp"
 #include "../services/MusicWorkflow.hpp"
 #include "MusicTransportLayout.hpp"
+#include "MusicTextLayout.hpp"
+#include "MusicTrackPageLayout.hpp"
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -14,14 +16,13 @@
 namespace {
 
 void drawFittedText(SDL_Renderer* renderer, const Text& text,
-                    int centerX, int y, int maximumWidth) {
+                    KiddosUI::TextRegion region) {
     if (!renderer || !text.texture || text.w <= 0 || text.h <= 0)
         return;
-    const float scale = text.w > maximumWidth
-        ? static_cast<float>(maximumWidth) / text.w : 1.0f;
-    const int width = std::max(1, static_cast<int>(text.w * scale));
-    const int height = std::max(1, static_cast<int>(text.h * scale));
-    const SDL_Rect destination{centerX - width / 2, y, width, height};
+    const auto fitted = KiddosUI::fitTextToRegion(text.w, text.h, region);
+    if (fitted.width <= 0 || fitted.height <= 0) return;
+    const SDL_Rect destination{fitted.x, fitted.y,
+                              fitted.width, fitted.height};
     SDL_RenderCopy(renderer, text.texture, nullptr, &destination);
 }
 
@@ -57,6 +58,110 @@ void drawTextAt(SDL_Renderer* renderer, const Text& text, int x, int y) {
     if (!renderer || !text.texture || text.w <= 0 || text.h <= 0) return;
     const SDL_Rect destination{x, y, text.w, text.h};
     SDL_RenderCopy(renderer, text.texture, nullptr, &destination);
+}
+
+void setDrawColor(SDL_Renderer* renderer, SDL_Color color) {
+    SDL_SetRenderDrawColor(renderer, color.r, color.g,
+                           color.b, color.a);
+}
+
+void drawControlCircle(SDL_Renderer* renderer, int centerX, int centerY,
+                       int size, SDL_Color fill) {
+    const int radius = size / 2;
+    KiddosUI::drawArtworkRoundedFill(
+        renderer, {centerX - radius, centerY - radius, size, size},
+        fill, radius);
+}
+
+void drawPreviousIcon(SDL_Renderer* renderer, int centerX, int centerY,
+                      SDL_Color color) {
+    setDrawColor(renderer, color);
+    const SDL_Rect bar{centerX - 10, centerY - 11, 4, 22};
+    SDL_RenderFillRect(renderer, &bar);
+    drawTransportTriangle(renderer, centerX + 3, centerY, false, color);
+}
+
+void drawNextIcon(SDL_Renderer* renderer, int centerX, int centerY,
+                  SDL_Color color) {
+    drawTransportTriangle(renderer, centerX - 3, centerY, true, color);
+    setDrawColor(renderer, color);
+    const SDL_Rect bar{centerX + 7, centerY - 11, 4, 22};
+    SDL_RenderFillRect(renderer, &bar);
+}
+
+void drawShuffleIcon(SDL_Renderer* renderer, int centerX, int centerY,
+                     SDL_Color color) {
+    setDrawColor(renderer, color);
+    SDL_RenderDrawLine(renderer, centerX - 12, centerY - 10,
+                       centerX + 11, centerY + 10);
+    SDL_RenderDrawLine(renderer, centerX - 12, centerY + 10,
+                       centerX - 3, centerY + 2);
+    SDL_RenderDrawLine(renderer, centerX + 2, centerY - 2,
+                       centerX + 11, centerY - 10);
+    drawTransportTriangle(renderer, centerX + 8, centerY - 10,
+                          true, color);
+    drawTransportTriangle(renderer, centerX + 8, centerY + 10,
+                          true, color);
+}
+
+void drawRepeatIcon(SDL_Renderer* renderer, int centerX, int centerY,
+                    SDL_Color color) {
+    setDrawColor(renderer, color);
+    SDL_RenderDrawLine(renderer, centerX - 9, centerY - 8,
+                       centerX + 7, centerY - 8);
+    SDL_RenderDrawLine(renderer, centerX + 9, centerY - 6,
+                       centerX + 9, centerY + 6);
+    SDL_RenderDrawLine(renderer, centerX + 7, centerY + 8,
+                       centerX - 7, centerY + 8);
+    SDL_RenderDrawLine(renderer, centerX - 9, centerY + 6,
+                       centerX - 9, centerY - 5);
+    drawTransportTriangle(renderer, centerX + 10, centerY - 8,
+                          true, color);
+    drawTransportTriangle(renderer, centerX - 10, centerY + 8,
+                          false, color);
+}
+
+void drawTrackGridIcon(SDL_Renderer* renderer, int centerX, int centerY,
+                       SDL_Color color) {
+    setDrawColor(renderer, color);
+    constexpr int tileSize = 7;
+    constexpr int gap = 4;
+    for (int row = 0; row < 2; ++row) {
+        for (int column = 0; column < 2; ++column) {
+            const SDL_Rect tile{
+                centerX - tileSize - gap / 2 + column * (tileSize + gap),
+                centerY - tileSize - gap / 2 + row * (tileSize + gap),
+                tileSize, tileSize
+            };
+            SDL_RenderFillRect(renderer, &tile);
+        }
+    }
+}
+
+void drawMusicButtonGlyph(UI& ui, int index, int centerX,
+                          bool active = false) {
+    SDL_Renderer* renderer = ui.renderer;
+    const int width = index == 5 ? 48 : 28;
+    const int y = KiddosUI::MusicTransportLayout::glyphY;
+    const SDL_Color fill = active ? ui.palette.accent : ui.palette.panel;
+    KiddosUI::drawArtworkRoundedFill(
+        renderer, {centerX - width / 2, y, width,
+                   KiddosUI::MusicTransportLayout::glyphHeight},
+        fill, KiddosUI::MusicTransportLayout::glyphHeight / 2);
+    const Text& glyph = ui.musicButtonGlyphs[index];
+    if (glyph.texture && glyph.w > 0 && glyph.h > 0) {
+        const SDL_Color text = active
+            ? ui.palette.background : ui.palette.text;
+        SDL_SetTextureColorMod(glyph.texture,
+                               text.r, text.g, text.b);
+        const auto fitted = KiddosUI::fitTextToRegion(
+            glyph.w, glyph.h,
+            {centerX - width / 2 + 2, y + 1, width - 4,
+             KiddosUI::MusicTransportLayout::glyphHeight - 2});
+        const SDL_Rect destination{fitted.x, fitted.y,
+                                   fitted.width, fitted.height};
+        SDL_RenderCopy(renderer, glyph.texture, nullptr, &destination);
+    }
 }
 
 } // namespace
@@ -100,7 +205,15 @@ void drawMusicPlaylist(UI& ui) {
         captions[i] = {ui.musicLabels[i].texture,
                        ui.musicLabels[i].w, ui.musicLabels[i].h};
     drawCollectionHeader(ui, "TRACK SELECTION", first,
-        static_cast<int>(tracks.size()), "B NOW PLAYING");
+        static_cast<int>(tracks.size()), "");
+    const SDL_Rect backBadge{588, 57, 28, 28};
+    KiddosUI::drawArtworkRoundedFill(r, backBadge, ui.palette.panel, 14);
+    drawText(r, ui.musicButtonGlyphs[6], 602,
+             57 + (28 - ui.musicButtonGlyphs[6].h) / 2);
+    setDrawColor(r, ui.palette.muted);
+    SDL_RenderDrawLine(r, 623, 71, 641, 71);
+    SDL_RenderDrawLine(r, 623, 71, 630, 64);
+    SDL_RenderDrawLine(r, 623, 71, 630, 78);
     KiddosUI::drawArtworkGrid(r, ui.musicImages, captions, first,
         static_cast<int>(tracks.size()),
         ui.mediaBrowser->musicTracks.selectedRow, ui.homeSelectionFrame,
@@ -109,7 +222,7 @@ void drawMusicPlaylist(UI& ui) {
          ui.palette.background.b, 224},
         ui.palette.accent, ui.palette.background);
     const int playing = ui.musicCurrentTrackIndex;
-    if (playing >= first && playing < first + 4) {
+    if (KiddosUI::musicTrackVisibleInPage(playing, first)) {
         const int cell = playing - first;
         auto tile = KiddosUI::artworkGridTileRect(cell);
         tile.x += slide;
@@ -144,8 +257,16 @@ void drawNowPlaying(UI& ui) {
                                      accent, ui.palette.panel);
 
     const bool paused = KiddosServices::musicPaused();
-    drawFittedText(r, ui.musicNowPlayingTitle, 360, 531, 632);
-    drawFittedText(r, ui.musicNowPlayingArtist, 360, 567, 600);
+    drawFittedText(r, ui.musicNowPlayingTitle,
+        {KiddosUI::MusicTransportLayout::titleX,
+         KiddosUI::MusicTransportLayout::titleY,
+         KiddosUI::MusicTransportLayout::titleWidth,
+         KiddosUI::MusicTransportLayout::titleHeight});
+    drawFittedText(r, ui.musicNowPlayingArtist,
+        {KiddosUI::MusicTransportLayout::artistX,
+         KiddosUI::MusicTransportLayout::artistY,
+         KiddosUI::MusicTransportLayout::artistWidth,
+         KiddosUI::MusicTransportLayout::artistHeight});
     drawText(r, ui.musicNowPlayingCount, 360,
              KiddosUI::MusicTransportLayout::countY);
 
@@ -176,52 +297,43 @@ void drawNowPlaying(UI& ui) {
                KiddosUI::MusicTransportLayout::elapsedY);
 
     constexpr auto centers =
-        KiddosUI::MusicTransportLayout::transportCentersX;
+        KiddosUI::MusicTransportLayout::controlCentersX;
     constexpr int controlY = KiddosUI::MusicTransportLayout::centerY;
-    drawText(r, ui.musicShuffleEnabled ? ui.musicShuffleOn
-                                       : ui.musicShuffleOff,
-             KiddosUI::MusicTransportLayout::shuffleCenterX,
-             KiddosUI::MusicTransportLayout::optionY);
-    drawText(r, ui.musicRepeatEnabled ? ui.musicRepeatOn
-                                      : ui.musicRepeatOff,
-             KiddosUI::MusicTransportLayout::repeatCenterX,
-             KiddosUI::MusicTransportLayout::optionY);
-
-    const int buttonHalf = KiddosUI::MusicTransportLayout::buttonSize / 2;
-    for (const int center : {centers[0], centers[1], centers[2]}) {
-        const SDL_Rect button{center - buttonHalf, controlY - buttonHalf,
-                              buttonHalf * 2, buttonHalf * 2};
-        const SDL_Color fill = center == centers[1]
+    const int buttonSize = KiddosUI::MusicTransportLayout::buttonSize;
+    for (int index = 0; index < static_cast<int>(centers.size()); ++index) {
+        const bool primary = index == 2;
+        const bool activeToggle = (index == 0 && ui.musicShuffleEnabled) ||
+                                  (index == 4 && ui.musicRepeatEnabled);
+        const SDL_Color fill = primary || activeToggle
             ? accent : ui.palette.panel;
-        KiddosUI::drawArtworkRoundedFill(r, button, fill, buttonHalf);
+        drawControlCircle(r, centers[index], controlY, buttonSize, fill);
+        const SDL_Color icon = primary || activeToggle
+            ? ui.palette.background
+            : ((index == 0 || index == 4) ? ui.palette.muted
+                                          : ui.palette.text);
+        switch (index) {
+            case 0: drawShuffleIcon(r, centers[index], controlY, icon); break;
+            case 1: drawPreviousIcon(r, centers[index], controlY, icon); break;
+            case 2:
+                if (paused) {
+                    drawTransportTriangle(r, centers[index], controlY,
+                                          true, icon);
+                } else {
+                    setDrawColor(r, icon);
+                    const SDL_Rect pauseA{centers[index] - 8,
+                                          controlY - 11, 6, 22};
+                    const SDL_Rect pauseB{centers[index] + 2,
+                                          controlY - 11, 6, 22};
+                    SDL_RenderFillRect(r, &pauseA);
+                    SDL_RenderFillRect(r, &pauseB);
+                }
+                break;
+            case 3: drawNextIcon(r, centers[index], controlY, icon); break;
+            case 4: drawRepeatIcon(r, centers[index], controlY, icon); break;
+            case 5: drawTrackGridIcon(r, centers[index], controlY, icon); break;
+        }
+        drawMusicButtonGlyph(ui, index, centers[index], activeToggle);
     }
-
-    const SDL_Color skipColor = ui.palette.text;
-    SDL_SetRenderDrawColor(r, skipColor.r, skipColor.g,
-                           skipColor.b, skipColor.a);
-    const SDL_Rect previousBar{centers[0] - 11, controlY - 12, 4, 24};
-    SDL_RenderFillRect(r, &previousBar);
-    drawTransportTriangle(r, centers[0] + 3, controlY, false, skipColor);
-
-    const SDL_Color centerColor = ui.palette.background;
-    if (paused) {
-        drawTransportTriangle(r, centers[1], controlY, true, centerColor);
-    } else {
-        SDL_Rect pauseBarA{centers[1] - 9, controlY - 12, 6, 24};
-        SDL_Rect pauseBarB{centers[1] + 3, controlY - 12, 6, 24};
-        SDL_SetRenderDrawColor(r, centerColor.r, centerColor.g,
-                               centerColor.b, centerColor.a);
-        SDL_RenderFillRect(r, &pauseBarA);
-        SDL_RenderFillRect(r, &pauseBarB);
-    }
-    drawTransportTriangle(r, centers[2] - 3, controlY, true, skipColor);
-    const SDL_Rect nextBar{centers[2] + 7, controlY - 12, 4, 24};
-    SDL_SetRenderDrawColor(r, skipColor.r, skipColor.g,
-                           skipColor.b, skipColor.a);
-    SDL_RenderFillRect(r, &nextBar);
-
-    drawText(r, ui.musicNowPlayingFooter, 360,
-             KiddosUI::MusicTransportLayout::footerY);
     drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }

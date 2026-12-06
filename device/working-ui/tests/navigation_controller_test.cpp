@@ -2,6 +2,7 @@
 // Copyright (C) 2026 hawktocomet
 
 #include "../app/NavigationController.hpp"
+#include "../app/MusicBackPolicy.hpp"
 #include "../input/MusicStartGate.hpp"
 
 #include <cstdlib>
@@ -24,6 +25,17 @@ int main() {
     using KiddosNavigation::Screen;
     using KiddosApp::NavigationCommand;
     using KiddosApp::NavigationController;
+    using KiddosApp::MusicBackDestination;
+
+    check(KiddosApp::musicBackDestination(Screen::NowPlaying, false) ==
+              MusicBackDestination::Stay,
+          "B leaves Now Playing unchanged");
+    check(KiddosApp::musicBackDestination(Screen::MusicPlaylist, true) ==
+              MusicBackDestination::NowPlaying,
+          "B in Track Selection returns to Now Playing");
+    check(KiddosApp::musicBackDestination(Screen::MusicPlaylist, false) ==
+              MusicBackDestination::MusicCollection,
+          "B in ordinary track browsing returns to playlists");
 
     check(KiddosInput::fromJoystickButton(13) ==
               KiddosInput::Action::Start,
