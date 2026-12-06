@@ -194,6 +194,8 @@ install -m 0644 "$ROOT/device/working-ui/mpv-input.conf" \
     "$PAYLOAD/storage/.config/kiddos/mpv-input.conf"
 install -m 0644 "$ROOT/device/working-ui/alsa-output.conf" \
     "$PAYLOAD/storage/.config/kiddos/alsa-output.conf"
+printf 'wifi-enabled=0\n' > "$PAYLOAD/storage/.config/kiddos/wifi-enabled.conf"
+chmod 0600 "$PAYLOAD/storage/.config/kiddos/wifi-enabled.conf"
 install -m 0644 "$ROOT/device/working-ui/retroarch-profiles/gb.cfg" \
     "$PAYLOAD/storage/.config/kiddos/retroarch/gb.cfg"
 install -m 0644 "$ROOT/device/working-ui/retroarch-profiles/gbc.cfg" \
@@ -246,10 +248,12 @@ done
 install -m 0755 "$SCRIPT_DIR/system/kiddos-storage-seed.sh" "$STAGE/usr/libexec/kiddos-storage-seed"
 install -m 0755 "$SCRIPT_DIR/system/kiddos-firstboot-identity.sh" "$STAGE/usr/libexec/kiddos-firstboot-identity"
 install -m 0755 "$SCRIPT_DIR/system/seed-gamepad-profile.sh" "$STAGE/usr/libexec/kiddos-seed-gamepad-profile"
+install -m 0755 "$SCRIPT_DIR/system/kiddos-wifi-policy.sh" "$STAGE/usr/libexec/kiddos-wifi-policy"
 install -m 0644 "$SCRIPT_DIR/system/kiddos-storage-seed.service" "$STAGE/usr/lib/systemd/system/kiddos-storage-seed.service"
 install -m 0644 "$SCRIPT_DIR/system/kiddos-hardware.service" "$STAGE/usr/lib/systemd/system/kiddos-hardware.service"
 install -m 0644 "$SCRIPT_DIR/system/kiddos-early.service" "$STAGE/usr/lib/systemd/system/kiddos-early.service"
 install -m 0644 "$SCRIPT_DIR/system/kiddos-firstboot-identity.service" "$STAGE/usr/lib/systemd/system/kiddos-firstboot-identity.service"
+install -m 0644 "$SCRIPT_DIR/system/kiddos-wifi-policy.service" "$STAGE/usr/lib/systemd/system/kiddos-wifi-policy.service"
 for unit in rpp-wireless-select.service rpp-wireless-consume.service \
     rpp-wireless-health.service rpp-wireless-health.timer \
     rpp-wireless-clean-shutdown.service; do
@@ -270,7 +274,7 @@ cp -a "$STAGE/usr/libexec/." "$ROOTFS/usr/libexec/"
 cp -a "$STAGE/usr/lib/systemd/system/." "$ROOTFS/usr/lib/systemd/system/"
 
 for unit in kiddos-storage-seed.service kiddos-hardware.service kiddos-early.service \
-    kiddos-firstboot-identity.service rpp-wireless-health.timer \
+    kiddos-firstboot-identity.service kiddos-wifi-policy.service rpp-wireless-health.timer \
     rpp-wireless-clean-shutdown.service; do
     ln -sfn "../$unit" "$ROOTFS/usr/lib/systemd/system/multi-user.target.wants/$unit"
 done
@@ -342,6 +346,7 @@ install -m 0644 "$ROOTFS/usr/lib/libretro/gambatte_libretro.so" \
 cp -a "$STAGE/." "$ROOTFS/"
 for script in "$ROOTFS/usr/libexec/kiddos-storage-seed" \
     "$ROOTFS/usr/libexec/kiddos-firstboot-identity" \
+    "$ROOTFS/usr/libexec/kiddos-wifi-policy" \
     "$ROOTFS/usr/libexec/kiddos-seed-gamepad-profile" \
     "$ROOTFS/usr/share/kiddos-release/wireless/"*.sh; do
     sh -n "$script"
@@ -361,6 +366,7 @@ systemd-analyze verify --root="$ROOTFS" \
     "$ROOTFS/usr/lib/systemd/system/kiddos-hardware.service" \
     "$ROOTFS/usr/lib/systemd/system/kiddos-early.service" \
     "$ROOTFS/usr/lib/systemd/system/kiddos-firstboot-identity.service" \
+    "$ROOTFS/usr/lib/systemd/system/kiddos-wifi-policy.service" \
     "$ROOTFS/usr/lib/systemd/system/rpp-wireless-select.service" \
     "$ROOTFS/usr/lib/systemd/system/rpp-wireless-consume.service" \
     "$ROOTFS/usr/lib/systemd/system/rpp-wireless-health.service" \

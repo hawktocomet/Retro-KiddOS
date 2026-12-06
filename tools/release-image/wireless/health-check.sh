@@ -108,6 +108,19 @@ if [ "$core_ok" != true ]; then
 fi
 rm -f "$STATE/core-fail-count"
 
+# A parent-requested radio-off state is a valid offline configuration. Keep
+# the driver/service health gate, but do not wait for Wi-Fi association or
+# roll back/reboot merely because Wi-Fi was intentionally disabled.
+WIFI_PREFERENCE_CONFIG=/storage/.config/kiddos/wifi-enabled.conf
+WIFI_PREFERENCE=$(cat "$WIFI_PREFERENCE_CONFIG" 2>/dev/null || true)
+if [ "$WIFI_PREFERENCE" = wifi-enabled=0 ]; then
+    atomic_write "$STATE/healthy" "$BOOT_ID"
+    rm -f "$STATE/wifi-fail-count" "$STATE/wifi-stable-since"
+    log "health=PASS mode=$mode wifi=disabled-by-parent driver=$module_sha usb=$usb_driver services=active"
+    sync
+    exit 0
+fi
+
 # Once a boot is healthy, a later brief AP drop does not disarm the driver.
 if [ "$(cat "$STATE/healthy" 2>/dev/null || true)" = "$BOOT_ID" ]; then
     log "health=already-passed mode=$mode wifi=$(wifi_online && echo online || echo unavailable)"
