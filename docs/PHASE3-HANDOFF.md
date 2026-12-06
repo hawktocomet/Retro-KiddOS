@@ -1,10 +1,12 @@
-# KiddOS Phase 3 correction handoff
+# KiddOS Phase 3 acceptance and handoff
 
 **Updated:** December 5, 2026
-**Status:** Choose & Play is physically accepted. The Round 3 music transport
-spacing and runtime-verified Reset Resume Point correction are implemented and
-deployed to Blue. Reset behavior after correction needs one non-destructive
-physical acceptance check. Phase 3 physical acceptance remains open.
+**Status:** The owner has physically accepted Choose & Play, Reset Resume Point
+(including clearing an existing checkpoint and creating/restoring a new one),
+and music functionality on Blue. Previous/next icon aesthetics are deferred at
+the owner's discretion. Additional console compatibility, independent
+TV-season acceptance, music pocket mode, legacy checkpoint migration behavior,
+and final release integration/endurance work remain open.
 
 ## Baseline and current revision
 
@@ -25,6 +27,9 @@ physical acceptance check. Phase 3 physical acceptance remains open.
   targeting`).
 - Round 3 music spacing correction: `3b45196` (`Space Now Playing transport
   icons evenly`).
+- Git baseline for the Phase 4 handoff: `7090c5326c6d448cb45f28298f8f863ee93870ce`
+  (`Document verified Phase 3 reset correction`), before this documentation
+  closeout commit.
 - No merge, push, tag, release publication, or full firmware image build.
 - Blue was the only device inspected and deployed. Purple and Green remain
   untouched. No ROMs were downloaded and multiplayer was not reintroduced.
@@ -34,9 +39,9 @@ physical acceptance check. Phase 3 physical acceptance remains open.
 | Package | Implementation and evidence | Remaining acceptance |
 |---|---|---|
 | **3R-A — Choose & Play visuals** | The owner confirmed Choose & Play looks good. No changes were made to it during this correction. | Accepted; do not revise further absent a new owner finding. |
-| **3R-B — music presentation/art** | Now Playing retains the approved artwork, START shortcut, shuffle/repeat, and navigation. The five transport glyphs now share a horizontal centerline at equal 32 px center spacing, with play/pause centered at x=360. Their appearance and behavior are unchanged. | Owner should confirm the improved spacing on Blue. |
-| **3R-C — music controls/pocket mode** | A toggles play/pause; B stops and returns Home; X toggles shuffle; Y toggles repeat; START opens Track Selection after a 180 ms Start+Select chord grace period; all D-pad directions are inactive on Now Playing; L/R change tracks on both music screens. The legacy double Start+Select exit chord cancels a pending track-selection shortcut and remains active. Track-grid A selects and B returns without changing the playing track. Shuffle defaults off and repeat-all on; each playlist stores its options and resume bookmark separately. Repeat off returns Home at playlist end. Manual music seeking is removed; movie/TV seek paths are unchanged. Home hold stops music. | **Pocket mode is deferred.** Previous bounded evidence remains current: short power presses suspend through systemd-logind, and no reliable display-only power path was demonstrated. This correction round did not repeat or extend that investigation. Existing automatic dimming remains. |
-| **3R-D — cheats and progress protection** | Enabled cheat effects, Easy Mode off, Resume, and Fresh Start remain owner-confirmed passes. Blue's captured runtime logs establish the Reset Resume Point path mismatch and false-success report. The correction resolves and explicitly pins RetroArch's effective state directory per launch; reset removes that automatic state plus the former KiddOS hash-path checkpoint and reports Removed, Already Clear, or Failed distinctly. Existing legacy checkpoints without KiddOS metadata remain loadable but are not overwritten automatically. | Verify reset/restart/new checkpoint on expendable test progress. The existing Kirby checkpoint was preserved. Per-core save-state behavior remains unverified on additional systems. |
+| **3R-B — music presentation/art** | Now Playing retains the approved artwork, START shortcut, shuffle/repeat, and navigation. The five transport glyphs share a horizontal centerline at equal 32 px center spacing, with play/pause centered at x=360. Music functionality is physically accepted. | Previous/next icon aesthetics are deferred at the owner's discretion; no behavior change is requested. |
+| **3R-C — music controls/pocket mode** | A toggles play/pause; B stops and returns Home; X toggles shuffle; Y toggles repeat; START opens Track Selection after a 180 ms Start+Select chord grace period; all D-pad directions are inactive on Now Playing; L/R change tracks on both music screens. The legacy double Start+Select exit chord cancels a pending track-selection shortcut and remains active. Track-grid A selects and B returns without changing the playing track. Shuffle defaults off and repeat-all on; each playlist stores its options and resume bookmark separately. Repeat off returns Home at playlist end. Manual music seeking is removed; movie/TV seek paths are unchanged. Home hold stops music. | Music pocket mode remains deferred. Prior investigation found short power presses suspend through systemd-logind and did not establish a reliable display-only power path. Existing automatic dimming remains. |
+| **3R-D — cheats and progress protection** | Enabled cheat effects, Easy Mode off, Resume, Fresh Start, and Reset Resume Point are owner-confirmed passes. The reset correction targets RetroArch's effective automatic state and the former KiddOS hash-path checkpoint, preserves manual states and native saves, and reports Removed, Already Clear, or Failed distinctly. The owner accepted reset, normal Resume after clearing, and creation/restoration of a new checkpoint. | Legacy checkpoints without KiddOS metadata remain loadable but are not overwritten automatically. Their migration/management behavior remains an open compatibility item. Additional console compatibility, including per-core save-state behavior, remains unverified. |
 | **3R-E — installed systems/content** | Blue has readable AArch64 core files for all seven supported groups: Gambatte, mGBA, FCEUmm, Snes9x, Genesis Plus GX, Beetle NeoPop, and FinalBurn Neo. Runtime launch resolves the core by platform, uses the `GO-Super Gamepad` RetroPad mapping, and falls back to the GB Kid Mode safety profile where a platform-specific profile is absent. Directory names determine ambiguous ZIP/BIN platform identity. ROMs require same-stem recognizable artwork. | Core presence and launch configuration are verified; gameplay, speed, square stretch, per-core saves, controls, and FBNeo set/BIOS compatibility are not. Blue has no representative files for GBA, NES, SNES, Genesis/Mega Drive, or Neo Geo Pocket/Color. Only Season 01 of the existing TV show is present. See content request below. |
 
 ## Game-assistance diagnosis
@@ -293,41 +298,59 @@ needed.
 Prefer direct SD-card ingestion for substantial content rather than copying
 large media collections over Wi-Fi. No SD-card operation was performed here.
 
-## Consolidated owner acceptance checklist
+## Physical acceptance recorded December 5, 2026
 
-On Blue, freely evaluate and return one consolidated set of feedback:
+The owner reports that the deployed Blue build is accepted for these Phase 3
+core behaviors:
 
-1. Choose & Play's visual correction is accepted. Its page navigation,
-   incomplete-page behavior, and selection return remain as previously tested.
-2. On Now Playing, confirm the five transport glyphs share one centerline and
-   evenly spaced positions, with play/pause centered and previous/next still
-   corresponding to L/R. Other music controls were previously accepted.
-3. For the reset correction, use a newly installed/disposable test game with no
-   valued native save: make a checkpoint, exit, Reset Resume Point in Parent
-   Center, Resume and confirm it starts normally, then exit from a new point
-   and Resume again to confirm a new checkpoint is created. Do not reset
-   existing owner progress. No terminal commands are needed.
-4. Previously accepted on Blue: enabled cheat effect, Easy Mode off preserving
-   selections while suppressing cheats, Resume/Fresh Start, and the existing
-   media/game input behaviors. Do not repeat these checks unless the owner
-   detects a regression.
-5. Pocket mode remains deferred; a short power press may still suspend and
-   stop music. Existing automatic dimming remains.
-6. After test ROMs arrive, check the remaining platform launch/scale/control
-   paths. After another TV season arrives, verify its independent assignment,
-   artwork, resume, episode order/advance, L/R controls, and season-end return.
+- **Accepted installed UI:** SHA-256
+  `d78923c76153a9c92574f3df17f62c1d85731c6cef6ece35c46cdda34aaa05d0`, matching
+  the ARM64 build. Git implementation baseline for the next session:
+  `7090c5326c6d448cb45f28298f8f863ee93870ce`.
 
-Do not mark Phase 3 physically accepted until the owner has reviewed the
-corrected build. Automated tests and device health checks are not physical
-acceptance.
+- **Reset Resume Point:** clears the selected game's existing automatic
+  checkpoint; Resume then starts normally; a later exit creates a new
+  checkpoint that Resume restores.
+- **Choose & Play:** accepted, including the previously reviewed visual and
+  selection behavior.
+- **Music:** functionality accepted. Previous/next icon aesthetics are
+  explicitly deferred at the owner's discretion.
+
+Previously accepted Blue behaviors remain accepted, including enabled cheat
+effects, Easy Mode suppression while retaining selections, Resume/Fresh Start,
+and existing media/game controls. Automated tests and passive device-health
+checks remain supporting evidence and are not physical acceptance.
+
+## Outstanding Phase 3 and release items
+
+- **Additional console compatibility testing:** test representative
+  owner-supplied content across the supported systems, including launch,
+  performance, display scale, controls, and per-core save behavior. Required
+  test-content notes remain in the Blue test-content request above.
+- **Independent TV-season acceptance:** provide another season and verify its
+  independent assignment, artwork, resume, episode order/advance, L/R
+  controls, and season-end return.
+- **Music pocket mode:** remains deferred; the earlier investigation did not
+  establish a reliable display-only power path.
+- **Music icon polish:** previous/next icon aesthetics remain deferred at the
+  owner's discretion.
+- **Legacy checkpoint migration behavior:** legacy automatic checkpoints
+  without KiddOS metadata are loadable but remain protected from automatic
+  overwrite; decide and validate the future migration/management behavior.
+- **Final release integration and endurance testing:** complete full-length
+  movie and unaltered full-episode TV endurance, final firmware integration
+  and physical boot when separately authorized, first-boot provisioning and
+  unique device identities, wireless recovery/reboot validation, cold-boot
+  audio persistence, three-device acceptance, and final storage-integrity and
+  release-regression checks.
 
 ## Future roadmap and remaining release gates
 
 The approved Phase 4 Parent Center, game visual styles, and centralized theme
-requirements, plus Phase 5 Media Manager and provisioning requirements, are
-recorded in [Product and Technical Roadmap](PRODUCT-AND-TECHNICAL-ROADMAP.md).
-The Phase 4 redesign and theme selector were not implemented in this correction
-assignment.
+requirements are handed off in [PHASE4-HANDOFF.md](PHASE4-HANDOFF.md). Phase 4
+implementation has not started in this correction assignment. Phase 5 Media
+Manager and provisioning requirements remain in the [Product and Technical
+Roadmap](PRODUCT-AND-TECHNICAL-ROADMAP.md).
 
 The broader Christmas release gates remain open:
 
