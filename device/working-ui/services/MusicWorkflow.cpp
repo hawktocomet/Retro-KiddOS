@@ -130,35 +130,67 @@ bool MusicWorkflow::playTrack(int playlistIndex, int trackIndex) {
     if (playlistIndex < 0 ||
         playlistIndex >= static_cast<int>(playlists.size()))
         return false;
-
     const auto& playlist = playlists[static_cast<std::size_t>(playlistIndex)];
     if (trackIndex < 0 || trackIndex >= static_cast<int>(playlist.tracks.size()))
         return false;
 
-    const auto& track = playlist.tracks[static_cast<std::size_t>(trackIndex)];
-    const bool resuming =
-        playlistIndex == currentPlaylist_ &&
-        trackIndex == currentTrack_ &&
-        currentPath_ == track.path && musicPaused();
-    if (resuming) {
-        if (!resumeMusic()) return false;
-        return true;
+    // This entry point represents a deliberate track choice or track change.
+    // A playlist session bookmark must never be applied here.
+    return startTrack(playlistIndex, trackIndex, 0.0,
+                      playlistIndex != currentPlaylist_);
+}
+
+bool MusicWorkflow::resumePlaylist(int playlistIndex) {
+    const auto& playlists = musicPlaylists();
+    if (playlistIndex < 0 ||
+        playlistIndex >= static_cast<int>(playlists.size()))
+        return false;
+
+    const auto& playlist = playlists[static_cast<std::size_t>(playlistIndex)];
+    if (playlist.tracks.empty()) return false;
+
+    // V1 checkpoints already store one last-listening-session record per
+    // playlist (track path plus position). Keep reading that format, but apply
+    // it only when a playlist session is reopened.
+    int trackIndex = 0;
+    double startPosition = 0.0;
+    Bookmark bookmark;
+    if (readBookmark(playlist, bookmark)) {
+        const auto found = std::find_if(playlist.tracks.begin(),
+            playlist.tracks.end(), [&](const MusicTrack& track) {
+                return track.path == bookmark.trackPath;
+            });
+        if (found != playlist.tracks.end()) {
+            trackIndex = static_cast<int>(found - playlist.tracks.begin());
+            startPosition = bookmark.position;
+        }
     }
+    return startTrack(playlistIndex, trackIndex, startPosition, true);
+}
+
+bool MusicWorkflow::startTrack(int playlistIndex, int trackIndex,
+                               double startPositionSeconds,
+                               bool reloadOptions) {
+    const auto& playlists = musicPlaylists();
+    if (playlistIndex < 0 ||
+        playlistIndex >= static_cast<int>(playlists.size()))
+        return false;
+    const auto& playlist = playlists[static_cast<std::size_t>(playlistIndex)];
+    if (trackIndex < 0 || trackIndex >= static_cast<int>(playlist.tracks.size()) ||
+        !std::isfinite(startPositionSeconds) || startPositionSeconds < 0.0 ||
+        startPositionSeconds > 86400.0)
+        return false;
 
     bool nextShuffle = shuffle_;
     bool nextRepeat = repeatPlaylist_;
-    if (playlistIndex != currentPlaylist_)
+    if (reloadOptions || playlistIndex != currentPlaylist_)
         (void)loadPlaybackOptions(playlistIndex, nextShuffle, nextRepeat);
 
-    const double startPosition =
-        playlistIndex == currentPlaylist_ && currentPath_ == track.path
-            ? 0.0 : resumePositionSeconds(playlistIndex, trackIndex);
-    if (!launchMusic(track, startPosition)) return false;
+    const auto& selectedTrack = playlist.tracks[static_cast<std::size_t>(trackIndex)];
+    if (!launchMusic(selectedTrack, startPositionSeconds)) return false;
 
-    if (playlistIndex != currentPlaylist_) {
-        shuffle_ = nextShuffle;
-        repeatPlaylist_ = nextRepeat;
-    }
+    shuffle_ = nextShuffle;
+    repeatPlaylist_ = nextRepeat;
 
     if (playlistIndex != currentPlaylist_ || playbackOrder_.empty())
         buildOrder(playlistIndex, trackIndex);
@@ -171,9 +203,9 @@ bool MusicWorkflow::playTrack(int playlistIndex, int trackIndex) {
 
     currentPlaylist_ = playlistIndex;
     currentTrack_ = trackIndex;
-    currentPath_ = track.path;
+    currentPath_ = selectedTrack.path;
     playbackState_ = {};
-    playbackState_.positionSeconds = startPosition;
+    playbackState_.positionSeconds = startPositionSeconds;
     playbackState_.hasPosition = true;
     return true;
 }
@@ -296,34 +328,6 @@ const MusicTrack* MusicWorkflow::currentTrack() const {
         currentTrack_ >= static_cast<int>(playlist->tracks.size()))
         return nullptr;
     return &playlist->tracks[static_cast<std::size_t>(currentTrack_)];
-}
-
-int MusicWorkflow::resumeTrackIndex(int playlistIndex) const {
-    const auto& playlists = musicPlaylists();
-    if (playlistIndex < 0 || playlistIndex >= static_cast<int>(playlists.size()))
-        return 0;
-    Bookmark bookmark;
-    if (!readBookmark(playlists[static_cast<std::size_t>(playlistIndex)], bookmark))
-        return 0;
-    const auto& tracks = playlists[static_cast<std::size_t>(playlistIndex)].tracks;
-    const auto found = std::find_if(tracks.begin(), tracks.end(),
-        [&](const MusicTrack& track) { return track.path == bookmark.trackPath; });
-    return found == tracks.end() ? 0 : static_cast<int>(found - tracks.begin());
-}
-
-double MusicWorkflow::resumePositionSeconds(
-    int playlistIndex, int trackIndex) const {
-    const auto& playlists = musicPlaylists();
-    if (playlistIndex < 0 || playlistIndex >= static_cast<int>(playlists.size()))
-        return 0.0;
-    const auto& tracks = playlists[static_cast<std::size_t>(playlistIndex)].tracks;
-    if (trackIndex < 0 || trackIndex >= static_cast<int>(tracks.size()))
-        return 0.0;
-    Bookmark bookmark;
-    if (!readBookmark(playlists[static_cast<std::size_t>(playlistIndex)], bookmark) ||
-        bookmark.trackPath != tracks[static_cast<std::size_t>(trackIndex)].path)
-        return 0.0;
-    return bookmark.position;
 }
 
 void MusicWorkflow::clearResumeBookmark(int playlistIndex) const {

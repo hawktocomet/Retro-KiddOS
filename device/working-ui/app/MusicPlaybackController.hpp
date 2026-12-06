@@ -32,7 +32,6 @@ public:
     bool toggleRepeatPlaylist();
     bool updateProgress(UI& ui);
     void stopAndRemember(UI& ui);
-    int resumeTrackIndex(int playlistIndex) const;
     int currentPlaylistIndex() const;
     bool playing() const;
     bool paused() const;
@@ -52,7 +51,8 @@ private:
     std::string displayedTitle_;
     std::string displayedArtist_;
     std::string displayedCount_;
-    std::string displayedTimes_;
+    std::string displayedElapsed_;
+    std::string displayedDuration_;
 };
 
 } // namespace KiddosApp

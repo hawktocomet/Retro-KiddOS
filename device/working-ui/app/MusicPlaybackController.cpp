@@ -39,6 +39,30 @@ void replaceText(Text& target, UI& ui, TTF_Font* font,
     previous = value;
 }
 
+std::string fitUtf8Text(const std::string& source, TTF_Font* font,
+                        int maximumWidth) {
+    if (source.empty() || !font || maximumWidth <= 0) return source;
+    const auto widthOf = [&](const std::string& value) {
+        int width = 0;
+        if (TTF_SizeUTF8(font, value.c_str(), &width, nullptr) != 0)
+            return maximumWidth + 1;
+        return width;
+    };
+    if (widthOf(source) <= maximumWidth) return source;
+
+    std::string shortened = source;
+    while (!shortened.empty()) {
+        std::size_t cut = shortened.size() - 1;
+        while (cut > 0 &&
+               (static_cast<unsigned char>(shortened[cut]) & 0xC0) == 0x80)
+            --cut;
+        shortened.resize(cut);
+        const std::string candidate = shortened + "...";
+        if (widthOf(candidate) <= maximumWidth) return candidate;
+    }
+    return "...";
+}
+
 } // namespace
 
 MusicPlaybackController::MusicPlaybackController(
@@ -55,12 +79,14 @@ bool MusicPlaybackController::refreshResources(UI& ui, bool updateArtwork) {
         ui.themedMusicResources = ui.themeIndex;
         displayedTitle_.clear();
         displayedArtist_.clear();
-        displayedTimes_.clear();
+        displayedElapsed_.clear();
+        displayedDuration_.clear();
         displayedCount_.clear();
     }
     const auto* playlist = workflow_.currentPlaylist();
     const auto* track = workflow_.currentTrack();
     if (!playlist || !track) return false;
+    ui.musicCurrentTrackIndex = workflow_.currentTrackIndex();
 
     if (updateArtwork) {
         const std::string artwork = KiddosServices::resolveMusicTrackArtwork(
@@ -73,10 +99,11 @@ bool MusicPlaybackController::refreshResources(UI& ui, bool updateArtwork) {
     ui.musicRepeatEnabled = workflow_.repeatPlaylistEnabled();
 
     replaceText(ui.musicNowPlayingTitle, ui, ui.headingFont,
-                track->title, ui.palette.text, displayedTitle_);
+                fitUtf8Text(track->title, ui.headingFont, 620),
+                ui.palette.text, displayedTitle_);
 
     char count[48];
-    std::snprintf(count, sizeof(count), "%d / %zu",
+    std::snprintf(count, sizeof(count), "TRACK %02d OF %02zu",
                   workflow_.currentTrackIndex() + 1, playlist->tracks.size());
     replaceText(ui.musicNowPlayingCount, ui, ui.footerFont,
                 count, ui.palette.muted, displayedCount_);
@@ -87,8 +114,9 @@ bool MusicPlaybackController::refreshResources(UI& ui, bool updateArtwork) {
 bool MusicPlaybackController::playPlaylist(
     UI& ui, int playlistIndex,
     KiddosScreens::MediaBrowserState& state) {
-    const int trackIndex = workflow_.resumeTrackIndex(playlistIndex);
-    if (!playSelectedTrack(ui, playlistIndex, trackIndex)) return false;
+    if (!workflow_.resumePlaylist(playlistIndex)) return false;
+    const int trackIndex = workflow_.currentTrackIndex();
+    if (!refreshResources(ui, true)) return false;
     state.music.selectedRow = playlistIndex;
     state.musicPlaylistIndex = playlistIndex;
     state.musicTracks.selectedRow = trackIndex;
@@ -98,18 +126,8 @@ bool MusicPlaybackController::playPlaylist(
 
 bool MusicPlaybackController::playSelectedTrack(
     UI& ui, int playlistIndex, int trackIndex) {
-    const bool sameTrack =
-        playlistIndex == workflow_.currentPlaylistIndex() &&
-        trackIndex == workflow_.currentTrackIndex() &&
-        !workflow_.currentPath().empty();
-    if (sameTrack && workflow_.playing() && !workflow_.paused())
-        return refreshResources(ui, false);
-    const bool resuming =
-        playlistIndex == workflow_.currentPlaylistIndex() &&
-        trackIndex == workflow_.currentTrackIndex() &&
-        !workflow_.currentPath().empty() && workflow_.paused();
     if (!workflow_.playTrack(playlistIndex, trackIndex)) return false;
-    return refreshResources(ui, !resuming);
+    return refreshResources(ui, true);
 }
 
 bool MusicPlaybackController::previousTrack(UI& ui) {
@@ -148,24 +166,29 @@ bool MusicPlaybackController::updateProgress(UI& ui) {
         ui.themedMusicResources = ui.themeIndex;
         displayedTitle_.clear();
         displayedArtist_.clear();
-        displayedTimes_.clear();
+        displayedElapsed_.clear();
+        displayedDuration_.clear();
         displayedCount_.clear();
     }
     workflow_.updatePlaybackState();
     const auto& playback = workflow_.playbackState();
     const auto* track = workflow_.currentTrack();
+    ui.musicCurrentTrackIndex = workflow_.currentTrackIndex();
     if (track) {
         const std::string title = playback.trackTitle.empty()
             ? track->title : playback.trackTitle;
         replaceText(ui.musicNowPlayingTitle, ui, ui.headingFont,
-                    title, ui.palette.text, displayedTitle_);
+                    fitUtf8Text(title, ui.headingFont, 620),
+                    ui.palette.text, displayedTitle_);
     }
     std::string metadata = playback.artist;
     if (!metadata.empty() && !playback.album.empty())
         metadata += "  /  ";
     if (!playback.album.empty()) metadata += playback.album;
+    if (metadata.empty()) metadata = "Unknown artist";
     replaceText(ui.musicNowPlayingArtist, ui, ui.footerFont,
-                metadata, ui.palette.muted, displayedArtist_);
+                fitUtf8Text(metadata, ui.footerFont, 600),
+                ui.palette.muted, displayedArtist_);
     ui.musicProgressKnown = false;
     ui.musicProgress = 0.0;
     if (playback.hasDuration && playback.durationSeconds > 0.0) {
@@ -175,12 +198,14 @@ bool MusicPlaybackController::updateProgress(UI& ui) {
                          0.0, 1.0)
             : 0.0;
     }
-    const std::string label =
-        formatTime(playback.hasPosition ? playback.positionSeconds : 0.0) +
-        "  /  " +
-        (playback.hasDuration ? formatTime(playback.durationSeconds) : "--:--");
-    replaceText(ui.musicNowPlayingTimes, ui, ui.footerFont,
-                label, ui.palette.muted, displayedTimes_);
+    const std::string elapsed = playback.hasPosition
+        ? formatTime(playback.positionSeconds) : "--:--";
+    const std::string duration = playback.hasDuration
+        ? formatTime(playback.durationSeconds) : "--:--";
+    replaceText(ui.musicNowPlayingElapsed, ui, ui.footerFont,
+                elapsed, ui.palette.muted, displayedElapsed_);
+    replaceText(ui.musicNowPlayingDuration, ui, ui.footerFont,
+                duration, ui.palette.muted, displayedDuration_);
     return playback.hasPosition || playback.hasDuration;
 }
 
@@ -195,10 +220,6 @@ void MusicPlaybackController::stopAndRemember(UI& ui) {
             KiddosUI::CollectionGrid::pageStart(trackIndex);
     }
     workflow_.stop();
-}
-
-int MusicPlaybackController::resumeTrackIndex(int playlistIndex) const {
-    return workflow_.resumeTrackIndex(playlistIndex);
 }
 
 int MusicPlaybackController::currentPlaylistIndex() const {

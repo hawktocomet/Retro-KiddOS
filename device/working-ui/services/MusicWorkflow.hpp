@@ -14,6 +14,7 @@ class MusicWorkflow {
 public:
     bool restoreCurrentTrack();
     bool playTrack(int playlistIndex, int trackIndex);
+    bool resumePlaylist(int playlistIndex);
     bool previousTrack();
     bool nextTrack();
     bool advanceIfFinished();
@@ -33,14 +34,14 @@ public:
     const KiddosMusicPlaylist* currentPlaylist() const;
     const MusicTrack* currentTrack() const;
     const MusicPlaybackState& playbackState() const { return playbackState_; }
-    int resumeTrackIndex(int playlistIndex) const;
-    double resumePositionSeconds(int playlistIndex, int trackIndex) const;
 
     bool playing() const;
     bool paused() const;
 
 private:
     bool moveTrack(int direction);
+    bool startTrack(int playlistIndex, int trackIndex,
+                    double startPositionSeconds, bool reloadOptions);
     bool buildOrder(int playlistIndex, int firstTrack);
     bool loadPlaybackOptions(int playlistIndex, bool& shuffle,
                              bool& repeatPlaylist) const;

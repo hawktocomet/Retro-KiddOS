@@ -9,6 +9,8 @@
 #include <cstdlib>
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <unistd.h>
 #include <vector>
@@ -116,6 +118,8 @@ int main() {
     MusicWorkflow workflow;
 
     check(workflow.playTrack(0, 0), "starts selected track");
+    check(KiddosServices::lastStartPosition == 0.0,
+          "a selected track always starts at the beginning");
     check(workflow.currentPlaylistIndex() == 0 &&
           workflow.currentTrackIndex() == 0 &&
           workflow.currentPath() == "/music/a.mp3",
@@ -124,28 +128,44 @@ int main() {
 
     check(workflow.nextTrack() && workflow.currentTrackIndex() == 1,
           "next track advances");
+    check(KiddosServices::lastStartPosition == 0.0,
+          "next track starts the destination at the beginning");
     check(workflow.nextTrack() && workflow.currentTrackIndex() == 0,
           "next track wraps at playlist end");
+    check(KiddosServices::lastStartPosition == 0.0,
+          "repeat progression restarts the destination at the beginning");
     check(workflow.previousTrack() && workflow.currentTrackIndex() == 1,
           "previous track wraps at playlist beginning");
+    check(KiddosServices::lastStartPosition == 0.0,
+          "previous track starts the destination at the beginning");
 
     check(workflow.togglePause() && workflow.paused(),
           "pause toggle pauses playback");
     const int launchesBeforeResume = launches;
-    check(workflow.playTrack(0, 1) && workflow.playing() &&
-          launches == launchesBeforeResume,
-          "selecting the same paused track resumes instead of relaunching");
-
     isPlaying = false;
     isPaused = true;
-    check(workflow.togglePause(),
-          "music can be resumed after being paused");
+    check(workflow.togglePause() && workflow.playing() &&
+          launches == launchesBeforeResume,
+          "pause/resume continues the current player without relaunching");
+
+    check(workflow.togglePause() && workflow.paused(),
+          "current playback can be paused before explicit reselection");
+    const int launchesBeforeSelection = launches;
+    check(workflow.playTrack(0, 1) && workflow.playing() &&
+          launches == launchesBeforeSelection + 1 &&
+          KiddosServices::lastStartPosition == 0.0,
+          "explicit selection restarts a paused track from the beginning");
+
     isPlaying = false;
     check(workflow.advanceIfFinished() && workflow.currentTrackIndex() == 0,
           "natural completion advances to next track");
+    check(KiddosServices::lastStartPosition == 0.0,
+          "natural progression starts the next track at the beginning");
     isPlaying = false;
     check(workflow.advanceIfFinished() && workflow.currentTrackIndex() == 1,
           "natural completion loops within playlist");
+    check(KiddosServices::lastStartPosition == 0.0,
+          "repeat playback starts a completed track at the beginning");
 
     isPaused = true;
     check(!workflow.advanceIfFinished() && workflow.currentTrackIndex() == 1,
@@ -196,13 +216,47 @@ int main() {
           "starts a track before saving a resume position");
     position = 33.0;
     bookmarkWorkflow.stop();
-    check(bookmarkWorkflow.resumeTrackIndex(0) == 1 &&
-          bookmarkWorkflow.resumePositionSeconds(0, 1) == 33.0,
-          "stopping music saves the selected track and playback position per playlist");
-    check(bookmarkWorkflow.playTrack(0, 1) &&
+    const auto checkpoint = *std::filesystem::directory_iterator(created);
+    std::ifstream checkpointInput(checkpoint.path());
+    std::string checkpointHeader;
+    std::getline(checkpointInput, checkpointHeader);
+    check(std::distance(std::filesystem::directory_iterator(created),
+                        std::filesystem::directory_iterator{}) == 1 &&
+          checkpointHeader == "KIDDOS_MUSIC_STATE_V1",
+          "one existing V1 checkpoint represents the playlist session");
+
+    resetPlayback();
+    MusicWorkflow explicitWorkflow;
+    check(explicitWorkflow.playTrack(0, 0) &&
+          KiddosServices::lastStartPosition == 0.0,
+          "explicitly selecting another track ignores the saved session position");
+    check(explicitWorkflow.playTrack(0, 1) &&
+          KiddosServices::lastStartPosition == 0.0,
+          "explicitly selecting the checkpointed track also starts at zero");
+
+    resetPlayback();
+    MusicWorkflow reopenedWorkflow;
+    check(reopenedWorkflow.resumePlaylist(0) &&
+          reopenedWorkflow.currentTrackIndex() == 1 &&
           KiddosServices::lastStartPosition == 33.0,
-          "reopening a playlist restores the saved playback position");
-    bookmarkWorkflow.stop();
+          "reopening a playlist restores the existing session track and position");
+    check(reopenedWorkflow.previousTrack() &&
+          KiddosServices::lastStartPosition == 0.0,
+          "previous from a restored session starts the destination at zero");
+    check(reopenedWorkflow.nextTrack() &&
+          reopenedWorkflow.currentTrackIndex() == 1 &&
+          KiddosServices::lastStartPosition == 0.0,
+          "next to the previously checkpointed track starts it at zero");
+
+    resetPlayback();
+    MusicWorkflow shuffledWorkflow;
+    shuffledWorkflow.setLegacyPlaybackDefaults(true, true);
+    check(shuffledWorkflow.resumePlaylist(0),
+          "opens a playlist with shuffle enabled");
+    check(shuffledWorkflow.nextTrack() &&
+          KiddosServices::lastStartPosition == 0.0,
+          "shuffle-selected tracks begin at the start");
+    shuffledWorkflow.stop();
 
     resetPlayback();
     MusicWorkflow noRepeatWorkflow;
