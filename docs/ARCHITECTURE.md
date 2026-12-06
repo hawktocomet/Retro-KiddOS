@@ -35,7 +35,7 @@ hardware service continues to own volume, mute, brightness, and the Home hold.
 | `services/MovieCatalog.cpp`, `services/TVShowCatalog.cpp`, `services/MusicCatalog.cpp` | Loads active media assignments/collections and preserves item identity |
 | `services/MediaPlaybackWorkflow.cpp` | Movie and TV selection validation and launch coordination |
 | `services/MovieLauncher.cpp`, `services/TVShowLauncher.cpp` | Existing MPV/ALSA video engine, resume, controls and season-local episode playback |
-| `services/MusicWorkflow.cpp`, `services/MusicLauncher.cpp` | Track navigation, pause, per-playlist bookmarks/options, MPV IPC and natural completion |
+| `services/MusicWorkflow.cpp`, `services/MusicLauncher.cpp` | Track navigation, pause, one per-playlist listening-session checkpoint/options, MPV IPC and natural completion |
 | `services/MusicArtworkResolver.cpp` | Explicit sidecars, supported embedded artwork extraction, cache identity and playlist fallback |
 | `app/MusicPlaybackController.cpp` | Now Playing UI state, metadata, progress refresh, artwork and playback controls |
 | `services/DeviceInfoService.cpp` | Read-only device name, version, battery, filesystem capacity, and installed catalog counts |
@@ -147,17 +147,31 @@ Now Playing is artwork-first, with per-track artwork, title and available
 artist/album information, progress/time, track count, shuffle/repeat state, and
 controller hints. The separate Track Selection screen reuses the shared 2×2
 Home artwork grid and allows playback to continue while browsing. Textures are
-cached and progress is refreshed once per second. Music bookmarks and
-shuffle/repeat preferences are stored per playlist and resolved by stable track
-path after catalog reorder. Shuffle defaults off and repeat-all defaults on.
+cached and progress is refreshed once per second. A playlist has one listening
+session checkpoint (`KIDDOS_MUSIC_STATE_V1`): the last active track path and
+position. Reopening a playlist may resume that pair; explicit selection,
+previous/next, shuffle, natural progression, and repeat start destination
+tracks at zero. Pause/resume continues the current player position. Existing
+V1 checkpoint files remain readable and are not migrated or rewritten merely
+to change this interpretation. Shuffle/repeat preferences remain in their
+separate per-playlist options file and resolve after track reorder. Shuffle
+defaults off and repeat-all defaults on.
 D-pad Left/Right do not control music; manual music seeking was removed. Movie
 and TV seek controls remain unchanged.
+
+The 4.5 music screen uses a larger framed cover, clearer title/metadata and
+time hierarchy, an informational progress bar, and three centered transport
+buttons with distinct previous/next glyphs. Track Selection keeps the accepted
+grid and adds an explicit current-track badge. Music Pocket Mode remains
+deferred: device power-key short/long event behavior and writable `bl_power`
+semantics have not been confirmed against Blue, so the power key remains under
+the existing logind policy and no screen-off mode was deployed. Only existing
+automatic dimming is active.
 
 The video engine and its MPV configuration were not redesigned. Movie and TV
 pause, seek, resume, L/R episode controls, guarded ALSA output, and hardware
 controls continue through existing paths. The music player retains existing
-automatic dimming. Music-specific screen-off playback was not deployed because
-power-key interception and long-press behavior have not been validated.
+automatic dimming.
 
 ## Parent and child boundaries
 

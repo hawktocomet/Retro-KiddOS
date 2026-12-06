@@ -93,7 +93,7 @@ Example:
 - The playlist folder is the assignable item. Individual tracks are not shown as Parent Center items.
 - Optional individual track art is associated by an adjacent sidecar named by appending `.cover.jpg` or `.cover.png` to the full audio filename. For example, `track-01.mp3.cover.jpg`. JPEG and PNG are supported. MP3 ID3v2 APIC and FLAC PICTURE artwork is extracted when practical; explicit sidecars take priority, then embedded art, then playlist cover art.
 - The sidecar name is the stable local contract for future Media Manager ingestion, preview, replacement, and offline playback. No network artwork lookup is performed by the handheld.
-- Shuffle/repeat settings are stored per playlist beneath `/storage/.config/kiddos/music-state/`. A legacy global choice in `experience.conf` seeds a playlist only until that playlist receives its own saved player options.
+- The one listening-session checkpoint and the shuffle/repeat options are stored per playlist beneath `/storage/.config/kiddos/music-state/`. A legacy global choice in `experience.conf` seeds a playlist only until that playlist receives its own saved player options.
 
 Example:
 
@@ -163,6 +163,22 @@ Per-category modes and collection order are stored in `/storage/.config/kiddos/e
 - `KIDDOS_EXPERIENCE_V2` adds music shuffle and repeat options.
 - `KIDDOS_EXPERIENCE_V3` adds the retired approved/hidden set and alphabetical/manual order mode. V3 remains a supported migration input only.
 - `KIDDOS_EXPERIENCE_V4` is the active format. In fixed category order (Games, Movies, Music, TV Shows), each record stores `D` or `C`, an item count, and that many quoted ROM-root-relative references in collection order. The final line retains music shuffle and repeat flags. V4 contains no approval state or order-mode flag.
+
+### Music player state
+
+For each playlist, `/storage/.config/kiddos/music-state/<stable-playlist-id>.conf`
+uses `KIDDOS_MUSIC_STATE_V1` followed by one quoted absolute track path and a
+playback position in seconds. The current filename ID is the 64-bit FNV-1a
+hash of the canonical playlist directory path. This is a single
+last-listening-session checkpoint, not a bookmark for each song. Reopening
+that playlist resumes the checkpointed track and position. Deliberate
+selection, previous/next, shuffle, natural progression, and repeat start their
+destination track at zero; pause and resume retain the live player position.
+Existing V1 checkpoint files are read as-is under these semantics and require
+no migration. A playlist's shuffle/repeat choices remain in its separate
+`.options` file. The future Media Manager must preserve the playlist path and
+state files and must not reinterpret the session checkpoint as per-track
+resume data.
 
 On V1/V2/V3 migration, KiddOS writes a retained `experience.conf.pre-v4` copy before replacing the old file. Existing ordered collection entries are retained where valid; V3 alphabetical mode preserves the previously displayed order. All remaining valid installed items are appended deterministically. V3 items previously hidden from children become available in Choose & Play. Direct Play assignments remain in `slots.conf` and are never selected or rewritten as a fallback when missing. For a new configuration without prior order, installed content starts alphabetically. On startup, removed items are pruned from collection order and newly installed items append; underlying media is never deleted. A malformed file or failed backup/write is not silently replaced or reported as success. V4 is saved through a temporary file and rename.
 

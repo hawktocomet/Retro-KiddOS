@@ -40,7 +40,7 @@ and final release integration/endurance work remain open.
 |---|---|---|
 | **3R-A — Choose & Play visuals** | The owner confirmed Choose & Play looks good. No changes were made to it during this correction. | Accepted; do not revise further absent a new owner finding. |
 | **3R-B — music presentation/art** | Now Playing retains the approved artwork, START shortcut, shuffle/repeat, and navigation. The five transport glyphs share a horizontal centerline at equal 32 px center spacing, with play/pause centered at x=360. Music functionality is physically accepted. | Previous/next icon aesthetics are deferred at the owner's discretion; no behavior change is requested. |
-| **3R-C — music controls/pocket mode** | A toggles play/pause; B stops and returns Home; X toggles shuffle; Y toggles repeat; START opens Track Selection after a 180 ms Start+Select chord grace period; all D-pad directions are inactive on Now Playing; L/R change tracks on both music screens. The legacy double Start+Select exit chord cancels a pending track-selection shortcut and remains active. Track-grid A selects and B returns without changing the playing track. Shuffle defaults off and repeat-all on; each playlist stores its options and resume bookmark separately. Repeat off returns Home at playlist end. Manual music seeking is removed; movie/TV seek paths are unchanged. Home hold stops music. | Music pocket mode remains deferred. Prior investigation found short power presses suspend through systemd-logind and did not establish a reliable display-only power path. Existing automatic dimming remains. |
+| **3R-C — music controls/pocket mode** | A toggles play/pause; B stops and returns Home; X toggles shuffle; Y toggles repeat; START opens Track Selection after a 180 ms Start+Select chord grace period; all D-pad directions are inactive on Now Playing; L/R change tracks on both music screens. The legacy double Start+Select exit chord cancels a pending track-selection shortcut and remains active. Track-grid A selects and B returns without changing the playing track. Shuffle defaults off and repeat-all on; each playlist stores its options and one session checkpoint. Repeat off returns Home at playlist end. Manual music seeking is removed; movie/TV seek paths are unchanged. Home hold stops music. Phase 4.5 clarified that only reopening a playlist resumes its checkpoint; intentional track changes start at zero. | Music pocket mode remains deferred. Prior investigation found short power presses suspend through systemd-logind and did not establish a reliable display-only power path. Existing automatic dimming remains. |
 | **3R-D — cheats and progress protection** | Enabled cheat effects, Easy Mode off, Resume, Fresh Start, and Reset Resume Point are owner-confirmed passes. The reset correction targets RetroArch's effective automatic state and the former KiddOS hash-path checkpoint, preserves manual states and native saves, and reports Removed, Already Clear, or Failed distinctly. The owner accepted reset, normal Resume after clearing, and creation/restoration of a new checkpoint. | Legacy checkpoints without KiddOS metadata remain loadable but are not overwritten automatically. Their migration/management behavior remains an open compatibility item. Additional console compatibility, including per-core save-state behavior, remains unverified. |
 | **3R-E — installed systems/content** | Blue has readable AArch64 core files for all seven supported groups: Gambatte, mGBA, FCEUmm, Snes9x, Genesis Plus GX, Beetle NeoPop, and FinalBurn Neo. Runtime launch resolves the core by platform, uses the `GO-Super Gamepad` RetroPad mapping, and falls back to the GB Kid Mode safety profile where a platform-specific profile is absent. Directory names determine ambiguous ZIP/BIN platform identity. ROMs require same-stem recognizable artwork. | Core presence and launch configuration are verified; gameplay, speed, square stretch, per-core saves, controls, and FBNeo set/BIOS compatibility are not. Blue has no representative files for GBA, NES, SNES, Genesis/Mega Drive, or Neo Geo Pocket/Color. Only Season 01 of the existing TV show is present. See content request below. |
 
@@ -323,6 +323,12 @@ checks remain supporting evidence and are not physical acceptance.
 
 ## Outstanding Phase 3 and release items
 
+**Phase 4.5 update:** the previously deferred previous/next icon refinement is
+implemented in the 4.5 music screen. Music Pocket Mode remains deferred; the
+Blue runtime could not be queried for confirmation of short/long power-key
+events or actual `bl_power` behavior, so the existing normal power handling was
+left untouched. See [PHASE4.5-HANDOFF.md](PHASE4.5-HANDOFF.md).
+
 - **Additional console compatibility testing:** test representative
   owner-supplied content across the supported systems, including launch,
   performance, display scale, controls, and per-core save behavior. Required
@@ -332,8 +338,8 @@ checks remain supporting evidence and are not physical acceptance.
   controls, and season-end return.
 - **Music pocket mode:** remains deferred; the earlier investigation did not
   establish a reliable display-only power path.
-- **Music icon polish:** previous/next icon aesthetics remain deferred at the
-  owner's discretion.
+- **Music icon polish:** addressed by Phase 4.5; physical visual review is
+  pending.
 - **Legacy checkpoint migration behavior:** legacy automatic checkpoints
   without KiddOS metadata are loadable but remain protected from automatic
   overwrite; decide and validate the future migration/management behavior.

@@ -2,7 +2,7 @@
 
 **Status:** Product and configuration contract only; desktop utility is not
 implemented.
-**Updated:** December 5, 2026
+**Updated:** December 6, 2026
 **Depends on:** Phase 4.25 Parent Center simplification and
 [SD Card Data Contract v1](SD-CARD-DATA-CONTRACT-v1.md)
 
@@ -44,9 +44,9 @@ is not presented through that tile.
 ## Handheld configuration contracts
 
 The Media Manager must preserve device preferences during ordinary content
-sync. In particular, preserve `slots.conf`, `experience.conf`, game progress,
-native saves, assistance settings, restrictions, Wi-Fi preferences, PIN,
-theme, device identity, and all rollback artifacts.
+sync. In particular, preserve `slots.conf`, `experience.conf`, music session
+state, game progress, native saves, assistance settings, restrictions, Wi-Fi
+preferences, PIN, theme, device identity, and all rollback artifacts.
 
 `experience.conf` V4 is the current handheld format. It stores, for Games,
 Movies, Music, and TV Shows in that fixed order:
@@ -67,6 +67,16 @@ KiddOS reconciles its collection order against valid installed catalog items
 on startup: missing paths are omitted from presentation and new paths append
 in deterministic title/path order. Do not replace the file with a newly
 generated alphabetical list.
+
+`/storage/.config/kiddos/music-state/` is player state, not media metadata.
+Each playlist's `KIDDOS_MUSIC_STATE_V1` `.conf` record stores one last-session
+absolute track path and position. Its filename ID is the 64-bit FNV-1a hash of
+the canonical playlist directory path. It is not a per-track bookmark list.
+Reopening the playlist resumes that session; deliberate track changes start
+the selected track at zero. Per-playlist `.options` files separately retain
+shuffle and repeat choices. Content installation, artwork replacement, and
+track metadata refresh must preserve these files and must not rewrite them as
+a side effect.
 
 Before migrating an old V1/V2/V3 experience file, KiddOS keeps
 `experience.conf.pre-v4` in the same configuration directory. Never overwrite

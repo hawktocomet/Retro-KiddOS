@@ -682,9 +682,11 @@ void applyUITheme(UI& ui, int themeIndex) {
         replace(ui.musicFooter, ui.footerFont,
             "D-PAD MOVE   A PLAY   B BACK   START MENU", muted);
         replace(ui.musicNowPlayingSection, ui.footerFont, "NOW PLAYING", muted);
+        replace(ui.musicTrackPlayingBadge, ui.footerFont,
+                "NOW PLAYING", ui.palette.background);
         replace(ui.musicShuffleOn, ui.footerFont, "X SHUFFLE ON", ui.palette.success);
         replace(ui.musicShuffleOff, ui.footerFont, "X SHUFFLE OFF", muted);
-        replace(ui.musicRepeatOn, ui.footerFont, "Y REPEAT ON", ui.palette.success);
+        replace(ui.musicRepeatOn, ui.footerFont, "Y REPEAT ALL", ui.palette.success);
         replace(ui.musicRepeatOff, ui.footerFont, "Y REPEAT OFF", muted);
         replace(ui.musicNowPlayingFooter, ui.footerFont,
             "A PLAY/PAUSE   START TRACKS   B HOME   L/R TRACKS", muted);
@@ -833,9 +835,11 @@ void closeUI(UI& ui) {
     destroyText(ui.musicFooter);
     destroyText(ui.musicNowPlayingTitle);
     destroyText(ui.musicNowPlayingArtist);
-    destroyText(ui.musicNowPlayingTimes);
+    destroyText(ui.musicNowPlayingElapsed);
+    destroyText(ui.musicNowPlayingDuration);
     destroyText(ui.musicNowPlayingCount);
     destroyText(ui.musicNowPlayingSection);
+    destroyText(ui.musicTrackPlayingBadge);
     destroyText(ui.musicShuffleOn);
     destroyText(ui.musicShuffleOff);
     destroyText(ui.musicRepeatOn);
@@ -999,6 +1003,7 @@ void refreshMediaArtwork(UI& ui) {
 
 void refreshMusicTrackArtwork(UI& ui, int playlistIndex,
                               int firstIndex, int playingTrack) {
+    ui.musicCurrentTrackIndex = playingTrack;
     const auto& playlists = KiddosServices::musicPlaylists();
     const KiddosMusicPlaylist* playlist =
         playlistIndex >= 0 && playlistIndex < static_cast<int>(playlists.size())
@@ -1023,8 +1028,8 @@ void refreshMusicTrackArtwork(UI& ui, int playlistIndex,
             ui.musicImages[cell] = IMG_LoadTexture(
                 ui.renderer, playlist->artwork.c_str());
 
-        std::string caption = std::to_string(index + 1) + ". " + track.title;
-        if (index == playingTrack) caption = "PLAYING  " + caption;
+        const std::string caption =
+            std::to_string(index + 1) + "  " + track.title;
         ui.musicLabels[cell] = makeArtworkCaption(ui, caption);
     }
 }
@@ -1158,18 +1163,22 @@ bool openUI(UI& ui) {
         "", white);
     ui.musicNowPlayingArtist = makeText(ui.renderer, ui.footerFont,
         "", muted);
-    ui.musicNowPlayingTimes = makeText(ui.renderer, ui.footerFont,
-        "0:00  /  0:00", muted);
+    ui.musicNowPlayingElapsed = makeText(ui.renderer, ui.footerFont,
+        "0:00", muted);
+    ui.musicNowPlayingDuration = makeText(ui.renderer, ui.footerFont,
+        "--:--", muted);
     ui.musicNowPlayingCount = makeText(ui.renderer, ui.footerFont,
         "1 / 1", muted);
     ui.musicNowPlayingSection = makeText(ui.renderer, ui.footerFont,
         "NOW PLAYING", muted);
+    ui.musicTrackPlayingBadge = makeText(ui.renderer, ui.footerFont,
+        "NOW PLAYING", ui.palette.background);
     ui.musicShuffleOn = makeText(ui.renderer, ui.footerFont,
         "X SHUFFLE ON", ui.palette.success);
     ui.musicShuffleOff = makeText(ui.renderer, ui.footerFont,
         "X SHUFFLE OFF", muted);
     ui.musicRepeatOn = makeText(ui.renderer, ui.footerFont,
-        "Y REPEAT ON", ui.palette.success);
+        "Y REPEAT ALL", ui.palette.success);
     ui.musicRepeatOff = makeText(ui.renderer, ui.footerFont,
         "Y REPEAT OFF", muted);
     ui.musicNowPlayingFooter = makeText(ui.renderer, ui.footerFont,

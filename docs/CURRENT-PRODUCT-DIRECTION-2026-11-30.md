@@ -38,7 +38,16 @@ supported system styles. Parent Center retains per-game progress/assistance,
 device restrictions, Wi-Fi, themes, and read-only Device Information.
 Automated checks and Blue deployment evidence are recorded in
 [PHASE4-HANDOFF.md](PHASE4-HANDOFF.md). Physical acceptance of this correction
-remains pending.
+was completed by the product owner: all nine Phase 4.25 checks passed, and the
+owner reported that everything works great. The accepted baseline is commit
+`7cdcd5f07b14d519ebfb556813e298798f270632`, UI SHA-256
+`e207898a8e15252eae9dcdbdc7b77cbfac0d6cf092201aa29b703a06d4697f7c`.
+
+Phase 4.5 focuses on music: track changes begin at zero while reopening a
+playlist resumes its single session checkpoint; pause/resume preserves the
+current position. Now Playing and Track Selection receive a music-specific
+artwork-first visual treatment. Music Pocket Mode remains deferred until the
+power-key event and actual backlight-off behavior can be verified on Blue.
 
 | Home category | Direct Play assignment |
 |---|---|

@@ -4,15 +4,16 @@
 **Worktree:** `KiddOS-release-christmas-2026`
 **Branch:** `release/christmas-2026`
 **Starting commit:** `8d59c1638efd84e492c8ba982714dc272ac09ff3`
-**Implementation status:** Phase 4 deployed; Phase 4.25 simplification built
-and incrementally deployed to Blue. Owner physical acceptance remains pending.
-The deployment succeeded, but SSH timed out during the final passive health
-check; see the Phase 4.25 deployment record below.
+**Implementation status:** Phase 4 and Phase 4.25 deployed and physically
+accepted by the product owner. The owner confirmed all nine Phase 4.25
+acceptance checks passed and reported that everything works great. Accepted
+baseline UI SHA-256:
+`e207898a8e15252eae9dcdbdc7b77cbfac0d6cf092201aa29b703a06d4697f7c`.
 
 This handoff records the Phase 4 implementation and its evidence. Automated
-tests and passive device checks do not establish handheld acceptance. Blue was
-updated incrementally on December 5, 2026; the physical screen and parent
-workflows still need the owner's consolidated review.
+tests and passive device checks remain separate evidence from
+physical acceptance. The owner has physically reviewed the deployed screens
+and parent workflows and accepted all nine checks.
 
 ## Work packages
 
@@ -334,10 +335,14 @@ reported the UI and hardware service, ConnMan, and SSH active, Wi-Fi connected,
 storage writable, and no recent UI errors. No reboot or playback was performed.
 The final physical Home appearance and interaction remain for owner review.
 
-### Consolidated owner physical acceptance checklist
+### Phase 4.25 owner physical acceptance record
 
-Please evaluate the deployed experience in one independent session and return
-consolidated feedback. Automated evidence above is not physical acceptance.
+The product owner reports that all nine physical acceptance checks passed
+and that everything works great. The accepted baseline is commit
+`7cdcd5f07b14d519ebfb556813e298798f270632`, with installed UI SHA-256
+`e207898a8e15252eae9dcdbdc7b77cbfac0d6cf092201aa29b703a06d4697f7c`.
+The checklist below records the tested behavior; it is historical acceptance
+evidence, not a request to repeat the checks.
 
 - Parent Center: PIN entry, incorrect-PIN feedback and retry delay, visible
   A/B navigation, Up/Down menu navigation, Left/Right value adjustment, PIN
@@ -363,16 +368,15 @@ consolidated feedback. Automated evidence above is not physical acceptance.
   and episode progression, volume/mute/brightness/Home controls, and legacy
   START+SELECT exit behavior.
 
-Record features as physically accepted only after owner feedback is supplied.
-No Phase 4 or Phase 4.25 feature is physically accepted yet.
+All Phase 4 and Phase 4.25 features in the checklist above are physically
+accepted. New Phase 4.5 music changes require their own acceptance.
 
 ## Limitations and carried release gates
 
-- The new screens and input paths are deployed and compile at ARM64, but have
-  not been inspected by the owner at 720×720. Visual clipping, actual theme
-  readability, device-specific ConnMan metadata, restriction behavior, and
-  setting persistence need physical review. The final passive device-health
-  check was blocked by an SSH timeout after the successful incremental deploy.
+- A final passive device-health check after the Phase 4.25 redeploy was blocked
+  by an SSH timeout. The product owner's subsequent physical review passed all
+  nine acceptance checks; this does not establish a new SSH/service health
+  sample after the final redeploy.
 - Shader capabilities, representative ROMs, and performance are unverified;
   only Original is available. Candidate styles remain deferred until
   validated.

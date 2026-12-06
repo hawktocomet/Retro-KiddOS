@@ -8,6 +8,7 @@
 #include "../security/PinWorkflow.hpp"
 #include "../security/pin_store.h"
 #include "../screens/ScreenState.hpp"
+#include "../../shared/HardwareControlProtocol.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -38,7 +39,6 @@ int main() {
     check(KiddosInput::fromJoystickButton(13) == Action::Start, "Start mapping");
     check(KiddosInput::fromJoystickButton(2) == Action::ParentSettings,
           "X remains a separate action; Parent Center submenus use A");
-
     KiddosNavigation::Navigation navigation;
     check(navigation.current() == KiddosNavigation::Home, "navigation starts at Home");
     navigation.openSystemMenu();

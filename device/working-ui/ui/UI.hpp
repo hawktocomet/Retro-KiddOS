@@ -53,8 +53,10 @@ struct UI {
     Text tvSubtitle, tvFooter;
     Text musicSubtitle, musicFooter;
     Text musicNowPlayingTitle, musicNowPlayingArtist;
-    Text musicNowPlayingTimes, musicNowPlayingCount;
+    Text musicNowPlayingElapsed, musicNowPlayingDuration;
+    Text musicNowPlayingCount;
     Text musicNowPlayingSection;
+    Text musicTrackPlayingBadge;
     Text musicShuffleOn, musicShuffleOff;
     Text musicRepeatOn, musicRepeatOff;
     Text musicNowPlayingFooter;
@@ -64,6 +66,7 @@ struct UI {
     int themedMusicResources = -1;
     bool musicShuffleEnabled = false;
     bool musicRepeatEnabled = true;
+    int musicCurrentTrackIndex = -1;
     SDL_Texture* parentLibraryImages[5] = {};
     std::string parentLibraryArtworkPaths[5];
     SDL_Texture* parentSlotImages[4] = {};
