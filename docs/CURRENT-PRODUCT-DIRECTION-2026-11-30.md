@@ -28,10 +28,14 @@ Home is not a general-purpose media browser.
 ## 3. Parent Center
 
 Parent Center is PIN-protected and adult-facing, not part of child-facing
-navigation. Its Phase 3 controls independently select Direct Play or Choose &
-Play and maintain each category's item or ordered approved collection. The
-small progress controls are available from the parent game library. The broader
-Parent Center redesign remains Phase 4 work.
+navigation. The Phase 4 implementation provides grouped settings navigation,
+independent Direct Play/Choose & Play configuration, content approval and
+ordering, per-game progress/assistance/style settings, device restrictions,
+Wi-Fi management, theme selection, and read-only device information. Automated
+host and ARM64 verification is recorded in
+[PHASE4-HANDOFF.md](PHASE4-HANDOFF.md). Blue deployment and owner physical
+acceptance remain pending; this implementation status does not claim those
+gates have passed.
 
 | Home category | Direct Play assignment |
 |---|---|

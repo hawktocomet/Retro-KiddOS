@@ -23,10 +23,10 @@ hardware service continues to own volume, mute, brightness, and the Home hold.
 |---|---|
 | `app/Application.cpp` | SDL lifecycle, input dispatch, controller coordination, hardware event handling, catalog refresh, player handoff, Home return |
 | `app/NavigationController.cpp` | Semantic screen input, category paging, Parent Center and playback navigation |
-| `app/ParentCenter.cpp` | Category modes, approved-item order, per-game progress and assistance controls, parent library and persistence orchestration |
+| `app/ParentCenter.cpp` | Category modes, content approval/order, per-game progress and assistance controls, volume/brightness limits, themes, and parent library persistence |
 | `input/Input.hpp` | Physical joystick-button IDs to semantic actions; X's game-settings action is handled only in Parent Center, while X/Y have music actions in Now Playing |
 | `navigation/CollectionGrid.hpp` | Four-item collection pages, edge paging, clamping and incomplete-page behavior |
-| `services/LibraryData.cpp` | Safe SD catalog discovery, artwork eligibility, slot/experience configuration, legacy migration, TV season enumeration |
+| `services/LibraryData.cpp` | Safe SD catalog discovery, artwork eligibility, slot/experience configuration, V1/V2-to-V3 migration, TV season enumeration |
 | `services/GamePlatform.hpp` | Seven supported platform groups, folder-authoritative extensions, preferred core candidates and Kid Mode profile selection |
 | `services/GameCatalog.cpp` | Loads the active Direct Play item or parent-approved game collection |
 | `services/GameLauncher.cpp` | Runtime core selection, isolated RetroArch profile, controller exit handling, progress-state and ROM-matched assistance launch policy |
@@ -38,8 +38,12 @@ hardware service continues to own volume, mute, brightness, and the Home hold.
 | `services/MusicWorkflow.cpp`, `services/MusicLauncher.cpp` | Track navigation, pause, per-playlist bookmarks/options, MPV IPC and natural completion |
 | `services/MusicArtworkResolver.cpp` | Explicit sidecars, supported embedded artwork extraction, cache identity and playlist fallback |
 | `app/MusicPlaybackController.cpp` | Now Playing UI state, metadata, progress refresh, artwork and playback controls |
+| `services/DeviceInfoService.cpp` | Read-only hostname, version, battery, storage, and eligible catalog counts |
+| `services/WifiService.cpp`, `wifi_helper.py` | ConnMan network listing/connection/forget operations and Wi-Fi interface details |
+| `ui/ThemePalette.hpp` | Shared eight-theme palette used across existing screens |
+| `services/GameVisualStyleStore.cpp` | Validated per-system Original defaults and per-game Original/System Default overrides |
 | `screens/*.cpp`, `ui/UI.cpp` | SDL presentation and UI resource ownership |
-| `device/hardware-service` and `device/shared` | Physical audio/brightness/Home policies and control protocol; unchanged in Phase 3 |
+| `device/hardware-service` and `device/shared` | Physical audio, brightness limit, Home policies, and control protocol |
 
 ## Navigation and catalog contract
 
@@ -49,13 +53,63 @@ Play resolves the legacy featured item. Choose & Play resolves an ordered
 parent-approved collection and presents four items per page. Child navigation
 has no file browser, search, sort, or platform filters.
 
-`slots.conf` remains backward compatible. `experience.conf` stores category
-modes and ordered relative paths; legacy version 2 music options seed playlists
-that do not yet have player preferences. The first creation migrates legacy
-featured assignments to the experience model without changing the original
-slot file. Catalog refresh watches both files. See
+`slots.conf` remains backward compatible and holds Direct Play references.
+`experience.conf` V3 stores, independently for each category, the Direct/Choose
+mode, Choose & Play order, approval state, and alphabetical/manual order mode;
+legacy music options still seed playlists that do not yet have player
+preferences. V1/V2 migration retains existing approved membership and order,
+and includes accepted Direct Play assignments. New catalog items are hidden
+until approved. The migration does not change the original slot file. Catalog
+refresh watches both files. See
 [SD Card Data Contract v1](SD-CARD-DATA-CONTRACT-v1.md) for exact folders and
 persistence rules.
+
+Parent Center is PIN-protected and organized into Content, Device, and
+Security & Information sections. Its child-facing Home remains a fixed four
+category grid. Empty categories stay in place and are non-selectable. Per-game
+settings are explicitly available from the Games library. Bulk content
+changes are limited to the current filter scope, and manual-order edits are
+saved when dropped.
+
+## Device policies, security, and appearance
+
+The shared hardware service owns the volume and brightness ceilings. Audio
+limits reuse the existing audio settings store and apply through the existing
+hardware control path; brightness uses
+`/storage/.config/kiddos/brightness-limit.conf` and a hardware-service reload
+message. The service clamps rocker and persisted values to the configured
+maximum while leaving automatic display dimming below the normal user minimum
+available. Missing brightness policy means 100%.
+
+Wi-Fi settings stay in the Parent Center. ConnMan retains saved credentials;
+disabling Wi-Fi changes the radio preference only. Release provisioning seeds
+`wifi-enabled.conf` to disabled. The startup unit applies that setting after
+ConnMan and storage seeding, the stock early-start hook applies it for an
+existing installation path, and the wireless health check treats intentional
+radio-off as a valid offline state after core checks. Missing preference files
+remain no-ops, preserving development connectivity.
+
+The shared palette starts from the existing Blue renderer colors and also
+defines Purple, Green, Pink, Red, Orange, Teal, and Graphite. Theme selection
+persists in `theme.conf`; artwork, layouts, and navigation are not theme
+specific. Device Information reads live system and eligible-catalog data and
+has no maintenance controls.
+
+The four-digit PIN remains a SHA-512 crypt hash in
+`/storage/.config/kiddos/parent-pin/pin.hash`. It locks on Home return and
+after five idle minutes. Five incorrect attempts trigger a five-second delay.
+Phase 5 recovery is offline and file-specific: remove only `pin.hash` from the
+mounted SD card; initialization restores the default PIN. The desktop tool
+must preserve all other configuration and owner data.
+
+Per-system game visual defaults are Original. The UI offers Original and Use
+System Default only. Candidate filters remain unavailable until actual device
+capabilities, representative ROM behavior, and speed are validated. This is a
+deliberate device-validation boundary, not a general shader interface.
+
+Phase 4 implementation and verification state, including the Blue deployment
+blocker, is maintained in [Phase 4 Handoff](PHASE4-HANDOFF.md). Automated
+evidence is not physical acceptance.
 
 TV season directories are independent catalog items. Episodes sort naturally
 within their season; the existing playback engine keeps per-season resume and

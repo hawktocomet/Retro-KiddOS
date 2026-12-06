@@ -13,11 +13,13 @@ earlier discussion as historical context; its older single-feature Home,
 Sega Master System, multiplayer, and approval details are not current release
 instructions.
 
-## Approved future requirements — December 5, 2026
+## Approved Phase 4 requirements — December 5, 2026
 
-These items are approved roadmap requirements and are not part of the current
-Phase 3 correction implementation unless explicitly marked as a current
-handoff requirement.
+These approved requirements have a Phase 4 implementation in the Christmas
+release worktree. The current implementation and automated verification are
+recorded in [PHASE4-HANDOFF.md](PHASE4-HANDOFF.md). Blue deployment and owner
+physical acceptance remain pending; implementation does not mean the device
+has accepted the change.
 
 ### Phase 4 — Parent Center
 

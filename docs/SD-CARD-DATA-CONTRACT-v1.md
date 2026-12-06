@@ -1,6 +1,6 @@
 # Retro KiddOS SD Card Data Contract v1
 
-**Status:** Native, offline Parent Center contract; extended for Phase 3
+**Status:** Native, offline Parent Center contract; Phase 4 settings extension
 **Original contract baseline:** `832790a1c8c5644e8b8bddc241f6536e32fb895e`
 
 This document defines how KiddOS discovers parent-prepared content on the SD card. The SD card is the source of truth for media files, artwork, and folder organization. KiddOS must not copy media into an internal catalog or require a network service to browse or assign it.
@@ -157,7 +157,15 @@ Items without required artwork or playable content are not eligible. A playlist 
 
 Legacy featured assignments remain in `/storage/.config/kiddos/slots.conf` using the `KIDDOS_SLOTS_V1` format. Direct Play reads the first slot for each category. Existing selections remain available after migration.
 
-Per-category modes and ordered approvals are stored in `/storage/.config/kiddos/experience.conf`. `KIDDOS_EXPERIENCE_V1` stores modes and approved item references; `KIDDOS_EXPERIENCE_V2` adds music shuffle and repeat options. If no experience file exists, KiddOS migrates the existing featured selections and defaults all categories to Direct Play. A malformed existing experience file is not silently replaced.
+Per-category modes, approved membership, and ordering are stored in `/storage/.config/kiddos/experience.conf`.
+
+- `KIDDOS_EXPERIENCE_V1` stores category modes and ordered approved item references.
+- `KIDDOS_EXPERIENCE_V2` adds music shuffle and repeat options.
+- `KIDDOS_EXPERIENCE_V3` adds an independent approved/hidden content set and alphabetical/manual collection-order mode for each category.
+
+For each category, V3 stores a mode character (`D` Direct Play or `C` Choose & Play), an ordered collection count and quoted ROM-root-relative references, an approval count and quoted references, then an order character (`A` alphabetical or `M` manual). The final line retains the two music option flags. Direct Play assignment remains in `slots.conf`; assignments and approval state are preserved independently when playback mode changes. Catalog entries absent from the approval set are hidden from children.
+
+When an existing V1/V2 file is opened, KiddOS migrates it to V3. Previously approved collection members remain approved and keep their prior order. Existing Direct Play assignments are added to the retained approval set so migration does not newly hide accepted content. The old collection order is retained as manual order; a new or empty collection defaults to alphabetical. First-time setup also migrates existing featured selections. A malformed file is not silently replaced. Configuration is saved through a temporary file and rename.
 
 Both assignment files store paths relative to the ROM root, not absolute mount paths. The reader validates references against the current catalog and ROM root before use. Missing or ineligible items are omitted; underlying files remain unchanged. Catalog inventory, media metadata, artwork, and media files are not copied into configuration.
 
@@ -173,12 +181,79 @@ The read-only, versioned cheat source data ships beneath `/storage/roms/.kiddos/
 
 The global Easy Mode setting is stored in `/storage/.config/kiddos/game-assistance/easy-mode.conf` and defaults Off. Per-game selected cheat IDs are stored under `games/`, keyed by a stable ROM-root-relative identity. Disabling Easy Mode does not clear those selections. On launch, KiddOS builds a core/game-specific RetroArch cheat file beneath `autoload/` and enables auto-apply only for a matching supported ROM when Easy Mode is on and at least one cheat is selected. Unmatched ROM revisions and unsupported cores receive an isolated empty cheat path. A duplicate-key precedence defect in RetroArch 1.20.0's generated runtime profile was corrected; the game effect after the correction awaits Blue owner evaluation. These files do not alter native game saves or progress-state configuration.
 
-## 7. Offline and implementation boundary
+## 7. Device configuration contracts
+
+Settings live under `/storage/.config/kiddos/`, are independent of content
+files, and must be preserved when a Media Manager provisions another setting.
+The application writes settings atomically where practical.
+
+### Sound and display
+
+- `audio.conf` remains the shared audio settings source, including current
+  logical volume, mute, and maximum: `version=1`, `volume=<0..100>`,
+  `maximum=<0..100>`, and `muted=<true|false>`. The existing missing-file
+  defaults remain maximum 40%, current volume 25%, and unmuted. Maximum volume
+  is enforced by the hardware service for the shared speaker/headphone control
+  path. It is a software percentage, not a guaranteed sound pressure limit.
+- `brightness-limit.conf` contains `version=1` and `maximum=<N>`, where `N`
+  is 10 through 100 in ten-point steps. If absent, the maximum is 100%.
+  Hardware service applies the cap on startup, physical rocker changes, and
+  settings reload. Increasing the cap does not raise current brightness.
+
+### Wi-Fi
+
+`wifi-enabled.conf` contains exactly one line: `wifi-enabled=0` or
+`wifi-enabled=1`. Release-image provisioning writes `wifi-enabled=0` for a
+cleanly provisioned device. If the file is absent, startup leaves ConnMan's
+current radio state untouched; this preserves existing development-device
+connectivity. The release policy runs after ConnMan and storage initialization;
+the existing early-start hook applies the preference when used by an existing
+installation. Wireless health recovery recognizes `wifi-enabled=0` as an
+intentional offline state after its driver/service checks. Disabling Wi-Fi
+retains saved ConnMan credentials. Forgetting a network removes only the
+explicitly selected saved ConnMan service.
+
+### Appearance and game visual styles
+
+`theme.conf` contains `version=1` and one `theme=<name>` line. Valid names are
+`Blue`, `Purple`, `Green`, `Pink`, `Red`, `Orange`, `Teal`, and `Graphite`;
+an absent file selects the canonical Blue palette.
+
+`game-visual-styles.conf` uses header `KIDDOS_GAME_VISUAL_STYLES_V1`, followed
+by one `system "<group>" "original"` line for each of `gb`, `gbc`, `gba`,
+`nes`, `snes`, `genesis`, `ngp`, `ngpc`, and `arcade`, and optional
+`game "<relative ROM path>" "default|original"` lines. An absent override
+means Use System Default. At this release boundary every per-system default
+is Original; unsupported or unvalidated effects are rejected.
+
+### PIN and offline recovery
+
+The PIN hash is stored at
+`/storage/.config/kiddos/parent-pin/pin.hash`. It is one OpenSSL SHA-512 crypt
+line beginning `$6$`, containing a random salt and hash, with mode `0600`; the
+directory mode is `0700`. Plaintext PINs are never written. First initialization
+creates the default PIN `1234` only when the hash file is absent; a malformed
+existing hash fails closed.
+
+Phase 5 desktop recovery is an offline, physical-SD-card operation. With the
+volume mounted on the desktop, the Media Manager may remove only
+`parent-pin/pin.hash`. On next initialization KiddOS creates the default PIN,
+which the parent can then change through authenticated Parent Center. Recovery
+must preserve all other settings, saved Wi-Fi credentials, content and
+artwork, device identity, game assistance, native saves, and automatic resume
+checkpoints. Do not delete the `kiddos` configuration tree or offer a broad
+reset. The desktop utility is not part of Phase 4.
+
+Device identity and unique device naming are Phase 5 provisioning concerns.
+The future Media Manager may provision `theme.conf` by writing a valid
+configuration atomically; absent configuration must continue to mean Blue.
+
+## 8. Offline and implementation boundary
 
 The native C++ application is responsible for filesystem discovery, artwork eligibility, slot assignment persistence, and passing selected content to the existing launch/playback paths.
 
 The finished Parent Center must work without Wi-Fi, HTTP, a Python process, the management server, or Remote Management. Existing Python catalog/server code may remain temporarily during replacement and verification, but it is not part of the target architecture and must not receive new features.
 
-## 8. Compatibility note
+## 9. Compatibility note
 
 This contract formalizes the folder and artwork conventions found in the existing catalog at the baseline commit above. Where current native scanners disagree with these rules (notably movie artwork filtering and playlist-level music discovery), the contract is authoritative for the native replacement.
