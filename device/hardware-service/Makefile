@@ -10,6 +10,7 @@ VOLUME_TEST := $(BUILD_DIR)/volume-policy-test
 TIMEOUT_TEST := $(BUILD_DIR)/music-screen-timeout-policy-test
 BRIGHTNESS_STORE_TEST := $(BUILD_DIR)/brightness-settings-store-test
 BRIGHTNESS_LIMIT_TEST := $(BUILD_DIR)/brightness-limit-store-test
+POCKET_DISPLAY_TEST := $(BUILD_DIR)/music-pocket-display-policy-test
 
 .PHONY: all test clean
 
@@ -18,7 +19,7 @@ all: $(SERVICE)
 $(BUILD_DIR):
 	mkdir -p $@
 
-$(SERVICE): main.cpp VolumeController.cpp VolumeController.hpp BrightnessPolicy.hpp BrightnessSettingsStore.hpp BrightnessLimitStore.hpp VolumePolicy.hpp MusicScreenTimeoutPolicy.hpp ../shared/AudioPolicy.hpp ../shared/AudioOutputPolicy.hpp ../shared/AudioSettingsStore.hpp ../shared/HomeGesturePolicy.hpp ../shared/HardwareControlProtocol.hpp ../shared/MusicPocketPolicy.hpp | $(BUILD_DIR)
+$(SERVICE): main.cpp VolumeController.cpp VolumeController.hpp BrightnessPolicy.hpp BrightnessSettingsStore.hpp BrightnessLimitStore.hpp VolumePolicy.hpp MusicScreenTimeoutPolicy.hpp MusicPocketDisplayPolicy.hpp ../shared/AudioPolicy.hpp ../shared/AudioOutputPolicy.hpp ../shared/AudioSettingsStore.hpp ../shared/HomeGesturePolicy.hpp ../shared/HardwareControlProtocol.hpp ../shared/MusicPocketPolicy.hpp | $(BUILD_DIR)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) main.cpp VolumeController.cpp $(LDFLAGS) -o $@
 
 $(BRIGHTNESS_TEST): tests/BrightnessPolicy_test.cpp BrightnessPolicy.hpp | $(BUILD_DIR)
@@ -36,12 +37,16 @@ $(BRIGHTNESS_STORE_TEST): tests/BrightnessSettingsStore_test.cpp BrightnessSetti
 $(BRIGHTNESS_LIMIT_TEST): tests/BrightnessLimitStore_test.cpp BrightnessLimitStore.hpp | $(BUILD_DIR)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/BrightnessLimitStore_test.cpp $(LDFLAGS) -o $@
 
-test: $(BRIGHTNESS_TEST) $(VOLUME_TEST) $(TIMEOUT_TEST) $(BRIGHTNESS_STORE_TEST) $(BRIGHTNESS_LIMIT_TEST)
+$(POCKET_DISPLAY_TEST): tests/MusicPocketDisplayPolicy_test.cpp MusicPocketDisplayPolicy.hpp MusicScreenTimeoutPolicy.hpp | $(BUILD_DIR)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/MusicPocketDisplayPolicy_test.cpp $(LDFLAGS) -o $@
+
+test: $(BRIGHTNESS_TEST) $(VOLUME_TEST) $(TIMEOUT_TEST) $(BRIGHTNESS_STORE_TEST) $(BRIGHTNESS_LIMIT_TEST) $(POCKET_DISPLAY_TEST)
 	$(BRIGHTNESS_TEST)
 	$(VOLUME_TEST)
 	$(TIMEOUT_TEST)
 	$(BRIGHTNESS_STORE_TEST)
 	$(BRIGHTNESS_LIMIT_TEST)
+	$(POCKET_DISPLAY_TEST)
 
 clean:
 	rm -rf $(BUILD_DIR)

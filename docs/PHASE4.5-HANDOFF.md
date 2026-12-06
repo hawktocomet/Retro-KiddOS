@@ -307,17 +307,20 @@ The following behaviors are recorded for regression context:
   music exits. Previously accepted volume, mute, resume, and track restart
   behavior need not be repeated absent a defect.
 
-Phase 4.5B implements Pocket Mode; physical switch/display acceptance is
-pending. Do not begin Phase 5 without explicit product-owner approval.
+Phase 4.5B implements Pocket Mode; the first physical review passed music and
+control behavior but failed display-off. The correction and targeted retest
+status are recorded below. Do not begin Phase 5 without explicit
+product-owner approval.
 
 ## Phase 4.5B — Music Pocket Mode
 
 **Starting commit:** `b849924015d408192784786bb9fe27e728f936a3`.
 **Implementation commit:** `e5292d8ce1db47782470272c242509d525f3d63e`.
 **Status:** Implemented, host-tested, ARM64-built, and deployed to Blue.
-Physical switch timing and complete panel/backlight-off behavior are awaiting
-owner validation. Phase 4.5A music behavior is physically accepted and was not
-redesigned.
+The first physical Pocket Mode review was partial: music and controls worked,
+but the display did not turn fully off. A focused hardware-service correction
+is documented below and awaits the owner's targeted physical retest. Phase
+4.5A music behavior is physically accepted and was not redesigned.
 
 ### Blue hardware findings
 
@@ -329,6 +332,55 @@ sets `HandlePowerKey=suspend`. The backlight exposes `brightness`,
 unblanked (`bl_power=0`), with saved brightness 10% under a parent maximum of
 50%. The device reports `max_brightness=99`. Raw press/release timing and the
 physical result of `bl_power=4` still require the owner's test.
+
+### Pocket Mode display-off defect follow-up — 2026-12-06
+
+The owner's physical review confirmed Pocket Mode activation, uninterrupted
+music, intended controls, and filtering of unintended controls; the display
+remained lit. The UI does not send a display-off command: it sends the existing
+`MUSIC_ACTIVE` heartbeat, while the hardware service claims `rk8xx_pwrkey`,
+receives `KEY_POWER`, and writes the backlight sysfs controls directly. The
+service journal showed a successful write to `bl_power=4`, followed by an
+unnecessary write of saved brightness `10`, then a music inactivity write of
+brightness `1` while still pocketed. During a synchronized read-only capture,
+the values were `bl_power=4`, `brightness=1`, and `actual_brightness=1`.
+
+The node was the device's only backlight (`/sys/class/backlight/backlight`,
+driver `pwm-backlight`, type `raw`). Its `bl_power` and `brightness` attributes
+were root-owned and writable, and the service process ran as UID 0. No write
+failure appeared in the service journal. This rules out an incorrect sysfs
+path, lack of service permission, or a rejected `bl_power=4` write as the
+observed software fault. The late brightness writes conflicted with the power
+request and are removed: Pocket Mode now writes only `bl_power=4` on entry;
+music timeout and parent-limit updates do not write brightness while pocketed.
+The saved, parent-limited logical brightness is still applied before
+`bl_power=0` on restoration. Ordinary music timeout dimming is unchanged.
+
+Focused hardware-service tests passed for the Pocket Mode power request,
+suppression of timeout and parent-limit brightness writes while pocketed, and
+unchanged ordinary timeout behavior. The ARM64 service built successfully
+(SHA-256 `9080b2f4c174f3092d98858b5455b73a5820ba8c8249b37787985a5902af2586`).
+The focused suite was `make -C device/hardware-service BUILD_DIR=... test`;
+all hardware-service tests passed. The service was cross-built with
+`aarch64-linux-gnu-g++`.
+
+The correction was incrementally deployed using
+`KIDDOS_DEVICE=kiddos-blue` and `KIDDOS_PRESERVE_GAMBATTE_REMAP=1`. The
+installed hardware-service SHA-256 matches the ARM64 artifact above. The
+previous service remains at
+`/storage/.config/kiddos/retropixel-server.pre-deploy-20261206-112808`. The UI
+was not replaced and remains SHA-256
+`b21d3b3879f226c57892263a7fbf9c3dd2805472ec6585e905a67165fae6980b`; the
+Gambatte remap remains
+`2d6261d1cbba3f4f01495879e72e115d22f19bc53b00bbd001f89ac7ca06d371`.
+After deployment, UI, hardware, and ConnMan services were active with zero
+reported restarts; `/storage` remained writable with 4.0 GiB available. The
+service restored `bl_power=0` and logical brightness 10%. No reboot, suspend,
+or media playback was initiated by us. The UI component was left in place.
+The remaining physical check is that a brief power press now leaves the panel
+fully dark beyond the former 15-second timeout and that a second brief press
+restores it. `bl_power=4` readback alone does not prove that the panel is
+optically off.
 
 ### Implementation and recovery
 
@@ -407,13 +459,13 @@ appearance and Pocket Mode remain physical checks.
 
 ### Physical acceptance checklist
 
-On Blue, while the owner has started a music session, briefly tap the power
-switch once: the screen/backlight should go fully dark while music continues.
-Briefly tap it again: the display should return at the same parent-limited
-brightness. While dark, confirm L/R still change tracks, volume/mute work,
-face buttons and D-pad neither act nor wake the display, and the Home rocker
-still exits and restores the screen. The legacy exit chord should remain
-available. Exit music and confirm the display is on.
+Previously passed: Pocket Mode activates; music continues; intended controls
+work; unintended controls are ignored. Retest only the failed display-off
+behavior on Blue: during an active music session, briefly tap power once and
+confirm the display/backlight goes fully dark and stays dark for at least 20
+seconds; briefly tap power again and confirm the display returns at the
+current parent-limited brightness. Exit music normally and confirm the display
+is on. No long hold is needed.
 
 Do not hold the power switch during this brief-toggle review: a hold of at least
 1.5 seconds deliberately invokes Blue's currently configured suspend action.

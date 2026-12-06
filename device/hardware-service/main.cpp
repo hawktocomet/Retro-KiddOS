@@ -7,6 +7,7 @@
 #include "BrightnessPolicy.hpp"
 #include "BrightnessSettingsStore.hpp"
 #include "BrightnessLimitStore.hpp"
+#include "MusicPocketDisplayPolicy.hpp"
 #include "MusicScreenTimeoutPolicy.hpp"
 #include "../shared/HomeGesturePolicy.hpp"
 #include "../shared/HardwareControlProtocol.hpp"
@@ -352,11 +353,14 @@ int main(int argc, char** argv) {
     };
 
     auto applyAction = [&](Action action) {
-        if (action == Action::TurnScreenOff) {
-            writeHardwareBacklight(1, "music inactivity timeout");
-        } else if (action == Action::TurnScreenOn) {
-            writeBacklight(brightnessPercent, "music screen wake/restore");
-        }
+        kiddos::applyMusicScreenTimeoutAction(
+            action, pocketPolicy.pocketed(), brightnessPercent,
+            [&](int value, const char* reason) {
+                writeHardwareBacklight(value, reason);
+            },
+            [&](int percent, const char* reason) {
+                writeBacklight(percent, reason);
+            });
     };
 
     auto enterPocket = [&]() {
@@ -367,21 +371,8 @@ int main(int argc, char** argv) {
                          "Cannot notify UI before entering Pocket Mode\n");
             return false;
         }
-        if (!setBacklightPower(4, "music Pocket Mode")) {
+        if (!kiddos::requestMusicPocketDisplayOff(setBacklightPower)) {
             (void)KiddosControl::sendUiMessage("POCKET 0");
-            return false;
-        }
-        if (!writeBacklight(brightnessPercent,
-                            "store current limited brightness for Pocket Mode")) {
-            if (setBacklightPower(0, "recover failed Pocket Mode entry")) {
-                (void)KiddosControl::sendUiMessage("POCKET 0");
-            } else {
-                pocketPolicy.setPocketed(true);
-                restorePending = true;
-                nextRestoreAttempt = Clock::now() +
-                                     std::chrono::seconds(1);
-                (void)KiddosControl::sendUiMessage("POCKET 1");
-            }
             return false;
         }
         (void)timeout.physicalActivity(Clock::now());
@@ -613,7 +604,8 @@ int main(int argc, char** argv) {
                         if (!brightnessStore.save(brightnessPercent))
                             std::fprintf(stderr,
                                 "Could not persist clamped brightness setting\n");
-                        if (!timeout.screenOff())
+                        if (kiddos::mayWriteBrightnessForLimitChange(
+                                pocketPolicy.pocketed(), timeout.screenOff()))
                             writeBacklight(brightnessPercent,
                                            "lowered parent brightness maximum");
                     }

@@ -135,11 +135,13 @@ seconds requests the currently observed logind power action, `systemctl
 suspend`.
 
 Pocket Mode powers the display down via
-`/sys/class/backlight/backlight/bl_power=4`; it leaves the logical brightness
-setting alone. On restoration, the service writes the saved brightness after
-applying the current parent maximum, then writes `bl_power=0`. Existing music
-automatic dimming still uses its separate brightness path. Volume, mute, and
-the Home rocker remain in the existing service loop.
+`/sys/class/backlight/backlight/bl_power=4`; while pocketed, the service does
+not write the brightness sysfs attribute. Music inactivity dimming and parent
+brightness-limit changes do not write hardware brightness while pocketed. On
+restoration, the service writes the saved brightness after applying the
+current parent maximum, then writes `bl_power=0`. Ordinary music automatic
+dimming remains unchanged outside Pocket Mode. Volume, mute, and the Home
+rocker remain in the existing service loop.
 
 The service restores brightness and unblanks on orderly shutdown and at
 startup, so the transient unit's restart after a crash clears a stale blanked

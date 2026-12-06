@@ -96,7 +96,9 @@ seconds toggles Music Pocket Mode. A hold of 1.5 seconds requests the device's
 observed normal `suspend` action. Pocket Mode powers down the backlight through
 the backlight `bl_power` interface while keeping the logical brightness
 setting separate. Restoration writes the current parent-limited brightness
-before unblanking. The UI filters face and D-pad controls while pocketed but
+before unblanking. While pocketed, music timeout and brightness-limit updates
+do not write the backlight brightness attribute, so they cannot undo the
+power-off request. The UI filters face and D-pad controls while pocketed but
 retains L/R; the hardware service continues to handle volume, mute, and Home.
 On music exit, UI socket loss, service shutdown, or session-lease expiry, the
 service restores display power and releases the power-key grab. Startup also
