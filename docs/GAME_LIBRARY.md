@@ -96,18 +96,24 @@ Both files store only relative-path references to `/storage/roms`; neither is
 a second copy of the media catalog. Writes are atomic. An invalid existing
 experience file is not replaced by an automatic migration.
 
-Per-game progress preferences and RetroArch state files live beneath
+Per-game progress preferences and validation metadata live beneath
 `/storage/.config/kiddos/game-progress/`, keyed by the ROM's stable relative
-path. Resume is the default. Fresh Start disables automatic state loading and
-saving without changing native in-game saves. Reset Resume Point requires an
-explicit confirmation in the PIN-protected Parent Center and removes only that
-game's `.auto` state and validation metadata. Other RetroArch state files,
-native SRAM, battery, memory-card, and equivalent saves are retained. Kid Mode
-disables state hotkeys and enables RetroArch's SRAM overwrite guard while
-automatic states are in use. State metadata fingerprints the ROM, core binary,
-and automatic-state contents. A missing or mismatched manifest causes the
-automatic resume state to be left untouched and ignored until the parent resets
-that resume point.
+path. RetroArch automatic states remain in RetroArch's configured savestate
+directory. Resume is the default. Fresh Start disables automatic state loading
+and saving without changing native in-game saves. KiddOS resolves RetroArch's
+configured savestate directory, sorted core folder, and ROM stem so launch,
+validation, and reset target the same automatic `.state.auto` file. Reset
+Resume Point requires explicit confirmation in the PIN-protected Parent Center
+and removes only that game's automatic checkpoint, validation metadata, and a
+legacy KiddOS automatic hash-path file. It reports separately when no automatic
+checkpoint exists or a filesystem operation fails. Other RetroArch states,
+including manual states, and native SRAM, battery, memory-card, and equivalent
+saves are retained. Kid Mode disables state hotkeys and enables RetroArch's
+SRAM overwrite guard while automatic states are in use. State metadata
+fingerprints the ROM, core binary, and automatic-state contents. A checkpoint
+with a mismatched manifest is left untouched and ignored until reset. A legacy
+checkpoint without a manifest may be loaded for Resume but is not automatically
+overwritten; reset it before managed autosaving resumes.
 
 Do not delete, reset, compact, or manually rewrite this file as part of
 routine development or deployment. Back it up before any explicitly approved
