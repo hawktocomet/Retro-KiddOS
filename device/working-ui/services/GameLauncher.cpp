@@ -367,21 +367,24 @@ bool launchGame(const Game& game,
             std::filesystem::path(progress.statePath.string() + ".auto");
         std::fprintf(stderr,
             "KiddOS progress trace: launcher game=\"%s\" platform=%s "
-            "rom=\"%s\" core=\"%s\" identity=%s mode=%s "
-            "base_state=\"%s\" automatic_state=\"%s\"\n",
+            "rom=\"%s\" core=\"%s\" mode=%s "
+            "state_base=\"%s\" automatic_state=\"%s\" "
+            "savestate_directory=\"%s\" sorted=%d\n",
             game.name.c_str(), game.platform.c_str(), game.rom.c_str(),
-            core.c_str(), progress.statePath.stem().c_str(),
+            core.c_str(),
             progress.mode == KiddosGames::ProgressMode::FreshStart
                 ? "fresh-start" : "resume",
-            progress.statePath.c_str(), autoState.c_str());
+            progress.statePath.c_str(), autoState.c_str(),
+            progress.savestateDirectory.c_str(),
+            progress.sortSavestates ? 1 : 0);
         logProgressConfig("base", CONFIG);
         logProgressConfig("runtime-overlay", runtimeProfile);
         std::fprintf(stderr,
             "KiddOS progress trace: exec program=%s config=%s "
-            "appendconfig=%s shader=%s savestate=%s core=%s rom=%s "
+            "appendconfig=%s shader=%s core=%s rom=%s "
             "verbose=%d HOME=%s\n",
             RETROARCH, CONFIG, runtimeProfile.c_str(), HANDHELD_SHADER,
-            progress.statePath.c_str(), core.c_str(), game.rom.c_str(),
+            core.c_str(), game.rom.c_str(),
             access(PROGRESS_TRACE_MARKER, R_OK) == 0 ? 1 : 0,
             std::getenv("HOME") ? std::getenv("HOME") : "<unset>");
     }
@@ -407,7 +410,6 @@ bool launchGame(const Game& game,
                   "--config", CONFIG,
                   "--appendconfig", runtimeProfile.c_str(),
                   "--set-shader", HANDHELD_SHADER,
-                  "--savestate", progress.statePath.c_str(),
                   "--verbose",
                   "-L", core.c_str(),
                   game.rom.c_str(),
@@ -417,7 +419,6 @@ bool launchGame(const Game& game,
                   "--config", CONFIG,
                   "--appendconfig", runtimeProfile.c_str(),
                   "--set-shader", HANDHELD_SHADER,
-                  "--savestate", progress.statePath.c_str(),
                   "-L", core.c_str(),
                   game.rom.c_str(),
                   static_cast<char*>(nullptr));

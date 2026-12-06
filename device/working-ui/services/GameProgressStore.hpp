@@ -9,10 +9,13 @@
 namespace KiddosGames {
 
 enum class ProgressMode { Resume, FreshStart };
+enum class ResetResumePointResult { Removed, AlreadyClear, Failed };
 
 struct ProgressLaunch {
     ProgressMode mode = ProgressMode::Resume;
     std::filesystem::path statePath;
+    std::filesystem::path savestateDirectory;
+    bool sortSavestates = false;
     bool autoLoad = false;
     bool autoSave = false;
     bool preserveExistingState = false;
@@ -24,7 +27,10 @@ class ProgressStore {
 public:
     explicit ProgressStore(
         std::filesystem::path configRoot = "/storage/.config/kiddos/game-progress",
-        std::filesystem::path romRoot = "/storage/roms");
+        std::filesystem::path romRoot = "/storage/roms",
+        std::filesystem::path retroArchConfig =
+            "/storage/.config/retroarch/retroarch.cfg",
+        std::filesystem::path coreInfoRoot = "/usr/lib/libretro");
 
     ProgressMode modeFor(const std::filesystem::path& rom) const;
     bool setMode(const std::filesystem::path& rom, ProgressMode mode) const;
@@ -33,18 +39,33 @@ public:
     bool recordSuccessfulExit(const std::filesystem::path& rom,
                               const std::filesystem::path& core,
                               const ProgressLaunch& launch) const;
-    bool resetAutomaticResumePoint(const std::filesystem::path& rom) const;
+    ResetResumePointResult resetAutomaticResumePoint(
+        const std::filesystem::path& rom,
+        const std::filesystem::path& core) const;
 
+    // KiddOS's former private path, retained only to remove checkpoints
+    // created by versions that used the deprecated --savestate argument.
     std::filesystem::path statePathFor(
         const std::filesystem::path& rom) const;
+
+    // Effective RetroArch state base path after applying its configured
+    // savestate directory and sorted core subdirectory.
+    std::filesystem::path retroArchStatePathFor(
+        const std::filesystem::path& rom,
+        const std::filesystem::path& core) const;
 
 private:
     std::filesystem::path configRoot_;
     std::filesystem::path romRoot_;
+    std::filesystem::path retroArchConfig_;
+    std::filesystem::path coreInfoRoot_;
 
     std::string identity(const std::filesystem::path& rom) const;
     std::filesystem::path settingsPath(const std::string& id) const;
     std::filesystem::path metadataPath(const std::string& id) const;
+    std::filesystem::path savestateDirectoryFor(
+        bool& sorted) const;
+    std::string coreNameFor(const std::filesystem::path& core) const;
     bool metadataMatches(const std::string& id,
                         const std::filesystem::path& rom,
                         const std::filesystem::path& core,

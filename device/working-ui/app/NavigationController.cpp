@@ -331,9 +331,14 @@ NavigationCommand NavigationController::handleConfirm() {
     } else if (screen == Screen::ParentGameAssistance) {
         context_.parentCenter.toggleSelectedCheat();
     } else if (screen == Screen::ConfirmGameProgressReset) {
-        if (context_.parentCenter.resetSelectedResumePoint()) {
+        const auto result = context_.parentCenter.resetSelectedResumePoint();
+        if (result == KiddosGames::ResetResumePointResult::Removed) {
             screen = Screen::ParentLibrary;
             ui.hardwareNotice = "RESUME POINT RESET";
+            ui.hardwareNoticeUntil = SDL_GetTicks() + 1800;
+        } else if (result == KiddosGames::ResetResumePointResult::AlreadyClear) {
+            screen = Screen::ParentGameProgress;
+            ui.hardwareNotice = "NO RESUME POINT FOUND";
             ui.hardwareNoticeUntil = SDL_GetTicks() + 1800;
         } else {
             ui.hardwareNotice = "RESET FAILED - CHECK RESUME POINT";

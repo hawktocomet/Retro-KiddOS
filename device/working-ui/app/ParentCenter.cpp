@@ -3,6 +3,7 @@
 
 #include "ParentCenter.hpp"
 
+#include "../services/GamePlatform.hpp"
 #include "../services/HardwareServiceClient.hpp"
 #include "../services/GameProgressTrace.hpp"
 #include "../../shared/AudioPolicy.hpp"
@@ -298,17 +299,20 @@ bool ParentCenterController::openGameProgress() {
     if (index >= items_.size() || items_[index].platform.empty())
         return false;
     progressGamePath_ = items_[index].path;
+    progressGameCore_ = KiddosGames::installedCore(
+        kCoreRoots, items_[index].platform);
     progressGameName_ = items_[index].title;
     progressMode_ = progressStore_.modeFor(progressGamePath_);
     progressSelection_ = progressMode_ == KiddosGames::ProgressMode::Resume
         ? 0 : 1;
     if (KiddosGames::ProgressTrace::enabled()) {
-        const auto baseState = progressStore_.statePathFor(progressGamePath_);
+        const auto baseState = progressStore_.retroArchStatePathFor(
+            progressGamePath_, progressGameCore_);
         std::fprintf(stderr,
             "KiddOS progress trace: Parent Center game name=\"%s\" "
-            "rom=\"%s\" identity=%s mode=%s base_state=\"%s\"\n",
+            "rom=\"%s\" core=\"%s\" mode=%s state_base=\"%s\"\n",
             progressGameName_.c_str(), progressGamePath_.c_str(),
-            baseState.stem().c_str(),
+            progressGameCore_.c_str(),
             progressMode_ == KiddosGames::ProgressMode::FreshStart
                 ? "fresh-start" : "resume",
             baseState.c_str());
@@ -332,16 +336,21 @@ bool ParentCenterController::applyGameProgressSelection() {
     return true;
 }
 
-bool ParentCenterController::resetSelectedResumePoint() {
-    if (progressGamePath_.empty()) return false;
-    const bool result =
-        progressStore_.resetAutomaticResumePoint(progressGamePath_);
+KiddosGames::ResetResumePointResult
+ParentCenterController::resetSelectedResumePoint() {
+    if (progressGamePath_.empty() || progressGameCore_.empty())
+        return KiddosGames::ResetResumePointResult::Failed;
+    const auto result = progressStore_.resetAutomaticResumePoint(
+        progressGamePath_, progressGameCore_);
     if (KiddosGames::ProgressTrace::enabled()) {
         std::fprintf(stderr,
             "KiddOS progress trace: Parent Center reset name=\"%s\" "
             "rom=\"%s\" result=%s\n",
             progressGameName_.c_str(), progressGamePath_.c_str(),
-            result ? "success" : "failure");
+            result == KiddosGames::ResetResumePointResult::Removed
+                ? "removed"
+                : result == KiddosGames::ResetResumePointResult::AlreadyClear
+                    ? "already-clear" : "failure");
     }
     return result;
 }

@@ -18,9 +18,10 @@ std::string trim(std::string value) {
 }
 
 bool isManagedKey(const std::string& line) {
-    static constexpr std::array<std::string_view, 6> keys = {
+    static constexpr std::array<std::string_view, 8> keys = {
         "savestate_auto_load", "savestate_auto_save",
-        "savestate_auto_index", "block_sram_overwrite",
+        "savestate_auto_index", "savestate_directory",
+        "sort_savestates_enable", "block_sram_overwrite",
         "cheat_database_path", "apply_cheats_after_load"
     };
     const auto equal = line.find('=');
@@ -58,6 +59,10 @@ std::string buildRuntimeProfileConfig(
            << (progress.autoLoad ? "true" : "false") << "\"\n"
            << "savestate_auto_save = \""
            << (progress.autoSave ? "true" : "false") << "\"\n"
+           << "savestate_directory = \""
+           << escapeConfig(progress.savestateDirectory.string()) << "\"\n"
+           << "sort_savestates_enable = \""
+           << (progress.sortSavestates ? "true" : "false") << "\"\n"
            << "savestate_auto_index = \"false\"\n"
            << "block_sram_overwrite = \"true\"\n";
 

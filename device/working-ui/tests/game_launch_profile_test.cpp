@@ -47,6 +47,8 @@ int main(int argc, char** argv) {
     KiddosGames::ProgressLaunch resume;
     resume.autoLoad = true;
     resume.autoSave = true;
+    resume.savestateDirectory = "/tmp/game states";
+    resume.sortSavestates = true;
     KiddosGames::AssistanceLaunch assistance;
     assistance.compatible = true;
     assistance.applyAfterLoad = true;
@@ -56,13 +58,16 @@ int main(int argc, char** argv) {
         base, resume, assistance);
     const std::vector<std::string> managedKeys = {
         "savestate_auto_load", "savestate_auto_save",
-        "savestate_auto_index", "block_sram_overwrite",
+        "savestate_auto_index", "savestate_directory",
+        "sort_savestates_enable", "block_sram_overwrite",
         "cheat_database_path", "apply_cheats_after_load"
     };
     for (const auto& key : managedKeys)
         assert(countKey(active, key) == 1);
     assert(hasLine(active, "savestate_auto_load = \"true\""));
     assert(hasLine(active, "savestate_auto_save = \"true\""));
+    assert(hasLine(active, "savestate_directory = \"/tmp/game states\""));
+    assert(hasLine(active, "sort_savestates_enable = \"true\""));
     assert(hasLine(active, "savestate_auto_index = \"false\""));
     assert(hasLine(active,
         "cheat_database_path = \"/tmp/game assistance\""));
@@ -82,6 +87,8 @@ int main(int argc, char** argv) {
         assert(countKey(inactive, key) == 1);
     assert(hasLine(inactive, "savestate_auto_load = \"false\""));
     assert(hasLine(inactive, "savestate_auto_save = \"false\""));
+    assert(hasLine(inactive, "savestate_directory = \"\""));
+    assert(hasLine(inactive, "sort_savestates_enable = \"false\""));
     assert(hasLine(inactive, "savestate_auto_index = \"false\""));
     assert(hasLine(inactive,
         "cheat_database_path = \"/storage/.config/kiddos/disabled-cheats\""));

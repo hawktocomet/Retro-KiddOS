@@ -5,6 +5,7 @@
 
 #include <cassert>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -18,6 +19,10 @@ static void writeFile(const fs::path& path, const std::string& contents) {
     output << contents;
 }
 
+static fs::path automatic(const fs::path& base) {
+    return fs::path(base.string() + ".auto");
+}
+
 int main() {
     const auto unique = std::to_string(static_cast<long long>(getpid())) +
         std::to_string(std::chrono::steady_clock::now()
@@ -26,6 +31,9 @@ int main() {
         ("kiddos-game-progress-" + unique);
     const auto romRoot = root / "roms";
     const auto configRoot = root / "config";
+    const auto stateRoot = root / "retroarch-states";
+    const auto raConfig = root / "retroarch.cfg";
+    const auto infoRoot = root / "libretro-info";
     const auto external = root / "outside.rom";
     const auto romA = romRoot / "gb" / "game-a.gb";
     const auto romB = romRoot / "gb" / "game-b.gb";
@@ -34,23 +42,27 @@ int main() {
     writeFile(romB, "ROM B");
     writeFile(core, "core version 1");
     writeFile(external, "outside");
+    writeFile(infoRoot / "gambatte_libretro.info",
+              "corename = \"Gambatte\"\n");
+    writeFile(raConfig,
+        "savestate_directory = \"" + stateRoot.string() + "\"\n"
+        "sort_savestates_enable = \"true\"\n");
 
-    KiddosGames::ProgressStore store(configRoot, romRoot);
+    KiddosGames::ProgressStore store(configRoot, romRoot, raConfig, infoRoot);
     assert(store.modeFor(romA) == KiddosGames::ProgressMode::Resume);
     auto launchA = store.prepare(romA, core);
     assert(launchA.mode == KiddosGames::ProgressMode::Resume);
     assert(launchA.autoLoad && launchA.autoSave);
     assert(!launchA.preserveExistingState);
-    assert(store.statePathFor(external).empty());
+    assert(launchA.sortSavestates);
+    assert(launchA.savestateDirectory == stateRoot);
+    const auto stateA = stateRoot / "Gambatte" / "game-a.state";
+    assert(launchA.statePath == stateA);
+    assert(store.retroArchStatePathFor(external, core).empty());
 
     assert(store.setMode(romA, KiddosGames::ProgressMode::FreshStart));
     assert(store.modeFor(romA) == KiddosGames::ProgressMode::FreshStart);
-    const auto stateA = store.statePathFor(romA);
-    // The launcher passes this .state path to RetroArch with --savestate.
-    // RetroArch's automatic checkpoint is the complete path plus .auto.
-    const auto autoStateA = fs::path(stateA.string() + ".auto");
-    assert(autoStateA.filename().string().find(".state.auto") !=
-           std::string::npos);
+    const auto autoStateA = automatic(stateA);
     writeFile(autoStateA, std::string(4096, 'A'));
     auto fresh = store.prepare(romA, core);
     assert(!fresh.autoLoad && !fresh.autoSave);
@@ -58,11 +70,14 @@ int main() {
     assert(fs::exists(autoStateA));
 
     assert(store.setMode(romA, KiddosGames::ProgressMode::Resume));
-    auto unverified = store.prepare(romA, core);
-    assert(!unverified.autoLoad && !unverified.autoSave);
-    assert(unverified.preserveExistingState);
+    auto legacyCheckpoint = store.prepare(romA, core);
+    assert(legacyCheckpoint.autoLoad && !legacyCheckpoint.autoSave);
+    assert(legacyCheckpoint.preserveExistingState);
+    assert(!store.recordSuccessfulExit(romA, core, legacyCheckpoint));
+    assert(fs::file_size(autoStateA) == 4096);
 
-    assert(store.resetAutomaticResumePoint(romA));
+    assert(store.resetAutomaticResumePoint(romA, core) ==
+           KiddosGames::ResetResumePointResult::Removed);
     assert(!fs::exists(autoStateA));
     launchA = store.prepare(romA, core);
     assert(launchA.autoLoad && launchA.autoSave);
@@ -77,7 +92,8 @@ int main() {
     assert(!changedState.autoLoad && !changedState.autoSave);
     assert(changedState.preserveExistingState);
 
-    assert(store.resetAutomaticResumePoint(romA));
+    assert(store.resetAutomaticResumePoint(romA, core) ==
+           KiddosGames::ResetResumePointResult::Removed);
     writeFile(autoStateA, std::string(4096, 'D'));
     assert(store.recordSuccessfulExit(romA, core, launchA));
     writeFile(core, "core version 2");
@@ -85,7 +101,8 @@ int main() {
     assert(!changedCore.autoLoad && !changedCore.autoSave);
     assert(changedCore.preserveExistingState);
 
-    assert(store.resetAutomaticResumePoint(romA));
+    assert(store.resetAutomaticResumePoint(romA, core) ==
+           KiddosGames::ResetResumePointResult::Removed);
     auto revisionA = store.prepare(romA, core);
     writeFile(autoStateA, std::string(4096, 'F'));
     assert(store.recordSuccessfulExit(romA, core, revisionA));
@@ -94,28 +111,59 @@ int main() {
     assert(!changedRom.autoLoad && !changedRom.autoSave);
     assert(changedRom.preserveExistingState);
 
-    const auto stateFileA = store.statePathFor(romA);
-    writeFile(stateFileA, "manual state must be preserved");
-    const auto metadataA = configRoot /
-        (stateFileA.stem().string() + ".state.meta");
+    // The old KiddOS-specific path is also an automatic checkpoint from the
+    // deprecated launch profile. Reset removes it without deleting a manual
+    // state, another game's checkpoint, or native SRAM.
+    const auto oldAutoStateA = automatic(store.statePathFor(romA));
+    const auto manualStateA = stateA;
+    writeFile(oldAutoStateA, std::string(2048, 'L'));
+    writeFile(manualStateA, "manual state must be preserved");
     const auto nativeSave = fs::path(romA.string() + ".srm");
-    const auto stateB = store.statePathFor(romB);
+    const auto stateB = stateRoot / "Gambatte" / "game-b.state";
+    const auto autoStateB = automatic(stateB);
     writeFile(nativeSave, "native save");
-    const auto autoStateB = fs::path(stateB.string() + ".auto");
     writeFile(autoStateB, std::string(4096, 'E'));
-    assert(store.resetAutomaticResumePoint(romA));
-    assert(fs::exists(stateFileA));
+    assert(store.resetAutomaticResumePoint(romA, core) ==
+           KiddosGames::ResetResumePointResult::Removed);
+    assert(fs::exists(manualStateA));
     assert(fs::exists(nativeSave));
     assert(fs::exists(autoStateB));
     assert(!fs::exists(autoStateA));
-    assert(!fs::exists(metadataA));
+    assert(!fs::exists(oldAutoStateA));
+    assert(store.resetAutomaticResumePoint(romA, core) ==
+           KiddosGames::ResetResumePointResult::AlreadyClear);
 
-    // Filesystem setup failures must be returned to Parent Center instead of
-    // being mistaken for a successful reset.
-    const auto blockedConfig = root / "config-is-a-file";
-    writeFile(blockedConfig, "not a directory");
-    KiddosGames::ProgressStore blockedStore(blockedConfig, romRoot);
-    assert(!blockedStore.resetAutomaticResumePoint(romA));
+    // An unsorted configuration uses the configured directory directly and
+    // still derives the same state filename RetroArch uses for this content.
+    writeFile(raConfig,
+        "savestate_directory = \"" + stateRoot.string() + "\"\n"
+        "sort_savestates_enable = \"false\"\n");
+    assert(store.retroArchStatePathFor(romA, core) ==
+           stateRoot / "game-a.state");
+
+    const char* previousHome = std::getenv("HOME");
+    const std::string savedHome = previousHome ? previousHome : "";
+    const bool hadHome = previousHome != nullptr;
+    const auto fakeHome = root / "home";
+    assert(setenv("HOME", fakeHome.c_str(), 1) == 0);
+    writeFile(raConfig,
+        "savestate_directory = \"~/retro-states\"\n"
+        "sort_savestates_enable = \"false\"\n");
+    assert(store.retroArchStatePathFor(romA, core) ==
+           fakeHome / "retro-states" / "game-a.state");
+    if (hadHome)
+        assert(setenv("HOME", savedHome.c_str(), 1) == 0);
+    else
+        assert(unsetenv("HOME") == 0);
+
+    // Missing effective RetroArch state configuration is reported as failure,
+    // rather than success for a path KiddOS cannot actually target.
+    const auto blockedConfig = root / "retroarch-missing-directory.cfg";
+    writeFile(blockedConfig, "sort_savestates_enable = \"true\"\n");
+    KiddosGames::ProgressStore blockedStore(
+        blockedConfig, romRoot, blockedConfig, infoRoot);
+    assert(blockedStore.resetAutomaticResumePoint(romA, core) ==
+           KiddosGames::ResetResumePointResult::Failed);
 
     fs::remove_all(root);
     return 0;
