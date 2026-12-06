@@ -48,6 +48,7 @@ build_kiddos() {
         "$SCRIPT_DIR/services/MovieLauncher.cpp"
         "$SCRIPT_DIR/services/MusicCatalog.cpp"
         "$SCRIPT_DIR/services/MusicArtworkResolver.cpp"
+        "$SCRIPT_DIR/services/MusicMetadataReader.cpp"
         "$SCRIPT_DIR/services/MusicLauncher.cpp"
         "$SCRIPT_DIR/services/MusicWorkflow.cpp"
         "$SCRIPT_DIR/services/MediaPlaybackWorkflow.cpp"

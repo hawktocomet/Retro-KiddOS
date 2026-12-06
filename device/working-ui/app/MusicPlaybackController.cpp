@@ -4,8 +4,9 @@
 #include "MusicPlaybackController.hpp"
 
 #include "../services/MusicWorkflow.hpp"
+#include "../services/MusicCatalog.hpp"
 #include "../services/MusicArtworkResolver.hpp"
-#include "../navigation/CollectionGrid.hpp"
+#include "../screens/MusicTrackListLayout.hpp"
 #include "../screens/MusicTransportLayout.hpp"
 #include "../ui/UI.hpp"
 
@@ -124,7 +125,11 @@ bool MusicPlaybackController::playPlaylist(
     state.music.selectedRow = playlistIndex;
     state.musicPlaylistIndex = playlistIndex;
     state.musicTracks.selectedRow = trackIndex;
-    state.musicTracks.scrollOffset = KiddosUI::CollectionGrid::pageStart(trackIndex);
+    if (playlistIndex >= 0 && playlistIndex < static_cast<int>(
+            KiddosServices::musicPlaylists().size()))
+        KiddosUI::keepMusicTrackVisible(trackIndex, static_cast<int>(
+            KiddosServices::musicPlaylists()[static_cast<std::size_t>(playlistIndex)]
+                .tracks.size()), state.musicTracks.scrollOffset);
     return true;
 }
 
@@ -223,8 +228,11 @@ void MusicPlaybackController::stopAndRemember(UI& ui) {
         ui.mediaBrowser->music.selectedRow = playlistIndex;
         ui.mediaBrowser->musicPlaylistIndex = playlistIndex;
         ui.mediaBrowser->musicTracks.selectedRow = trackIndex;
-        ui.mediaBrowser->musicTracks.scrollOffset =
-            KiddosUI::CollectionGrid::pageStart(trackIndex);
+        const auto& playlists = KiddosServices::musicPlaylists();
+        if (playlistIndex < static_cast<int>(playlists.size()))
+            KiddosUI::keepMusicTrackVisible(trackIndex, static_cast<int>(
+                playlists[static_cast<std::size_t>(playlistIndex)].tracks.size()),
+                ui.mediaBrowser->musicTracks.scrollOffset);
     }
     workflow_.stop();
 }

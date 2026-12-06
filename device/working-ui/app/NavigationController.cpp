@@ -39,8 +39,12 @@ NavigationCommand NavigationController::handleAction(KiddosInput::Action action)
                 if (changed && context_.navigation.current() == Screen::MusicPlaylist) {
                     auto& selection = context_.ui.mediaBrowser->musicTracks;
                     selection.selectedRow = context_.musicPlayback.currentTrackIndex();
-                    selection.scrollOffset =
-                        KiddosUI::CollectionGrid::pageStart(selection.selectedRow);
+                    const auto& playlist = KiddosServices::musicPlaylists()[
+                        static_cast<std::size_t>(context_.ui.mediaBrowser->musicPlaylistIndex)];
+                    KiddosUI::keepMusicTrackVisible(selection.selectedRow,
+                        static_cast<int>(playlist.tracks.size()), selection.scrollOffset);
+                    context_.ui.musicTrackScroll.transitionTo(
+                        selection.scrollOffset, SDL_GetTicks());
                     refreshMusicTrackArtwork(context_.ui,
                         context_.ui.mediaBrowser->musicPlaylistIndex,
                         selection.scrollOffset, selection.selectedRow);
@@ -60,8 +64,12 @@ NavigationCommand NavigationController::handleAction(KiddosInput::Action action)
                 if (changed && context_.navigation.current() == Screen::MusicPlaylist) {
                     auto& selection = context_.ui.mediaBrowser->musicTracks;
                     selection.selectedRow = context_.musicPlayback.currentTrackIndex();
-                    selection.scrollOffset =
-                        KiddosUI::CollectionGrid::pageStart(selection.selectedRow);
+                    const auto& playlist = KiddosServices::musicPlaylists()[
+                        static_cast<std::size_t>(context_.ui.mediaBrowser->musicPlaylistIndex)];
+                    KiddosUI::keepMusicTrackVisible(selection.selectedRow,
+                        static_cast<int>(playlist.tracks.size()), selection.scrollOffset);
+                    context_.ui.musicTrackScroll.transitionTo(
+                        selection.scrollOffset, SDL_GetTicks());
                     refreshMusicTrackArtwork(context_.ui,
                         context_.ui.mediaBrowser->musicPlaylistIndex,
                         selection.scrollOffset, selection.selectedRow);
@@ -457,7 +465,7 @@ void NavigationController::handleUp() {
     UI& ui = context_.ui;
 
     if (screen == Screen::MusicPlaylist) {
-        moveMusicTrackGrid(-2);
+        moveMusicTrackList(-1);
     } else if (screen == Screen::Home) {
         context_.homeGrid.moveUp();
     } else if (screen == Screen::Music) {
@@ -503,7 +511,7 @@ void NavigationController::handleDown() {
     UI& ui = context_.ui;
 
     if (screen == Screen::MusicPlaylist) {
-        moveMusicTrackGrid(2);
+        moveMusicTrackList(1);
     } else if (screen == Screen::Home) {
         context_.homeGrid.moveDown();
     } else if (screen == Screen::Music) {
@@ -548,9 +556,7 @@ void NavigationController::handleLeft() {
     Screen screen = context_.navigation.current();
     UI& ui = context_.ui;
 
-    if (screen == Screen::MusicPlaylist) {
-        moveMusicTrackGrid(-1);
-    } else if (screen == Screen::Home) {
+    if (screen == Screen::Home) {
         context_.homeGrid.moveLeft();
     } else if (screen == Screen::Music) {
         moveCollection(-1);
@@ -578,9 +584,7 @@ void NavigationController::handleRight() {
     Screen screen = context_.navigation.current();
     UI& ui = context_.ui;
 
-    if (screen == Screen::MusicPlaylist) {
-        moveMusicTrackGrid(1);
-    } else if (screen == Screen::Home) {
+    if (screen == Screen::Home) {
         context_.homeGrid.moveRight();
     } else if (screen == Screen::Music) {
         moveCollection(1);
@@ -727,10 +731,14 @@ void NavigationController::handleStart() {
             ui.mediaBrowser->musicPlaylistIndex = playlist;
             ui.mediaBrowser->music.selectedRow = playlist;
             ui.mediaBrowser->musicTracks.selectedRow = track;
-            ui.mediaBrowser->musicTracks.scrollOffset =
-                KiddosUI::CollectionGrid::pageStart(track);
+            KiddosUI::keepMusicTrackVisible(track,
+                static_cast<int>(KiddosServices::musicPlaylists()[
+                    static_cast<std::size_t>(playlist)].tracks.size()),
+                ui.mediaBrowser->musicTracks.scrollOffset);
+            ui.musicTrackScroll.snapTo(
+                ui.mediaBrowser->musicTracks.scrollOffset, SDL_GetTicks());
             ui.mediaBrowser->musicTrackListFromNowPlaying = true;
-            refreshMusicTrackArtwork(ui, playlist,
+            refreshMusicTrackList(ui, playlist,
                 ui.mediaBrowser->musicTracks.scrollOffset, track);
             context_.navigation.show(Screen::MusicPlaylist);
         }
@@ -766,17 +774,18 @@ void NavigationController::handleParentSettings() {
     }
 }
 
-void NavigationController::moveMusicTrackGrid(int direction) {
+void NavigationController::moveMusicTrackList(int direction) {
     UI& ui = context_.ui;
     auto& selection = ui.mediaBrowser->musicTracks;
     const int oldPage = selection.scrollOffset;
     context_.musicBrowser.moveTrackSelection(
         *ui.mediaBrowser, KiddosServices::musicPlaylists(), direction);
     if (oldPage != selection.scrollOffset) {
-        refreshMusicTrackArtwork(ui, ui.mediaBrowser->musicPlaylistIndex,
-            selection.scrollOffset, context_.musicPlayback.currentTrackIndex());
-        beginArtworkPageTransition(ui, direction < 0 ? -1 : 1);
+        ui.musicTrackScroll.transitionTo(selection.scrollOffset, SDL_GetTicks());
     }
+    refreshMusicTrackList(ui, ui.mediaBrowser->musicPlaylistIndex,
+        ui.musicTrackScroll.cacheStart(SDL_GetTicks()),
+        context_.musicPlayback.currentTrackIndex());
 }
 
 void NavigationController::handleHat(std::uint8_t value) {

@@ -334,9 +334,9 @@ int Application::run() {
             const bool trackAdvanced =
                 musicPlaybackController.advanceIfFinished(ui);
             if (trackAdvanced && screen == MusicPlaylist) {
-                refreshMusicTrackArtwork(ui,
+                refreshMusicTrackList(ui,
                     musicPlaybackController.currentPlaylistIndex(),
-                    ui.mediaBrowser->musicTracks.scrollOffset,
+                    ui.musicTrackScroll.cacheStart(SDL_GetTicks()),
                     musicPlaybackController.currentTrackIndex());
             }
             screen = musicPlaybackController.closeIfPlaybackEnded(screen);

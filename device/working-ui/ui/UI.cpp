@@ -6,6 +6,8 @@
 #include "ArtworkGrid.hpp"
 #include "../services/MusicCatalog.hpp"
 #include "../services/MusicArtworkResolver.hpp"
+#include "../services/MusicMetadataReader.hpp"
+#include "../screens/MusicTrackTextLayout.hpp"
 
 
 #include <algorithm>
@@ -686,6 +688,11 @@ void applyUITheme(UI& ui, int themeIndex) {
         replace(ui.musicNowPlayingSection, ui.footerFont, "NOW PLAYING", muted);
         replace(ui.musicTrackPlayingBadge, ui.footerFont,
                 "NOW PLAYING", ui.palette.background);
+        for (int slot = 0; slot < KiddosUI::MusicTrackListLayout::cacheRows; ++slot) {
+            replace(ui.musicTrackListNoArtwork[slot], ui.footerFont,
+                    "NO ART", muted);
+            ui.musicTrackListIndices[slot] = -1;
+        }
         constexpr const char* musicGlyphs[] = {
             "X", "L", "A", "R", "Y", "START", "B"
         };
@@ -842,6 +849,14 @@ void closeUI(UI& ui) {
     destroyText(ui.musicNowPlayingCount);
     destroyText(ui.musicNowPlayingSection);
     destroyText(ui.musicTrackPlayingBadge);
+    destroyText(ui.musicTrackSelectedBadge);
+    for (int slot = 0; slot < KiddosUI::MusicTrackListLayout::cacheRows; ++slot) {
+        destroyText(ui.musicTrackListTitles[slot]);
+        destroyText(ui.musicTrackListArtists[slot]);
+        destroyText(ui.musicTrackListNoArtwork[slot]);
+        if (ui.musicTrackListImages[slot])
+            SDL_DestroyTexture(ui.musicTrackListImages[slot]);
+    }
     for (int i = 0; i < 7; ++i) destroyText(ui.musicButtonGlyphs[i]);
     if (ui.musicArtwork) SDL_DestroyTexture(ui.musicArtwork);
     if (ui.brandingEmblem) SDL_DestroyTexture(ui.brandingEmblem);
@@ -1002,35 +1017,89 @@ void refreshMediaArtwork(UI& ui) {
 
 void refreshMusicTrackArtwork(UI& ui, int playlistIndex,
                               int firstIndex, int playingTrack) {
+    refreshMusicTrackList(ui, playlistIndex, firstIndex, playingTrack);
+}
+
+void refreshMusicTrackList(UI& ui, int playlistIndex,
+                           int firstIndex, int playingTrack) {
     ui.musicCurrentTrackIndex = playingTrack;
     const auto& playlists = KiddosServices::musicPlaylists();
     const KiddosMusicPlaylist* playlist =
         playlistIndex >= 0 && playlistIndex < static_cast<int>(playlists.size())
             ? &playlists[static_cast<std::size_t>(playlistIndex)] : nullptr;
-    for (int cell = 0; cell < 4; ++cell) {
-        if (ui.musicImages[cell]) SDL_DestroyTexture(ui.musicImages[cell]);
-        ui.musicImages[cell] = nullptr;
-        destroyText(ui.musicLabels[cell]);
-        const int index = firstIndex + cell;
+    if (ui.musicTrackCachePlaylist != playlistIndex) {
+        for (int slot = 0; slot < KiddosUI::MusicTrackListLayout::cacheRows; ++slot) {
+            ui.musicTrackListIndices[slot] = -1;
+            ui.musicTrackListMetadataPaths[slot].clear();
+        }
+        ui.musicTrackCachePlaylist = playlistIndex;
+    }
+    for (int slot = 0; slot < KiddosUI::MusicTrackListLayout::cacheRows; ++slot) {
+        const int index = firstIndex + slot;
         if (!playlist || index < 0 ||
-            index >= static_cast<int>(playlist->tracks.size()))
+            index >= static_cast<int>(playlist->tracks.size())) {
+            if (ui.musicTrackListIndices[slot] != -1 ||
+                ui.musicTrackListImages[slot] ||
+                ui.musicTrackListTitles[slot].texture ||
+                ui.musicTrackListArtists[slot].texture) {
+                if (ui.musicTrackListImages[slot])
+                    SDL_DestroyTexture(ui.musicTrackListImages[slot]);
+                ui.musicTrackListImages[slot] = nullptr;
+                ui.musicTrackListArtworkPaths[slot].clear();
+                ui.musicTrackListMetadataPaths[slot].clear();
+                destroyText(ui.musicTrackListTitles[slot]);
+                destroyText(ui.musicTrackListArtists[slot]);
+                ui.musicTrackListIndices[slot] = -1;
+            }
             continue;
+        }
 
         const auto& track = playlist->tracks[static_cast<std::size_t>(index)];
         const std::string artwork = KiddosServices::resolveMusicTrackArtwork(
             track, playlist->artwork);
+        if (ui.musicTrackListIndices[slot] == index &&
+            ui.musicTrackListMetadataPaths[slot] == track.path &&
+            ui.musicTrackListArtworkPaths[slot] == artwork)
+            continue;
+
+        if (ui.musicTrackListImages[slot])
+            SDL_DestroyTexture(ui.musicTrackListImages[slot]);
+        ui.musicTrackListImages[slot] = nullptr;
+        ui.musicTrackListArtworkPaths[slot] = artwork;
         if (!artwork.empty())
-            ui.musicImages[cell] = IMG_LoadTexture(
+            ui.musicTrackListImages[slot] = IMG_LoadTexture(
                 ui.renderer, artwork.c_str());
-        if (!ui.musicImages[cell] && !playlist->artwork.empty() &&
+        if (!ui.musicTrackListImages[slot] && !playlist->artwork.empty() &&
             artwork != playlist->artwork)
-            ui.musicImages[cell] = IMG_LoadTexture(
+            ui.musicTrackListImages[slot] = IMG_LoadTexture(
                 ui.renderer, playlist->artwork.c_str());
 
-        const std::string caption =
-            std::to_string(index + 1) + "  " + track.title;
-        ui.musicLabels[cell] = makeArtworkCaption(ui, caption);
+        const auto metadata = KiddosServices::readMusicMetadata(track.path);
+        const auto widthOf = [](TTF_Font* font, const std::string& value) {
+            int width = 0;
+            return TTF_SizeUTF8(font, value.c_str(), &width, nullptr) == 0
+                ? width : 100000;
+        };
+        const std::string title = KiddosUI::fitMusicTrackText(
+            metadata.title.empty() ? track.title : metadata.title, 452,
+            [&](const std::string& value) {
+                return widthOf(ui.parentLibraryFont, value);
+            });
+        const std::string artist = KiddosUI::fitMusicTrackText(
+            metadata.artist.empty() ? "Unknown artist" : metadata.artist, 452,
+            [&](const std::string& value) {
+                return widthOf(ui.footerFont, value);
+            });
+        destroyText(ui.musicTrackListTitles[slot]);
+        destroyText(ui.musicTrackListArtists[slot]);
+        ui.musicTrackListTitles[slot] = makeText(ui.renderer,
+            ui.parentLibraryFont, title.c_str(), ui.palette.text);
+        ui.musicTrackListArtists[slot] = makeText(ui.renderer,
+            ui.footerFont, artist.c_str(), ui.palette.muted);
+        ui.musicTrackListMetadataPaths[slot] = track.path;
+        ui.musicTrackListIndices[slot] = index;
     }
+    ui.musicTrackCacheStart = firstIndex;
 }
 
 bool openUI(UI& ui) {
@@ -1173,6 +1242,9 @@ bool openUI(UI& ui) {
         "NOW PLAYING", muted);
     ui.musicTrackPlayingBadge = makeText(ui.renderer, ui.footerFont,
         "NOW PLAYING", ui.palette.background);
+    for (int slot = 0; slot < KiddosUI::MusicTrackListLayout::cacheRows; ++slot)
+        ui.musicTrackListNoArtwork[slot] = makeText(
+            ui.renderer, ui.footerFont, "NO ART", muted);
     constexpr const char* musicGlyphs[] = {
         "X", "L", "A", "R", "Y", "START", "B"
     };

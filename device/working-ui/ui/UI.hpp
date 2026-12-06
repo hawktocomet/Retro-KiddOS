@@ -11,6 +11,7 @@
 
 #include "../screens/ScreenState.hpp"
 #include "ThemePalette.hpp"
+#include "../screens/MusicTrackListLayout.hpp"
 
 struct Text {
     SDL_Texture* texture = nullptr;
@@ -57,6 +58,17 @@ struct UI {
     Text musicNowPlayingCount;
     Text musicNowPlayingSection;
     Text musicTrackPlayingBadge;
+    Text musicTrackSelectedBadge;
+    Text musicTrackListTitles[KiddosUI::MusicTrackListLayout::cacheRows];
+    Text musicTrackListArtists[KiddosUI::MusicTrackListLayout::cacheRows];
+    Text musicTrackListNoArtwork[KiddosUI::MusicTrackListLayout::cacheRows];
+    SDL_Texture* musicTrackListImages[KiddosUI::MusicTrackListLayout::cacheRows] = {};
+    std::string musicTrackListArtworkPaths[KiddosUI::MusicTrackListLayout::cacheRows];
+    std::string musicTrackListMetadataPaths[KiddosUI::MusicTrackListLayout::cacheRows];
+    int musicTrackListIndices[KiddosUI::MusicTrackListLayout::cacheRows] = {-1,-1,-1,-1,-1,-1};
+    int musicTrackCacheStart = -1;
+    int musicTrackCachePlaylist = -1;
+    KiddosUI::MusicTrackListScroll musicTrackScroll;
     Text musicButtonGlyphs[7];
     SDL_Texture* musicArtwork = nullptr;
     double musicProgress = 0.0;
@@ -133,6 +145,8 @@ void refreshGameArtwork(UI& ui);
 void refreshMediaArtwork(UI& ui);
 void refreshMusicTrackArtwork(UI& ui, int playlistIndex,
                               int firstIndex, int playingTrack);
+void refreshMusicTrackList(UI& ui, int playlistIndex,
+                           int firstIndex, int playingTrack);
 
 void drawHome(UI& ui, int selected);
 void drawUI(UI& ui, int selected);

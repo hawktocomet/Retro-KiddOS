@@ -4,7 +4,7 @@
 #include "MusicBrowserController.hpp"
 
 #include "../navigation/LibraryGrid.hpp"
-#include "../navigation/CollectionGrid.hpp"
+#include "../screens/MusicTrackListLayout.hpp"
 
 #include <algorithm>
 #include <array>
@@ -25,9 +25,10 @@ void MusicBrowserController::moveSelection(
         return;
     }
 
-    KiddosUI::CollectionGrid::move(selection.selectedRow, count, delta);
-    selection.scrollOffset =
-        KiddosUI::CollectionGrid::pageStart(selection.selectedRow);
+    selection.selectedRow = std::clamp(selection.selectedRow + delta,
+                                       0, count - 1);
+    KiddosUI::keepMusicTrackVisible(selection.selectedRow, count,
+                                    selection.scrollOffset);
 }
 
 void MusicBrowserController::movePlaylistSelection(
@@ -89,9 +90,8 @@ bool MusicBrowserController::openSelectedPlaylist(
     } else {
         state.musicTracks.selectedRow = std::clamp(
             state.musicTracks.selectedRow, 0, trackCount - 1);
-        state.musicTracks.scrollOffset =
-            KiddosUI::CollectionGrid::pageStart(
-                state.musicTracks.selectedRow);
+        KiddosUI::keepMusicTrackVisible(state.musicTracks.selectedRow,
+            trackCount, state.musicTracks.scrollOffset);
     }
 
     return true;

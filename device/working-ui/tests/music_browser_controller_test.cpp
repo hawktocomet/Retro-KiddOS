@@ -2,7 +2,7 @@
 // Copyright (C) 2026 hawktocomet
 
 #include "../app/MusicBrowserController.hpp"
-#include "../screens/MusicTrackPageLayout.hpp"
+#include "../screens/MusicTrackListLayout.hpp"
 
 #include <iostream>
 #include <vector>
@@ -49,12 +49,12 @@ int main() {
           "new playlist resets track selection");
 
     state.musicTracks.selectedRow = 12;
-    state.musicTracks.scrollOffset = 12;
+    state.musicTracks.scrollOffset = 8;
     check(controller.openSelectedPlaylist(state, playlists),
           "reopen same playlist");
     check(state.musicTracks.selectedRow == 12 &&
-              state.musicTracks.scrollOffset == 12,
-          "same playlist preserves the selected four-item page");
+              state.musicTracks.scrollOffset == 8,
+          "same playlist preserves selection while keeping it in the five-row view");
 
     state.music.selectedRow = 1;
     check(controller.openSelectedPlaylist(state, playlists),
@@ -64,7 +64,7 @@ int main() {
           "switching playlist resets track selection");
 
     state.musicTracks.selectedRow = 19;
-    state.musicTracks.scrollOffset = 16;
+    state.musicTracks.scrollOffset = 15;
     check(controller.openSelectedPlaylist(state, playlists),
           "reopen shorter playlist");
     check(state.musicTracks.selectedRow == 2 &&
@@ -78,26 +78,18 @@ int main() {
               state.musicTracks.scrollOffset == 0,
           "new five-track playlist opens on its first page");
     controller.moveTrackSelection(state, playlists, 1);
-    controller.moveTrackSelection(state, playlists, 2);
+    controller.moveTrackSelection(state, playlists, 1);
+    controller.moveTrackSelection(state, playlists, 1);
     check(state.musicTracks.selectedRow == 3,
-          "five-track grid navigates through the fourth item");
+          "vertical navigation moves one track per step");
     controller.moveTrackSelection(state, playlists, 1);
     check(state.musicTracks.selectedRow == 4 &&
-              state.musicTracks.scrollOffset == 4,
-          "fifth item opens the incomplete final artwork page");
-    check(KiddosUI::musicTrackVisibleInPage(
-              state.musicTracks.selectedRow, state.musicTracks.scrollOffset),
-          "selection and current-track badge remain visible on final page");
-    check(!KiddosUI::musicTrackVisibleInPage(0,
-              state.musicTracks.scrollOffset),
-          "earlier current track is not drawn on the final page");
-    controller.moveTrackSelection(state, playlists, -1);
-    check(state.musicTracks.selectedRow == 1 &&
               state.musicTracks.scrollOffset == 0,
-          "left navigation returns from fifth track to earlier page");
-    controller.moveTrackSelection(state, playlists, 2);
-    check(state.musicTracks.selectedRow == 3,
-          "return page navigation can select the fourth item");
+          "fifth item is visible on the initial five-row view");
+    controller.moveTrackSelection(state, playlists, -1);
+    check(state.musicTracks.selectedRow == 3 &&
+              state.musicTracks.scrollOffset == 0,
+          "Up returns to earlier tracks without page jumps");
 
     state.music.selectedRow = 0;
     check(!controller.openSelectedPlaylist(state, playlists),
@@ -106,27 +98,46 @@ int main() {
     check(!controller.openSelectedPlaylist(state, playlists),
           "invalid playlist index rejected");
 
-    state.musicPlaylistIndex = 3;
+    state.musicPlaylistIndex = 1;
     state.musicTracks.selectedRow = 0;
     state.musicTracks.scrollOffset = 0;
     controller.moveTrackSelection(state, playlists, 1);
     check(state.musicTracks.selectedRow == 1 &&
               state.musicTracks.scrollOffset == 0,
-          "right selects the neighbor within the artwork grid page");
-    controller.moveTrackSelection(state, playlists, 2);
-    check(state.musicTracks.selectedRow == 3,
-          "down preserves the column in the artwork grid");
-    controller.moveTrackSelection(state, playlists, 1);
-    check(state.musicTracks.selectedRow == 6 &&
-              state.musicTracks.scrollOffset == 4,
-          "right at the edge advances a page while preserving its row");
-    controller.moveTrackSelection(state, playlists, -1);
-    check(state.musicTracks.selectedRow == 3 &&
+          "first Down step advances one row");
+    controller.moveTrackSelection(state, playlists, 3);
+    check(state.musicTracks.selectedRow == 2 &&
               state.musicTracks.scrollOffset == 0,
-          "left at the edge returns to the prior page and same row");
-    controller.moveTrackSelection(state, playlists, 2);
-    check(state.musicTracks.selectedRow == 3,
-          "incomplete final row does not select a missing track");
+          "short playlist clamps at its final track");
+
+    state.musicPlaylistIndex = 3;
+    state.musicTracks.selectedRow = 0;
+    state.musicTracks.scrollOffset = 0;
+    for (int i = 0; i < 19; ++i)
+        controller.moveTrackSelection(state, playlists, 1);
+    check(state.musicTracks.selectedRow == 19 &&
+              state.musicTracks.scrollOffset == 15,
+          "large playlist scrolls to keep its last track visible");
+    controller.moveTrackSelection(state, playlists, -18);
+    check(state.musicTracks.selectedRow == 1 &&
+              state.musicTracks.scrollOffset == 1,
+          "large playlist scrolls smoothly back to earlier rows");
+    controller.moveTrackSelection(state, playlists, -1);
+    check(state.musicTracks.selectedRow == 0 &&
+              state.musicTracks.scrollOffset == 0,
+          "large playlist restores its first row");
+    controller.moveTrackSelection(state, playlists, 100);
+    check(state.musicTracks.selectedRow == 19 &&
+              state.musicTracks.scrollOffset == 15,
+          "large movement clamps selection and scroll at playlist end");
+
+    KiddosUI::MusicTrackListScroll scroll;
+    scroll.snapTo(0, 100);
+    scroll.transitionTo(1, 110);
+    check(scroll.position(110) == 0.0f && scroll.position(240) == 1.0f,
+          "scroll animation starts smoothly and reaches its target");
+    check(scroll.cacheStart(110) == 0 && scroll.cacheStart(240) == 1,
+          "scroll cache includes entering rows during transitions");
 
     state.musicPlaylistIndex = -1;
     controller.moveTrackSelection(state, playlists, 1);

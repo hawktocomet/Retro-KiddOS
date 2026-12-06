@@ -168,7 +168,7 @@ deploy_kiddos_incremental() (
     sh -n "${local_paths[early_script]}"
 
     local -a asset_names asset_sources
-    asset_names=(games.png movies.png music.png tv-shows.png retro-kiddos-emblem.png settings.png lock.png arrows-move.png circle-letter-a.png LICENSE)
+    asset_names=(games.png movies.png music.png tv-shows.png retro-kiddos-emblem.png settings.png lock.png arrows-move.png circle-letter-a.png LICENSE lucide-icons-LICENSE.txt)
     asset_sources=(
         "$script_dir/assets/cc0-icons/games.png"
         "$script_dir/assets/cc0-icons/movies.png"
@@ -180,6 +180,7 @@ deploy_kiddos_incremental() (
         "$script_dir/assets/tabler-icons/arrows-move.png"
         "$script_dir/assets/tabler-icons/circle-letter-a.png"
         "$script_dir/assets/tabler-icons/LICENSE"
+        "$script_dir/assets/lucide-icons/LICENSE"
     )
     for i in "${!asset_names[@]}"; do
         id="asset_${asset_names[$i]//./_}"
@@ -244,6 +245,7 @@ check_file asset_lock_png /storage/roms/.kiddos-ui-assets/lock.png
 check_file asset_arrows-move_png /storage/roms/.kiddos-ui-assets/arrows-move.png
 check_file asset_circle-letter-a_png /storage/roms/.kiddos-ui-assets/circle-letter-a.png
 check_file asset_LICENSE /storage/roms/.kiddos-ui-assets/LICENSE
+check_file asset_lucide-icons-LICENSE_txt /storage/roms/.kiddos-ui-assets/lucide-icons-LICENSE.txt
 REMOTE_HASHES
 )"
     while read -r id remote_hash; do

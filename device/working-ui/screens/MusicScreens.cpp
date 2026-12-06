@@ -7,8 +7,9 @@
 #include "../services/MusicLauncher.hpp"
 #include "../services/MusicWorkflow.hpp"
 #include "MusicTransportLayout.hpp"
+#include "MusicTrackListRenderer.hpp"
+#include "MusicTransportIcons.hpp"
 #include "MusicTextLayout.hpp"
-#include "MusicTrackPageLayout.hpp"
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -89,38 +90,6 @@ void drawNextIcon(SDL_Renderer* renderer, int centerX, int centerY,
     SDL_RenderFillRect(renderer, &bar);
 }
 
-void drawShuffleIcon(SDL_Renderer* renderer, int centerX, int centerY,
-                     SDL_Color color) {
-    setDrawColor(renderer, color);
-    SDL_RenderDrawLine(renderer, centerX - 12, centerY - 10,
-                       centerX + 11, centerY + 10);
-    SDL_RenderDrawLine(renderer, centerX - 12, centerY + 10,
-                       centerX - 3, centerY + 2);
-    SDL_RenderDrawLine(renderer, centerX + 2, centerY - 2,
-                       centerX + 11, centerY - 10);
-    drawTransportTriangle(renderer, centerX + 8, centerY - 10,
-                          true, color);
-    drawTransportTriangle(renderer, centerX + 8, centerY + 10,
-                          true, color);
-}
-
-void drawRepeatIcon(SDL_Renderer* renderer, int centerX, int centerY,
-                    SDL_Color color) {
-    setDrawColor(renderer, color);
-    SDL_RenderDrawLine(renderer, centerX - 9, centerY - 8,
-                       centerX + 7, centerY - 8);
-    SDL_RenderDrawLine(renderer, centerX + 9, centerY - 6,
-                       centerX + 9, centerY + 6);
-    SDL_RenderDrawLine(renderer, centerX + 7, centerY + 8,
-                       centerX - 7, centerY + 8);
-    SDL_RenderDrawLine(renderer, centerX - 9, centerY + 6,
-                       centerX - 9, centerY - 5);
-    drawTransportTriangle(renderer, centerX + 10, centerY - 8,
-                          true, color);
-    drawTransportTriangle(renderer, centerX - 10, centerY + 8,
-                          false, color);
-}
-
 void drawTrackGridIcon(SDL_Renderer* renderer, int centerX, int centerY,
                        SDL_Color color) {
     setDrawColor(renderer, color);
@@ -198,41 +167,39 @@ void drawMusicPlaylist(UI& ui) {
         playlistIndex < static_cast<int>(playlists.size())
         ? playlists[static_cast<std::size_t>(playlistIndex)].tracks
         : emptyTracks;
-    const int first = std::max(0, ui.mediaBrowser->musicTracks.scrollOffset);
-    const int slide = artworkPageOffset(ui);
-    KiddosUI::ArtworkTileCaption captions[4]{};
-    for (int i = 0; i < 4; ++i)
-        captions[i] = {ui.musicLabels[i].texture,
-                       ui.musicLabels[i].w, ui.musicLabels[i].h};
-    drawCollectionHeader(ui, "TRACK SELECTION", first,
-        static_cast<int>(tracks.size()), "");
-    const SDL_Rect backBadge{588, 57, 28, 28};
-    KiddosUI::drawArtworkRoundedFill(r, backBadge, ui.palette.panel, 14);
-    drawText(r, ui.musicButtonGlyphs[6], 602,
-             57 + (28 - ui.musicButtonGlyphs[6].h) / 2);
-    setDrawColor(r, ui.palette.muted);
-    SDL_RenderDrawLine(r, 623, 71, 641, 71);
-    SDL_RenderDrawLine(r, 623, 71, 630, 64);
-    SDL_RenderDrawLine(r, 623, 71, 630, 78);
-    KiddosUI::drawArtworkGrid(r, ui.musicImages, captions, first,
-        static_cast<int>(tracks.size()),
-        ui.mediaBrowser->musicTracks.selectedRow, ui.homeSelectionFrame,
-        slide, ui.palette.panel,
-        {ui.palette.background.r, ui.palette.background.g,
-         ui.palette.background.b, 224},
-        ui.palette.accent, ui.palette.background);
+    const unsigned now = SDL_GetTicks();
+    const float scroll = ui.musicTrackScroll.position(now);
+    const int cacheStart = ui.musicTrackScroll.cacheStart(now);
     const int playing = ui.musicCurrentTrackIndex;
-    if (KiddosUI::musicTrackVisibleInPage(playing, first)) {
-        const int cell = playing - first;
-        auto tile = KiddosUI::artworkGridTileRect(cell);
-        tile.x += slide;
-        const SDL_Rect badge{tile.x + 14, tile.y + 14, 154, 34};
-        KiddosUI::drawArtworkRoundedFill(
-            r, badge, ui.palette.accent, 15);
-        drawText(r, ui.musicTrackPlayingBadge,
-                 badge.x + badge.w / 2,
-                 badge.y + (badge.h - ui.musicTrackPlayingBadge.h) / 2);
+    if (ui.musicTrackCacheStart != cacheStart ||
+        ui.musicTrackCachePlaylist != playlistIndex)
+        refreshMusicTrackList(ui, playlistIndex, cacheStart, playing);
+
+    drawKiddosHeader(ui, false);
+    drawTextAt(r, ui.headingFont, "TRACK SELECTION", 42, 104,
+               ui.palette.text);
+    const SDL_Rect backBadge{601, 58, 34, 28};
+    KiddosUI::drawArtworkRoundedFill(r, backBadge, ui.palette.panel, 14);
+    drawText(r, ui.musicButtonGlyphs[6], 618,
+             58 + (28 - ui.musicButtonGlyphs[6].h) / 2);
+    SDL_SetRenderDrawColor(r, ui.palette.muted.r, ui.palette.muted.g,
+                           ui.palette.muted.b, 255);
+    SDL_RenderDrawLine(r, 642, 72, 663, 72);
+    SDL_RenderDrawLine(r, 642, 72, 649, 65);
+    SDL_RenderDrawLine(r, 642, 72, 649, 79);
+
+    KiddosUI::MusicTrackListRow rows[KiddosUI::MusicTrackListLayout::cacheRows]{};
+    for (int slot = 0; slot < KiddosUI::MusicTrackListLayout::cacheRows; ++slot) {
+        rows[slot] = {ui.musicTrackListImages[slot],
+            ui.musicTrackListTitles[slot], ui.musicTrackListArtists[slot],
+            ui.musicTrackListNoArtwork[slot]};
     }
+    KiddosUI::drawMusicTrackListRows(r, rows, cacheStart,
+        static_cast<int>(tracks.size()),
+        ui.mediaBrowser->musicTracks.selectedRow, playing, scroll, ui.palette);
+    drawTextAt(r, ui.footerFont,
+        "UP/DOWN MOVE     A PLAY     B BACK", 203, 666,
+        ui.palette.muted);
     drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }
@@ -312,7 +279,8 @@ void drawNowPlaying(UI& ui) {
             : ((index == 0 || index == 4) ? ui.palette.muted
                                           : ui.palette.text);
         switch (index) {
-            case 0: drawShuffleIcon(r, centers[index], controlY, icon); break;
+            case 0: KiddosUI::MusicTransportIcons::drawShuffle(
+                        r, centers[index], controlY, icon); break;
             case 1: drawPreviousIcon(r, centers[index], controlY, icon); break;
             case 2:
                 if (paused) {
@@ -329,7 +297,8 @@ void drawNowPlaying(UI& ui) {
                 }
                 break;
             case 3: drawNextIcon(r, centers[index], controlY, icon); break;
-            case 4: drawRepeatIcon(r, centers[index], controlY, icon); break;
+            case 4: KiddosUI::MusicTransportIcons::drawRepeat(
+                        r, centers[index], controlY, icon); break;
             case 5: drawTrackGridIcon(r, centers[index], controlY, icon); break;
         }
         drawMusicButtonGlyph(ui, index, centers[index], activeToggle);
