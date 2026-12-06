@@ -18,7 +18,7 @@ all: $(SERVICE)
 $(BUILD_DIR):
 	mkdir -p $@
 
-$(SERVICE): main.cpp VolumeController.cpp VolumeController.hpp BrightnessPolicy.hpp BrightnessSettingsStore.hpp BrightnessLimitStore.hpp VolumePolicy.hpp MusicScreenTimeoutPolicy.hpp ../shared/AudioPolicy.hpp ../shared/AudioOutputPolicy.hpp ../shared/AudioSettingsStore.hpp ../shared/HomeGesturePolicy.hpp ../shared/HardwareControlProtocol.hpp | $(BUILD_DIR)
+$(SERVICE): main.cpp VolumeController.cpp VolumeController.hpp BrightnessPolicy.hpp BrightnessSettingsStore.hpp BrightnessLimitStore.hpp VolumePolicy.hpp MusicScreenTimeoutPolicy.hpp ../shared/AudioPolicy.hpp ../shared/AudioOutputPolicy.hpp ../shared/AudioSettingsStore.hpp ../shared/HomeGesturePolicy.hpp ../shared/HardwareControlProtocol.hpp ../shared/MusicPocketPolicy.hpp | $(BUILD_DIR)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) main.cpp VolumeController.cpp $(LDFLAGS) -o $@
 
 $(BRIGHTNESS_TEST): tests/BrightnessPolicy_test.cpp BrightnessPolicy.hpp | $(BUILD_DIR)

@@ -15,7 +15,7 @@ namespace KiddosControl {
 
 constexpr const char* kUiSocketPath = "/tmp/kiddos-ui-control.sock";
 
-enum class EventKind { Home, Brightness, Audio };
+enum class EventKind { Home, Brightness, Audio, Pocket };
 
 struct Event {
     EventKind kind = EventKind::Home;
@@ -27,6 +27,12 @@ struct Event {
 inline bool parseEvent(const char* message, Event& event) noexcept {
     if (std::strcmp(message, "HOME") == 0) {
         event.kind = EventKind::Home;
+        return true;
+    }
+    int pocketed = 0;
+    if (std::sscanf(message, "POCKET %d", &pocketed) == 1 &&
+        (pocketed == 0 || pocketed == 1)) {
+        event = {EventKind::Pocket, pocketed, 0, false};
         return true;
     }
     int value = 0;

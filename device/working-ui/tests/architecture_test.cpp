@@ -39,6 +39,16 @@ int main() {
     check(KiddosInput::fromJoystickButton(13) == Action::Start, "Start mapping");
     check(KiddosInput::fromJoystickButton(2) == Action::ParentSettings,
           "X remains a separate action; Parent Center submenus use A");
+    KiddosControl::Event pocketEvent;
+    check(KiddosControl::parseEvent("POCKET 1", pocketEvent) &&
+          pocketEvent.kind == KiddosControl::EventKind::Pocket &&
+          pocketEvent.value == 1,
+          "hardware service can report Pocket Mode state");
+    check(KiddosControl::parseEvent("POCKET 0", pocketEvent) &&
+          pocketEvent.value == 0,
+          "hardware service can report display restoration");
+    check(!KiddosControl::parseEvent("POCKET 2", pocketEvent),
+          "invalid Pocket Mode state is rejected");
     KiddosNavigation::Navigation navigation;
     check(navigation.current() == KiddosNavigation::Home, "navigation starts at Home");
     navigation.openSystemMenu();

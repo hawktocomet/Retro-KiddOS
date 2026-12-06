@@ -15,6 +15,7 @@
 #include "../navigation/CollectionGrid.hpp"
 #include "../services/HardwareServiceClient.hpp"
 #include "../services/DeviceInfoService.hpp"
+#include "../../shared/MusicPocketPolicy.hpp"
 
 #include <SDL.h>
 #include <algorithm>
@@ -165,6 +166,7 @@ int Application::run() {
         });
 
         bool hardwareMusicActive = false;
+        bool musicPocketed = false;
         KiddosServices::DeviceInformation deviceInformation;
         bool deviceInformationRead = false;
         std::uint32_t deviceInfoRefreshAt = 0;
@@ -221,6 +223,17 @@ int Application::run() {
                         ? "MUTED"
                         : "VOLUME " + std::to_string(controlEvent.value) + "%";
                     ui.hardwareNoticeUntil = SDL_GetTicks() + 1300;
+                } else if (controlEvent.kind ==
+                           KiddosControl::EventKind::Pocket) {
+                    const bool enteringPocket =
+                        !musicPocketed && controlEvent.value != 0;
+                    musicPocketed = controlEvent.value != 0;
+                    if (enteringPocket) {
+                        // Ignore controls already queued as the screen was
+                        // blanked; new face/D-pad input is filtered below.
+                        SDL_FlushEvent(SDL_JOYBUTTONDOWN);
+                        SDL_FlushEvent(SDL_JOYHATMOTION);
+                    }
                 }
             }
 
@@ -232,6 +245,14 @@ int Application::run() {
                 }
 
                 if (event.type == SDL_JOYBUTTONDOWN) {
+                    const bool onMusicScreen =
+                        screen == NowPlaying || screen == MusicPlaylist;
+                    if (musicPocketed &&
+                        (!onMusicScreen ||
+                         !KiddosControl::MusicPocketPolicy::
+                             allowsJoystickButton(true,
+                                                  event.jbutton.button)))
+                        continue;
                     const bool wasParentSession = isParentSessionScreen(screen);
                     if (wasParentSession)
                         parentLastActivity = SDL_GetTicks();
@@ -264,6 +285,9 @@ int Application::run() {
                 }
 
                 if (event.type == SDL_JOYHATMOTION) {
+                    if (!KiddosControl::MusicPocketPolicy::
+                            allowsHatMotion(musicPocketed))
+                        continue;
                     if (isParentSessionScreen(screen))
                         parentLastActivity = SDL_GetTicks();
                     navigationController.handleHat(event.jhat.value);

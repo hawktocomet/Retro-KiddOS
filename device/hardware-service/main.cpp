@@ -10,6 +10,7 @@
 #include "MusicScreenTimeoutPolicy.hpp"
 #include "../shared/HomeGesturePolicy.hpp"
 #include "../shared/HardwareControlProtocol.hpp"
+#include "../shared/MusicPocketPolicy.hpp"
 #include "VolumeController.hpp"
 
 #include <fcntl.h>
@@ -29,6 +30,7 @@
 #include <fstream>
 #include <string>
 #include <sys/ioctl.h>
+#include <sys/wait.h>
 
 namespace {
 volatile sig_atomic_t running = 1;
@@ -38,10 +40,13 @@ constexpr const char* kGamepadName = "GO-Super Gamepad";
 constexpr const char* kSocket = "/tmp/kiddos-hardware.sock";
 constexpr const char* kBrightness =
     "/sys/class/backlight/backlight/brightness";
+constexpr const char* kBacklightPower =
+    "/sys/class/backlight/backlight/bl_power";
 constexpr const char* kMaxBrightness =
     "/sys/class/backlight/backlight/max_brightness";
 constexpr const char* kBrightnessSettings =
     "/storage/.config/kiddos/brightness.conf";
+constexpr const char* kPowerKeyName = "rk8xx_pwrkey";
 
 using Clock = kiddos::MusicScreenTimeoutPolicy::Clock;
 using Action = kiddos::MusicScreenTimeoutPolicy::Action;
@@ -87,6 +92,54 @@ int openGamepadEvents() {
     }
     closedir(directory);
     return result;
+}
+
+int openPowerKeyEvents() {
+    DIR* directory = opendir("/dev/input");
+    if (!directory) return -1;
+    int result = -1;
+    while (dirent* entry = readdir(directory)) {
+        if (std::strncmp(entry->d_name, "event", 5) != 0) continue;
+        const std::string path = std::string("/dev/input/") + entry->d_name;
+        const int fd = open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+        if (fd < 0) continue;
+        char name[256]{};
+        if (ioctl(fd, EVIOCGNAME(sizeof(name)), name) >= 0 &&
+            std::strcmp(name, kPowerKeyName) == 0) {
+            if (ioctl(fd, EVIOCGRAB, 1) == 0) {
+                result = fd;
+                std::printf("Claimed music-session power key %s\n",
+                            path.c_str());
+                break;
+            }
+            std::fprintf(stderr, "Cannot claim %s: %s\n", path.c_str(),
+                         std::strerror(errno));
+        }
+        close(fd);
+    }
+    closedir(directory);
+    return result;
+}
+
+void releasePowerKeyEvents(int& fd) {
+    if (fd < 0) return;
+    (void)ioctl(fd, EVIOCGRAB, 0);
+    close(fd);
+    fd = -1;
+}
+
+pid_t requestConfiguredPowerAction() {
+    const pid_t child = fork();
+    if (child < 0) {
+        std::fprintf(stderr, "Cannot dispatch configured power action: %s\n",
+                     std::strerror(errno));
+        return -1;
+    }
+    if (child == 0) {
+        execlp("systemctl", "systemctl", "suspend", nullptr);
+        _exit(127);
+    }
+    return child;
 }
 
 int openControlSocket() {
@@ -188,6 +241,23 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    if (apply) {
+        const int restoredBrightness = kiddos::brightnessPercentToHardware(
+            brightnessPercent, hardwareMaximum);
+        if (!writeInteger(kBrightness, restoredBrightness)) {
+            std::fprintf(stderr,
+                         "Cannot restore brightness at service startup: %s\n",
+                         std::strerror(errno));
+            return 1;
+        }
+        if (!writeInteger(kBacklightPower, 0)) {
+            std::fprintf(stderr,
+                         "Cannot unblank display at service startup: %s\n",
+                         std::strerror(errno));
+            return 1;
+        }
+    }
+
     std::printf("KiddOS hardware service: mode=%s, brightness=%d/%d\n",
                 apply ? "APPLY" : "OBSERVE ONLY", brightnessPercent,
                 brightnessMaximumPercent);
@@ -215,6 +285,13 @@ int main(int argc, char** argv) {
     auto nextJoystickAttempt = Clock::now();
     int gamepadFd = -1;
     auto nextGamepadAttempt = Clock::now();
+    int powerKeyFd = -1;
+    auto nextPowerKeyAttempt = Clock::now();
+    auto nextRestoreAttempt = Clock::now();
+    KiddosControl::MusicPocketPolicy pocketPolicy;
+    pid_t powerActionPid = -1;
+    bool powerKeyUnavailableLogged = false;
+    bool restorePending = false;
 
     auto sendAudioState = [&]() {
         const auto& state = volume.settings();
@@ -222,19 +299,21 @@ int main(int argc, char** argv) {
             state.muted ? 0 : state.volume, state.maximum, state.muted);
     };
     if (volume_ready) sendAudioState();
+    (void)KiddosControl::sendUiMessage("POCKET 0");
 
     auto writeHardwareBacklight = [&](int value, const char* reason) {
         if (!apply) {
             std::printf("Backlight %d (%s; not written)\n", value, reason);
-            return;
+            return true;
         }
         if (!writeInteger(kBrightness, value)) {
             std::fprintf(stderr, "Backlight write failed: %s\n",
                          std::strerror(errno));
-            return;
+            return false;
         }
         std::printf("Backlight=%d (%s)\n", value, reason);
         std::fflush(stdout);
+        return true;
     };
     auto writeBacklight = [&](int percent, const char* reason) {
         percent = std::min(percent, brightnessMaximumPercent);
@@ -243,20 +322,34 @@ int main(int argc, char** argv) {
         if (!apply) {
             std::printf("Backlight logical=%d%% maps to %d (%s; not written)\n",
                         percent, value, reason);
-            return;
+            return true;
         }
         if (!writeInteger(kBrightness, value)) {
             std::fprintf(stderr, "Backlight write failed: %s\n",
                          std::strerror(errno));
-            return;
+            return false;
         }
         std::printf("Backlight=%d logical=%d%% (%s)\n", value, percent,
                     reason);
         std::fflush(stdout);
+        return true;
     };
 
-    if (apply)
-        writeBacklight(brightnessPercent, "startup persisted brightness");
+    auto setBacklightPower = [&](int value, const char* reason) {
+        if (!apply) {
+            std::printf("Backlight power=%d (%s; not written)\n", value,
+                        reason);
+            return true;
+        }
+        if (!writeInteger(kBacklightPower, value)) {
+            std::fprintf(stderr, "Backlight power write failed: %s\n",
+                         std::strerror(errno));
+            return false;
+        }
+        std::printf("Backlight power=%d (%s)\n", value, reason);
+        std::fflush(stdout);
+        return true;
+    };
 
     auto applyAction = [&](Action action) {
         if (action == Action::TurnScreenOff) {
@@ -266,7 +359,78 @@ int main(int argc, char** argv) {
         }
     };
 
+    auto enterPocket = [&]() {
+        if (!pocketPolicy.active() || pocketPolicy.pocketed())
+            return false;
+        if (!KiddosControl::sendUiMessage("POCKET 1")) {
+            std::fprintf(stderr,
+                         "Cannot notify UI before entering Pocket Mode\n");
+            return false;
+        }
+        if (!setBacklightPower(4, "music Pocket Mode")) {
+            (void)KiddosControl::sendUiMessage("POCKET 0");
+            return false;
+        }
+        if (!writeBacklight(brightnessPercent,
+                            "store current limited brightness for Pocket Mode")) {
+            if (setBacklightPower(0, "recover failed Pocket Mode entry")) {
+                (void)KiddosControl::sendUiMessage("POCKET 0");
+            } else {
+                pocketPolicy.setPocketed(true);
+                restorePending = true;
+                nextRestoreAttempt = Clock::now() +
+                                     std::chrono::seconds(1);
+                (void)KiddosControl::sendUiMessage("POCKET 1");
+            }
+            return false;
+        }
+        (void)timeout.physicalActivity(Clock::now());
+        pocketPolicy.setPocketed(true);
+        restorePending = false;
+        std::puts("Music Pocket Mode enabled");
+        return true;
+    };
+
+    auto restorePocketDisplay = [&](const char* reason) {
+        (void)timeout.physicalActivity(Clock::now());
+        if (!writeBacklight(brightnessPercent, reason))
+            return false;
+        if (!setBacklightPower(0, reason))
+            return false;
+        pocketPolicy.setPocketed(false);
+        restorePending = false;
+        (void)KiddosControl::sendUiMessage("POCKET 0");
+        std::puts("Music Pocket Mode disabled; display restored");
+        return true;
+    };
+
+    auto releasePowerKeySession = [&](const char* reason) {
+        const bool wasPocketed = pocketPolicy.pocketed();
+        (void)pocketPolicy.endMusicSession();
+        if (wasPocketed) {
+            restorePending = true;
+            if (!restorePocketDisplay(reason))
+                nextRestoreAttempt = Clock::now() + std::chrono::seconds(1);
+        }
+        releasePowerKeyEvents(powerKeyFd);
+    };
+
+    auto endMusicPocketSession = [&]() {
+        const bool wasPocketed = pocketPolicy.pocketed();
+        const Action inactivityAction = timeout.musicInactive();
+        if (!wasPocketed)
+            applyAction(inactivityAction);
+        releasePowerKeySession("restore display after music session");
+        if (powerActionPid > 0) {
+            int status = 0;
+            if (waitpid(powerActionPid, &status, WNOHANG) == powerActionPid)
+                powerActionPid = -1;
+        }
+    };
+
     auto physicalActivity = [&](int brightnessButton) {
+        if (pocketPolicy.pocketed())
+            return;
         const auto now = Clock::now();
         bool brightnessChanged = false;
 
@@ -305,6 +469,50 @@ int main(int argc, char** argv) {
     while (running) {
         const auto now = Clock::now();
 
+        if (timeout.active() &&
+            access(KiddosControl::kUiSocketPath, F_OK) != 0) {
+            std::fprintf(stderr,
+                         "UI control socket disappeared; ending music power session\n");
+            endMusicPocketSession();
+        }
+
+        if (timeout.active() && !pocketPolicy.active() &&
+            !pocketPolicy.pocketed() && !restorePending &&
+            powerKeyFd < 0 && now >= nextPowerKeyAttempt) {
+            powerKeyFd = openPowerKeyEvents();
+            nextPowerKeyAttempt = now + std::chrono::seconds(1);
+            if (powerKeyFd >= 0) {
+                pocketPolicy.beginMusicSession();
+                powerKeyUnavailableLogged = false;
+                std::puts("Music-session power-key handling enabled");
+                (void)KiddosControl::sendUiMessage("POCKET 0");
+            } else if (!powerKeyUnavailableLogged) {
+                std::fprintf(stderr,
+                    "Music Pocket Mode unavailable: cannot claim %s input\n",
+                    kPowerKeyName);
+                powerKeyUnavailableLogged = true;
+            }
+        }
+
+        if (!timeout.active() && pocketPolicy.active())
+            endMusicPocketSession();
+
+        if (restorePending && pocketPolicy.pocketed() && now >= nextRestoreAttempt) {
+            if (!restorePocketDisplay("retry display restoration"))
+                nextRestoreAttempt = now + std::chrono::seconds(1);
+        }
+
+        if (powerActionPid > 0) {
+            int status = 0;
+            const pid_t completed = waitpid(powerActionPid, &status, WNOHANG);
+            if (completed == powerActionPid) {
+                if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+                    std::fprintf(stderr,
+                        "Configured power action returned unsuccessfully\n");
+                powerActionPid = -1;
+            }
+        }
+
         if (joystickFd < 0 && now >= nextJoystickAttempt) {
             joystickFd = openJoystickOnce();
             nextJoystickAttempt = now + std::chrono::seconds(1);
@@ -320,17 +528,24 @@ int main(int argc, char** argv) {
             nextGamepadAttempt = now + std::chrono::seconds(1);
         }
 
-        pollfd descriptors[3]{};
+        pollfd descriptors[4]{};
         descriptors[0] = {socketFd, POLLIN, 0};
         nfds_t descriptorCount = 1;
+        int joystickIndex = -1;
+        int gamepadIndex = -1;
+        int powerKeyIndex = -1;
 
         if (joystickFd >= 0) {
-            descriptors[1] = {joystickFd, POLLIN, 0};
-            descriptorCount = 2;
+            joystickIndex = static_cast<int>(descriptorCount);
+            descriptors[descriptorCount++] = {joystickFd, POLLIN, 0};
         }
         if (gamepadFd >= 0) {
-            descriptors[descriptorCount] = {gamepadFd, POLLIN, 0};
-            ++descriptorCount;
+            gamepadIndex = static_cast<int>(descriptorCount);
+            descriptors[descriptorCount++] = {gamepadFd, POLLIN, 0};
+        }
+        if (powerKeyFd >= 0) {
+            powerKeyIndex = static_cast<int>(descriptorCount);
+            descriptors[descriptorCount++] = {powerKeyFd, POLLIN, 0};
         }
 
         const int ready = poll(descriptors, descriptorCount, 10);
@@ -367,8 +582,13 @@ int main(int argc, char** argv) {
                         timeout.musicActive(messageTime);
                         std::puts("Music screen timeout enabled");
                     }
+                    char pocketMessage[16];
+                    std::snprintf(pocketMessage, sizeof(pocketMessage),
+                                  "POCKET %d",
+                                  pocketPolicy.pocketed() ? 1 : 0);
+                    (void)KiddosControl::sendUiMessage(pocketMessage);
                 } else if (std::strcmp(message, "MUSIC_INACTIVE") == 0) {
-                    applyAction(timeout.musicInactive());
+                    endMusicPocketSession();
                     std::puts("Music screen timeout disabled");
                 } else if (std::strcmp(message, "RELOAD_AUDIO") == 0) {
                     if (volume_ready && volume.reloadSettings()) {
@@ -403,8 +623,8 @@ int main(int argc, char** argv) {
             }
         }
 
-        if (joystickFd >= 0) {
-            const short events = descriptors[1].revents;
+        if (joystickFd >= 0 && joystickIndex >= 0) {
+            const short events = descriptors[joystickIndex].revents;
 
             if (events & (POLLERR | POLLHUP | POLLNVAL)) {
                 std::fprintf(stderr, "Joystick disconnected\n");
@@ -453,8 +673,8 @@ int main(int argc, char** argv) {
             }
         }
 
-        if (gamepadFd >= 0) {
-            const short events = descriptors[descriptorCount - 1].revents;
+        if (gamepadFd >= 0 && gamepadIndex >= 0) {
+            const short events = descriptors[gamepadIndex].revents;
             if (events & (POLLERR | POLLHUP | POLLNVAL)) {
                 close(gamepadFd);
                 gamepadFd = -1;
@@ -489,18 +709,103 @@ int main(int argc, char** argv) {
             }
         }
 
+        if (powerKeyFd >= 0 && powerKeyIndex >= 0) {
+            const short events = descriptors[powerKeyIndex].revents;
+            if (events & (POLLERR | POLLHUP | POLLNVAL)) {
+                std::fprintf(stderr, "Power-key input disconnected\n");
+                releasePowerKeySession(
+                    "restore display after power-key input loss");
+                nextPowerKeyAttempt = Clock::now() +
+                                      std::chrono::seconds(1);
+            } else if (events & POLLIN) {
+                bool disconnected = false;
+                while (true) {
+                    input_event event{};
+                    const ssize_t count =
+                        read(powerKeyFd, &event, sizeof(event));
+                    if (count < 0 && errno == EINTR)
+                        continue;
+                    if (count < 0 &&
+                        (errno == EAGAIN || errno == EWOULDBLOCK))
+                        break;
+                    if (count != static_cast<ssize_t>(sizeof(event))) {
+                        disconnected = true;
+                        break;
+                    }
+                    if (event.type != EV_KEY || event.code != KEY_POWER)
+                        continue;
+
+                    const auto action = pocketPolicy.observePowerKey(
+                        event.value, Clock::now());
+                    if (action == KiddosControl::MusicPocketPolicy::Action::EnterPocket) {
+                        if (!enterPocket())
+                            std::fprintf(stderr,
+                                "Could not enter Music Pocket Mode\n");
+                    } else if (action == KiddosControl::MusicPocketPolicy::Action::RestoreDisplay) {
+                        restorePending = true;
+                        if (!restorePocketDisplay(
+                                "restore display after power-key press"))
+                            nextRestoreAttempt = Clock::now() +
+                                                 std::chrono::seconds(1);
+                    }
+                }
+                if (disconnected) {
+                    std::fprintf(stderr, "Power-key input read failed\n");
+                    releasePowerKeySession(
+                        "restore display after power-key read failure");
+                    nextPowerKeyAttempt = Clock::now() +
+                                          std::chrono::seconds(1);
+                }
+            }
+        }
+
+        const auto powerAction = pocketPolicy.poll(Clock::now());
+        if (powerAction ==
+            KiddosControl::MusicPocketPolicy::Action::RequestPowerAction) {
+            if (!pocketPolicy.pocketed() ||
+                restorePocketDisplay("restore display before power action")) {
+                powerActionPid = requestConfiguredPowerAction();
+            } else {
+                restorePending = true;
+                nextRestoreAttempt = Clock::now() +
+                                     std::chrono::seconds(1);
+                std::fprintf(stderr,
+                    "Power action deferred until display restoration succeeds\n");
+            }
+        }
+
         if (homeGesture.poll(Clock::now())) {
             std::puts("Brightness inward hold: Home requested");
             (void)KiddosControl::sendUiMessage("HOME");
         }
 
         applyAction(timeout.update(Clock::now()));
+        if (!timeout.active() && pocketPolicy.active())
+            endMusicPocketSession();
     }
 
+    endMusicPocketSession();
+    releasePowerKeyEvents(powerKeyFd);
     if (joystickFd >= 0)
         close(joystickFd);
     if (gamepadFd >= 0)
         close(gamepadFd);
+
+    if (apply) {
+        const bool brightnessRestored = writeBacklight(
+            brightnessPercent, "restore normal brightness at service shutdown");
+        const bool displayUnblanked = brightnessRestored && setBacklightPower(
+            0, "restore display power at service shutdown");
+        if (displayUnblanked) {
+            pocketPolicy.resetAfterServiceRestart();
+            restorePending = false;
+            (void)KiddosControl::sendUiMessage("POCKET 0");
+        }
+    }
+    if (powerActionPid > 0) {
+        (void)kill(powerActionPid, SIGTERM);
+        (void)waitpid(powerActionPid, nullptr, 0);
+    }
 
     close(socketFd);
     unlink(kSocket);
