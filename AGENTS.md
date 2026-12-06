@@ -14,6 +14,8 @@ For ordinary functionality review, do not guide the product owner through indivi
 
 Individual coordination is reserved for cases where it is necessary for hardware safety, destructive operations, controlled diagnostic reproduction, or another consequential action requiring explicit approval. Passive, bounded diagnostics may run during owner evaluation when they do not interrupt device use.
 
+For Music Pocket Mode, coordinate with the owner before any physical power-switch test. Do not use unattended playback or leave Blue with its display powered down; verify display restoration before handing the device back.
+
 ## Release quality
 
 - Preserve existing behavior and rollback paths unless a confirmed defect requires a narrow change.

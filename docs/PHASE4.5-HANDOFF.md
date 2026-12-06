@@ -2,12 +2,14 @@
 
 **Prepared:** December 6, 2026
 **Branch:** `release/christmas-2026`
-**Starting commit:** `7cdcd5f07b14d519ebfb556813e298798f270632`
-**Final implementation commit:** `6b915df` (vertical music list and transport
-icons; this documentation closeout is a separate commit).
+**Phase 4.5 initial starting commit:** `7cdcd5f07b14d519ebfb556813e298798f270632`
+**Phase 4.5A final implementation commit:** `6b915df` (vertical music list
+and transport icons).
 **Implementation commits:** `9546ec5` (playback semantics), `73d8af8` (music
 presentation), `9f943fb` (Phase 4.5A controls), and `6b915df` (final music
 interface refinement).
+**Phase 4.5B starting commit:** `b849924015d408192784786bb9fe27e728f936a3`.
+**Phase 4.5B implementation commit:** `e5292d8ce1db47782470272c242509d525f3d63e`.
 
 Phase 4.25 remains physically accepted: the owner reported that all nine
 acceptance checks passed and that everything works great. The owner physically
@@ -15,9 +17,12 @@ reviewed the original Phase 4.5 music build and confirmed track restart/resume,
 Track Selection appearance, volume, mute, and Home rocker behavior. On
 December 6 the owner reviewed the following Phase 4.5A deployment and reported
 that existing music functionality remained intact and that B no longer exits
-Now Playing as intended. The final list and icon refinements in this handoff
-are deployed and await a separate physical review. Automated checks and builds
-are recorded separately from physical acceptance.
+Now Playing as intended. The final list and icon refinements were subsequently
+reviewed and accepted. The owner confirmed that music playback, navigation,
+artwork, track selection, shuffle/repeat, and exit behavior work as expected.
+Pocket Mode is a separate Phase 4.5B addition; its physical power-switch test
+is pending. Automated checks and builds are recorded separately from physical
+acceptance.
 
 ## Music playback semantics
 
@@ -74,19 +79,39 @@ Previews: [Blue Now Playing](../../Build-Workspace/build/phase45-now-playing-the
 [Graphite Now Playing](../../Build-Workspace/build/phase45-now-playing-theme-7.png),
 [Track Selection](../../Build-Workspace/build/phase45-track-selection.png).
 
-## Music Pocket Mode
+## Music Pocket Mode investigation and implementation
 
-Pocket Mode was not implemented or deployed. The device was unreachable over
-SSH on the first bounded check, preventing confirmation against Blue of the
-power switch's actual short/long input events and whether the installed
-`/sys/class/backlight/backlight/bl_power` interface reliably extinguishes and
-restores the display. Earlier Phase 3 investigation found
-`rk8xx_pwrkey`, systemd-logind handling, and a suspend action on the short
-press, but did not validate a screen-only power path. No power-key inhibitor,
-input interception, backlight policy, kernel, or device configuration was
-changed. The existing normal power handling and automatic dimming remain
-active. Morning physical validation is required before implementing this
-feature.
+The first read-only SSH attempt to Blue failed with no route. A later bounded
+inspection through `kiddos-blue` connected to RPPBLUE without changing device
+state. `/proc/bus/input/devices` identified `rk8xx_pwrkey` as `/dev/input/event0`
+with `KEY_POWER` capability and the separate GO-Super Gamepad on `event1`.
+Installed logind configuration reports `HandlePowerKey=suspend`. The existing
+backlight exposes `brightness=10`, `max_brightness=99`, and `bl_power=0`; the
+saved logical brightness is 10% and the current parent maximum is 50%. The
+hardware-service unit is transient with `Restart=always`, a two-second restart
+delay, and control-group process cleanup. These are read-only findings; raw
+short/long event timing and the physical blank/unblank result still require the
+owner's test after deployment.
+
+The implementation adds a music-session-scoped `EVIOCGRAB` on the named power
+key input node. It does not modify global logind policy. Brief press/release
+events under 1.5 seconds toggle a separate pocket state; a hold at or above
+1.5 seconds requests the observed normal `systemctl suspend` action. Pocket
+Mode writes `bl_power=4` and leaves persisted logical brightness separate.
+Display restoration writes the current brightness clamped by the parent limit
+before setting `bl_power=0`. Volume/mute and Home handling stay in the existing
+hardware service. The UI filters face buttons and D-pad events only while
+Pocket Mode is reported, while L/R and the independent deliberate exit chord
+remain usable.
+
+The power-key descriptor is released on music exit, UI control-socket loss,
+session heartbeat expiry, service shutdown, or device disconnect. Backlight
+restoration runs on those paths; service startup also reapplies persisted,
+parent-limited brightness and unblanks after an unclean termination. The
+service's existing session heartbeat bounds recovery from an abrupt UI exit.
+Physical validation is still required to establish that this device's
+short/long switch behavior and `bl_power` implementation match the intended
+experience. The power-key test must not leave Blue pocketed or suspended.
 
 ## Automated checks and builds
 
@@ -168,34 +193,24 @@ playlist attribution checksums are unchanged. No audio was played. After
 deployment `kiddos-ui.service`, `kiddos-hardware.service`, and ConnMan were
 active, the UI main process was alive, and `/storage` remained writable with
 4.0 GiB available. Visual Home and music behavior are now ready for owner
-physical review.
+physical review. The owner subsequently accepted the Phase 4.5A music player;
+that acceptance is recorded at the top of this handoff.
 
 ## Outstanding limits
 
-- The owner accepted the previous Phase 4.5A behavior, including B being inert
-  in Now Playing. Physical review of the vertical list and revised
-  shuffle/repeat icons remains pending.
-- Pocket Mode and physical power-switch behavior remain unverified and
-  unimplemented.
+- Phase 4.5A's vertical list, playback controls, navigation, artwork, and
+  shuffle/repeat behavior are physically accepted by the owner.
+- Pocket Mode implementation and automated checks are recorded below; physical
+  power-switch and complete display-off behavior remain pending.
 - No unattended audio playback was performed.
 - No game, movie, TV, native save, resume checkpoint, parent setting, Wi-Fi,
   or controller-remap data was changed.
 
 ## Consolidated physical acceptance checklist
 
-- Confirm B is inert in Now Playing; B from Track Selection returns to Now
-  Playing without changing the current track; Home hold and the legacy exit
-  chord remain the deliberate exits.
-- Confirm icon/button pairs: X shuffle, L previous, A play/pause, R next, Y
-  repeat, and START Track Selection. Check enabled/disabled shuffle and repeat.
-- Use the five-track test playlist: reach the fifth row, select it, return to
-  earlier rows, and confirm the current-track marker and playlist-cover
-  artwork fallback.
-- Review long title/artist names, missing metadata, row spacing, and list
-  scrolling on the 720×720 display.
-- Existing Phase 4.5 checks for track restart/resume, volume, mute, and Home
-  rocker are already physically accepted and need not be repeated without a
-  new defect. Pocket Mode remains outside this review.
+- Phase 4.5A music playback, Track Selection, artwork, shuffle/repeat, and exit
+  behavior are accepted. Repeat those only if a new defect appears.
+- Pocket Mode physical acceptance is listed in the Phase 4.5B section below.
 
 ## Phase 4.5A final music interface refinement
 
@@ -265,14 +280,18 @@ Postflight confirmed `kiddos-ui.service`, `kiddos-hardware.service`, and
 `connman.service` active; the UI main process is running with exit status 0.
 `/storage` is writable with 4.0 GiB available. The service starts the normal
 Home flow, but the display was not captured during deployment. Physical review
-is pending; automated evidence does not claim Home display, icon usability, or
-list interaction as physically accepted.
+was pending at that point; the owner later accepted the music display and list
+interaction as recorded above.
 
 No game, movie, TV, native save, resume checkpoint, parent setting, Wi-Fi
 preference, installed track, attribution, or controller-remap data was
-modified. Pocket Mode investigation and Phase 5 were not started.
+modified during that deployment. At Phase 4.5A closeout, Pocket Mode and Phase
+5 had not yet started.
 
-### Current physical acceptance checklist
+### Phase 4.5A accepted behavior
+
+The owner subsequently physically accepted the Phase 4.5A music experience.
+The following behaviors are recorded for regression context:
 
 - From Now Playing, open Track Selection and confirm the current track is
   selected while music continues.
@@ -288,9 +307,118 @@ modified. Pocket Mode investigation and Phase 5 were not started.
   music exits. Previously accepted volume, mute, resume, and track restart
   behavior need not be repeated absent a defect.
 
-Pocket Mode remains deferred and was not investigated. Do not begin Phase 4.5
-Pocket Mode work or Phase 5 until the product owner completes this review and
-authorizes the next phase.
+Phase 4.5B implements Pocket Mode; physical switch/display acceptance is
+pending. Do not begin Phase 5 without explicit product-owner approval.
+
+## Phase 4.5B — Music Pocket Mode
+
+**Starting commit:** `b849924015d408192784786bb9fe27e728f936a3`.
+**Implementation commit:** `e5292d8ce1db47782470272c242509d525f3d63e`.
+**Status:** Implemented, host-tested, ARM64-built, and deployed to Blue.
+Physical switch timing and complete panel/backlight-off behavior are awaiting
+owner validation. Phase 4.5A music behavior is physically accepted and was not
+redesigned.
+
+### Blue hardware findings
+
+Read-only inspection through `ssh kiddos-blue` reached RPPBLUE. The dedicated
+power input is `/dev/input/event0`, named `rk8xx_pwrkey`, with `KEY_POWER`
+capability; `GO-Super Gamepad` is a separate `event1`. `/etc/systemd/logind.conf`
+sets `HandlePowerKey=suspend`. The backlight exposes `brightness`,
+`max_brightness`, and `bl_power`; before and after deployment the display was
+unblanked (`bl_power=0`), with saved brightness 10% under a parent maximum of
+50%. The device reports `max_brightness=99`. Raw press/release timing and the
+physical result of `bl_power=4` still require the owner's test.
+
+### Implementation and recovery
+
+The existing hardware service claims only the named power-key evdev node with
+`EVIOCGRAB`, only while its music heartbeat lease is active. A press shorter
+than 1.5 seconds toggles Pocket Mode on release. A hold of 1.5 seconds invokes
+the currently observed normal `suspend` action. Outside music, the descriptor
+is not claimed and logind's global configuration is untouched. Pocket Mode
+uses `bl_power=4`; it does not use suspend to turn off the display, does not
+change audio policy, and does not write the user's logical brightness down.
+Restoration writes the current logical brightness clamped by the live parent
+maximum before unblanking.
+
+The hardware service reports pocket state to the UI. While pocketed, face
+buttons and D-pad events are discarded; L/R shoulders pass through. The
+existing hardware volume, mute, and Home gesture paths remain active, and the
+separate legacy exit-chord monitor remains available. Ordinary input does not
+call the normal display-wake path while pocketed.
+
+Music exit, playback/session lease expiry, UI control-socket loss, power-input
+disconnect, and service shutdown restore the display and release the evdev
+grab. The transient service restarts after unexpected termination; startup
+reapplies persisted parent-limited brightness and unblanks. This gives an
+unclean service failure a two-second restart recovery path. If the UI exits
+unexpectedly, its existing heartbeat lease is bounded to 20 seconds.
+
+### Verification and builds
+
+- All 29 `device/working-ui/tests/run-*.sh` scripts passed.
+- `deploy_kiddos_ui_incremental_test.sh` passed, including remap-preservation
+  behavior.
+- Shared hardware-control tests passed, including Pocket Mode transitions,
+  long-hold dispatch, input filtering, session exit, and restart recovery.
+- Host hardware-service build and tests passed, including existing brightness
+  limit tests for immediate lowering and no automatic increase when raised.
+- Full host CMake UI build passed.
+- ARM64 UI build passed; SHA-256:
+  `b21d3b3879f226c57892263a7fbf9c3dd2805472ec6585e905a67165fae6980b`.
+- ARM64 hardware-service build passed; SHA-256:
+  `dee56633bc9d87ef6e15dbd506b2c7044565b6b11a0953559f648f4d3947095d`.
+- Host and ARM64 service build outputs are retained under
+  `../Build-Workspace/build/phase4.5b/hardware-host/` and
+  `../Build-Workspace/build/phase4.5b/hardware-arm64/`.
+- `git diff --check` passed. No rendered screen change was made.
+
+These checks validate software policy and compilation. They do not prove the
+switch event timing, that the physical panel fully powers down, or that music
+is uninterrupted on the device.
+
+### Blue deployment and health
+
+Incremental deployment used `KIDDOS_DEVICE=kiddos-blue` and
+`KIDDOS_PRESERVE_GAMBATTE_REMAP=1`. The hardware service was installed first;
+the UI deployer then transferred only the changed UI executable and skipped 27
+unchanged managed files. Deployed checksums match the builds above. Rollback
+copies are retained at:
+
+- `/storage/.config/kiddos/retropixel-server.pre-deploy-20261206-110431`
+- `/storage/roms/.kiddos/kiddos-ui.pre-deploy-20261206-110448-123063`
+
+The Gambatte remap SHA-256 remains
+`2d6261d1cbba3f4f01495879e72e115d22f19bc53b00bbd001f89ac7ca06d371`. The GB
+and GBC profiles remain
+`32b3e53ce1591d78815244b5123775fbd8dbc1f1330b2555e88da982493f47db`; the
+controller profile remains
+`0b0a9ad427fb564a9f84771685c7150536fea74e8bb18e491242ab282b5549f6`.
+No device content, game saves/checkpoints, parent settings, Wi-Fi state, or
+controller mappings were changed.
+
+Postflight found `kiddos-ui.service`, `kiddos-hardware.service`, and ConnMan
+active; no service errors in the bounded post-deploy journal query; `/storage`
+writable with 4.0 GiB free; and the UI process alive in its standard startup
+flow with no MPV playback process. The display remained unblanked at brightness
+10. No audio was started. A visual screen capture was not taken, so Home's
+appearance and Pocket Mode remain physical checks.
+
+### Physical acceptance checklist
+
+On Blue, while the owner has started a music session, briefly tap the power
+switch once: the screen/backlight should go fully dark while music continues.
+Briefly tap it again: the display should return at the same parent-limited
+brightness. While dark, confirm L/R still change tracks, volume/mute work,
+face buttons and D-pad neither act nor wake the display, and the Home rocker
+still exits and restores the screen. The legacy exit chord should remain
+available. Exit music and confirm the display is on.
+
+Do not hold the power switch during this brief-toggle review: a hold of at least
+1.5 seconds deliberately invokes Blue's currently configured suspend action.
+Long-hold behavior has automated policy coverage but has not been physically
+tested in this deployment. Do not leave Blue pocketed or suspended.
 
 ## Phase 5 handoff
 

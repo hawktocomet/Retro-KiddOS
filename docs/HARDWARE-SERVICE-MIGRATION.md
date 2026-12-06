@@ -121,3 +121,35 @@ The original daemon was not removed from `/usr/bin`. Do not delete the retained 
 ## Current deployment boundary
 
 This migration was deployed and verified on the blue device only. A second device was not available for validation. The repository source and build are portable C++17, but GPIO numbering, mixer control IDs, input paths, and sysfs paths are hardware/firmware-specific and should be verified before deployment to another model or firmware.
+
+## Music Pocket Mode integration
+
+Phase 4.5B extends this same hardware service; it does not add another daemon
+or change global logind configuration. While the existing `MUSIC_ACTIVE`
+heartbeat lease is valid, the service locates `rk8xx_pwrkey` by evdev name and
+claims its input descriptor with `EVIOCGRAB`. The descriptor is closed on
+music exit, UI control-socket loss, session lease expiry, device disconnect,
+or service shutdown, returning normal power-key handling to logind. A brief
+press/release (under 1.5 seconds) toggles Pocket Mode. A hold of at least 1.5
+seconds requests the currently observed logind power action, `systemctl
+suspend`.
+
+Pocket Mode powers the display down via
+`/sys/class/backlight/backlight/bl_power=4`; it leaves the logical brightness
+setting alone. On restoration, the service writes the saved brightness after
+applying the current parent maximum, then writes `bl_power=0`. Existing music
+automatic dimming still uses its separate brightness path. Volume, mute, and
+the Home rocker remain in the existing service loop.
+
+The service restores brightness and unblanks on orderly shutdown and at
+startup, so the transient unit's restart after a crash clears a stale blanked
+display. A lost UI socket ends interception immediately; an abrupt UI exit is
+also bounded by the existing 20-second music heartbeat lease. Pocket Mode's
+software policy and host tests are verified. Blue hardware reports the
+`rk8xx_pwrkey` node, `KEY_POWER` capability, and `HandlePowerKey=suspend`, but
+the actual press timing and physical display-off result require owner
+acceptance; automated policy tests are not physical validation.
+
+Blue deployment record for Phase 4.5B is in
+[`PHASE4.5-HANDOFF.md`](PHASE4.5-HANDOFF.md), including the installed service
+checksum and retained pre-deploy rollback copy.

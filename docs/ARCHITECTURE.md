@@ -88,6 +88,23 @@ message. The service clamps rocker and persisted values to the configured
 maximum while leaving automatic display dimming below the normal user minimum
 available. Missing brightness policy means 100%.
 
+During an active music-screen heartbeat lease, the hardware service claims the
+dedicated `rk8xx_pwrkey` evdev node with `EVIOCGRAB`. This is scoped to the
+music session; closing the descriptor releases the key to systemd-logind, and
+the global `HandlePowerKey` setting is unchanged. A release shorter than 1.5
+seconds toggles Music Pocket Mode. A hold of 1.5 seconds requests the device's
+observed normal `suspend` action. Pocket Mode powers down the backlight through
+the backlight `bl_power` interface while keeping the logical brightness
+setting separate. Restoration writes the current parent-limited brightness
+before unblanking. The UI filters face and D-pad controls while pocketed but
+retains L/R; the hardware service continues to handle volume, mute, and Home.
+On music exit, UI socket loss, service shutdown, or session-lease expiry, the
+service restores display power and releases the power-key grab. Startup also
+restores the persisted brightness and unblanks the display after an unclean
+service failure. Physical validation of switch timing and the display's actual
+off state remains an owner acceptance check; automated policy coverage does
+not establish those hardware behaviors.
+
 Wi-Fi settings stay in the Parent Center. ConnMan retains saved credentials;
 disabling Wi-Fi changes the radio preference only. Release provisioning seeds
 `wifi-enabled.conf` to disabled. The startup unit applies that setting after

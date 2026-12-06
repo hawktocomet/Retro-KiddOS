@@ -39,21 +39,25 @@ parent resets that resume point.
 
 ## Dedicated music player
 
-- Now Playing: A plays/pauses; B stops and returns Home; X toggles shuffle;
-  Y toggles playlist repeat; D-pad Up opens Track Selection. D-pad Down,
-  Left, and Right do not control playback.
+- Now Playing: A plays/pauses; B has no action; X toggles shuffle; Y toggles
+  playlist repeat; START opens Track Selection. The D-pad does not seek.
 - Now Playing and Track Selection: L/R select the previous/next playing track.
-- Track Selection: D-pad moves through the artwork grid; A selects and plays
-  the highlighted track; B returns to Now Playing without changing the track.
-- B from Now Playing saves the selected track and position before returning
-  Home.
+- Track Selection is a vertical artwork list. Up/Down navigates; A selects and
+  starts that track from the beginning; B returns to Now Playing without
+  changing the track. Playback continues while the list is open.
+- The Home rocker inward hold and the deliberate legacy exit chord stop music
+  and return Home. B does not exit Now Playing.
 - Hardware volume, mute, brightness, and Home controls remain owned by KiddOS.
 - Shuffle is off and whole-playlist repeat is on by default; each playlist
   remembers its own settings in KiddOS music state. Existing global music
   options seed a playlist that has no saved player preferences. Repeat off
   returns Home when the playlist ends.
-- The Home rocker inward hold stops playback and returns Home. Pocket
-  screen-off playback is deferred; existing automatic dimming remains.
+- During an active music session, a brief power-switch press toggles Pocket
+  Mode. It uses the backlight power control while playback continues. L/R,
+  volume, mute, and the Home rocker remain active; face buttons and D-pad are
+  ignored and do not wake the display. A 1.5-second hold invokes the observed
+  logind suspend action. Outside music, normal logind power handling is
+  unchanged. Physical Pocket Mode acceptance remains pending.
 
 ## System menu
 
@@ -70,5 +74,5 @@ audio, mute, and the Home hold.
 The installed firmware has readable candidate cores for all seven supported
 Phase 3 platform groups. Physical button mapping, stretch, save-state behavior,
 and game compatibility for the newly enabled cores remain pending owner review.
-The power key still uses normal system suspend outside the music player; no
-music-only screen-off interception was deployed.
+The power key uses its normal logind handling outside the active music player;
+music-only interception is documented above and awaits physical acceptance.
