@@ -43,4 +43,18 @@ constexpr ArtworkTileRect artworkGridTileRect(int cell) {
     }
 }
 
+// Shared Home tile badge geometry. Keep collection icons at the same
+// bottom-right inset and size as Direct Play Home tiles.
+constexpr ArtworkTileRect artworkCategoryBadgeRect(
+    const ArtworkTileRect& tile) {
+    return {tile.x + tile.width - 80,
+            tile.y + tile.height - 80, 68, 68};
+}
+
+constexpr ArtworkTileRect artworkCategoryIconRect(
+    const ArtworkTileRect& tile) {
+    const auto badge = artworkCategoryBadgeRect(tile);
+    return {badge.x + 10, badge.y + 10, 48, 48};
+}
+
 } // namespace KiddosUI

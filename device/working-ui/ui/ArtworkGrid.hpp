@@ -29,6 +29,9 @@ void drawArtworkTileSelection(SDL_Renderer* renderer,
                               const ArtworkTileRect& tile,
                               SDL_Texture* selectionFrame,
                               bool selected);
+void drawArtworkTileCategoryIcon(SDL_Renderer* renderer,
+                                 const ArtworkTileRect& tile,
+                                 SDL_Texture* categoryIcon);
 void drawArtworkGrid(SDL_Renderer* renderer,
                      SDL_Texture* const artwork[4],
                      const ArtworkTileCaption captions[4],

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 hawktocomet
 
 #include "GameProgressStore.hpp"
+#include "GameProgressTrace.hpp"
 
 #include <array>
 #include <cstdio>
@@ -126,6 +127,24 @@ bool writeFields(const std::filesystem::path& path,
 
 std::string asString(std::uint64_t value) {
     return std::to_string(value);
+}
+
+const char* modeName(ProgressMode mode) {
+    return mode == ProgressMode::FreshStart ? "fresh-start" : "resume";
+}
+
+std::string fileState(const std::filesystem::path& path) {
+    std::error_code error;
+    const bool present = std::filesystem::exists(path, error);
+    if (error) return "stat-error=" + error.message();
+    if (!present) return "missing";
+
+    const auto size = std::filesystem::file_size(path, error);
+    if (error) return "size-error=" + error.message();
+    const auto modified = std::filesystem::last_write_time(path, error);
+    if (error) return "mtime-error=" + error.message();
+    return "size=" + std::to_string(size) + " mtime_ticks=" +
+           std::to_string(modified.time_since_epoch().count());
 }
 
 } // namespace
@@ -270,22 +289,70 @@ ProgressLaunch ProgressStore::prepare(
     launch.statePath = statePathFor(rom);
     if (launch.statePath.empty()) {
         launch.preserveExistingState = true;
+        if (ProgressTrace::enabled()) {
+            std::fprintf(stderr,
+                "KiddOS progress trace: prepare rom=\"%s\" mode=%s "
+                "state=unmanaged preserve=1\n",
+                rom.c_str(), modeName(launch.mode));
+        }
         return launch;
     }
-    if (launch.mode == ProgressMode::FreshStart) return launch;
+    if (launch.mode == ProgressMode::FreshStart) {
+        if (ProgressTrace::enabled()) {
+            std::fprintf(stderr,
+                "KiddOS progress trace: prepare rom=\"%s\" id=%s "
+                "mode=%s base_state=\"%s\" auto_state=\"%s\" "
+                "metadata=\"%s\" auto_load=0 auto_save=0 preserve=0 "
+                "auto_file={%s} metadata_file={%s}\n",
+                rom.c_str(), launch.statePath.stem().c_str(),
+                modeName(launch.mode), launch.statePath.c_str(),
+                automaticStatePath(launch.statePath).c_str(),
+                metadataPath(launch.statePath.stem().string()).c_str(),
+                fileState(automaticStatePath(launch.statePath)).c_str(),
+                fileState(metadataPath(launch.statePath.stem().string())).c_str());
+        }
+        return launch;
+    }
 
     const std::string id = identity(rom);
     const auto autoState = automaticStatePath(launch.statePath);
     std::error_code error;
     const bool stateExists =
         std::filesystem::exists(autoState, error) && !error;
-    if (stateExists && !metadataMatches(id, rom, core, autoState)) {
+    const bool metadataValid = stateExists &&
+        metadataMatches(id, rom, core, autoState);
+    if (stateExists && !metadataValid) {
         launch.preserveExistingState = true;
+        if (ProgressTrace::enabled()) {
+            std::fprintf(stderr,
+                "KiddOS progress trace: prepare rom=\"%s\" id=%s "
+                "core=\"%s\" mode=%s base_state=\"%s\" "
+                "auto_state=\"%s\" metadata=\"%s\" "
+                "auto_exists=1 metadata_valid=0 auto_load=0 auto_save=0 "
+                "preserve=1 auto_file={%s} metadata_file={%s}\n",
+                rom.c_str(), id.c_str(), core.c_str(), modeName(launch.mode),
+                launch.statePath.c_str(), autoState.c_str(),
+                metadataPath(id).c_str(), fileState(autoState).c_str(),
+                fileState(metadataPath(id)).c_str());
+        }
         return launch;
     }
 
     launch.autoLoad = true;
     launch.autoSave = true;
+    if (ProgressTrace::enabled()) {
+        std::fprintf(stderr,
+            "KiddOS progress trace: prepare rom=\"%s\" id=%s "
+            "core=\"%s\" mode=%s base_state=\"%s\" "
+            "auto_state=\"%s\" metadata=\"%s\" auto_exists=%d "
+            "metadata_valid=%d auto_load=1 auto_save=1 preserve=0 "
+            "auto_file={%s} metadata_file={%s}\n",
+            rom.c_str(), id.c_str(), core.c_str(), modeName(launch.mode),
+            launch.statePath.c_str(), autoState.c_str(),
+            metadataPath(id).c_str(), stateExists ? 1 : 0,
+            metadataValid ? 1 : 0, fileState(autoState).c_str(),
+            fileState(metadataPath(id)).c_str());
+    }
     return launch;
 }
 
@@ -294,11 +361,31 @@ bool ProgressStore::recordSuccessfulExit(
     const std::filesystem::path& core,
     const ProgressLaunch& launch) const {
     if (launch.mode != ProgressMode::Resume || !launch.autoSave ||
-        launch.preserveExistingState || launch.statePath.empty())
+        launch.preserveExistingState || launch.statePath.empty()) {
+        if (ProgressTrace::enabled()) {
+            std::fprintf(stderr,
+                "KiddOS progress trace: exit-save skipped rom=\"%s\" "
+                "mode=%s auto_save=%d preserve=%d base_state=\"%s\"\n",
+                rom.c_str(), modeName(launch.mode), launch.autoSave ? 1 : 0,
+                launch.preserveExistingState ? 1 : 0,
+                launch.statePath.c_str());
+        }
         return false;
+    }
     const auto id = identity(rom);
     if (id.empty()) return false;
-    return writeMetadata(id, rom, core, automaticStatePath(launch.statePath));
+    const auto autoState = automaticStatePath(launch.statePath);
+    const bool success = writeMetadata(id, rom, core, autoState);
+    if (ProgressTrace::enabled()) {
+        std::fprintf(stderr,
+            "KiddOS progress trace: exit-save rom=\"%s\" id=%s "
+            "core=\"%s\" auto_state=\"%s\" metadata=\"%s\" "
+            "metadata_written=%d auto_file={%s} metadata_file={%s}\n",
+            rom.c_str(), id.c_str(), core.c_str(), autoState.c_str(),
+            metadataPath(id).c_str(), success ? 1 : 0,
+            fileState(autoState).c_str(), fileState(metadataPath(id)).c_str());
+    }
+    return success;
 }
 
 bool ProgressStore::resetAutomaticResumePoint(
@@ -306,21 +393,74 @@ bool ProgressStore::resetAutomaticResumePoint(
     const auto id = identity(rom);
     if (id.empty()) return false;
     const auto automaticState = automaticStatePath(statePathFor(rom));
+    const auto metadata = metadataPath(id);
+    if (ProgressTrace::enabled()) {
+        std::fprintf(stderr,
+            "KiddOS progress trace: reset begin rom=\"%s\" id=%s "
+            "auto_state=\"%s\" metadata=\"%s\" "
+            "auto_before={%s} metadata_before={%s}\n",
+            rom.c_str(), id.c_str(), automaticState.c_str(),
+            metadata.c_str(), fileState(automaticState).c_str(),
+            fileState(metadata).c_str());
+    }
     std::error_code error;
     std::filesystem::create_directories(configRoot_, error);
-    if (error) return false;
+    if (error) {
+        if (ProgressTrace::enabled()) {
+            std::fprintf(stderr,
+                "KiddOS progress trace: reset mkdir path=\"%s\" "
+                "error=%s\n",
+                configRoot_.c_str(), error.message().c_str());
+        }
+        return false;
+    }
     bool success = true;
-    for (const auto& path : {automaticState, metadataPath(id)}) {
+    bool stateRemoved = false;
+    bool metadataRemoved = false;
+    for (const auto& path : {automaticState, metadata}) {
         error.clear();
         const bool present = std::filesystem::exists(path, error);
         if (error) {
             success = false;
+            if (ProgressTrace::enabled()) {
+                std::fprintf(stderr,
+                    "KiddOS progress trace: reset inspect path=\"%s\" "
+                    "error=%s\n",
+                    path.c_str(), error.message().c_str());
+            }
             continue;
         }
-        if (!present) continue;
+        if (!present) {
+            if (ProgressTrace::enabled()) {
+                std::fprintf(stderr,
+                    "KiddOS progress trace: reset remove path=\"%s\" "
+                    "attempted=0 reason=absent\n",
+                    path.c_str());
+            }
+            continue;
+        }
 
         const bool removed = std::filesystem::remove(path, error);
         if (error || !removed) success = false;
+        if (removed && path == automaticState) stateRemoved = true;
+        if (removed && path == metadata) metadataRemoved = true;
+        if (ProgressTrace::enabled()) {
+            std::fprintf(stderr,
+                "KiddOS progress trace: reset remove path=\"%s\" "
+                "attempted=1 removed=%d error=%s after={%s}\n",
+                path.c_str(), removed ? 1 : 0,
+                error ? error.message().c_str() : "none",
+                fileState(path).c_str());
+        }
+    }
+    if (ProgressTrace::enabled()) {
+        std::fprintf(stderr,
+            "KiddOS progress trace: reset end rom=\"%s\" id=%s "
+            "auto_removed=%d metadata_removed=%d result=%s "
+            "auto_after={%s} metadata_after={%s}\n",
+            rom.c_str(), id.c_str(), stateRemoved ? 1 : 0,
+            metadataRemoved ? 1 : 0, success ? "success" : "failure",
+            fileState(automaticState).c_str(), fileState(metadata).c_str());
     }
     return success;
 }

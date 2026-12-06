@@ -518,6 +518,12 @@ void drawCollectionHeader(UI& ui, const char* category,
     }
 }
 
+void drawHomeCollectionHeader(UI& ui) {
+    // Choose & Play collections share Home's header only. Subheadings,
+    // pagination text, and extra hints crowd the existing tile layout.
+    drawKiddosHeader(ui);
+}
+
 void beginArtworkPageTransition(UI& ui, int direction) {
     if (direction != -1 && direction != 1) return;
     ui.artworkTransitionDirection = direction;

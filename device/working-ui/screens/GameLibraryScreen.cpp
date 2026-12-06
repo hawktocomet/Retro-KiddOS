@@ -18,8 +18,7 @@ void drawUI(UI& ui, int selected) {
     const int pageStart = ui.mediaBrowser
         ? ui.mediaBrowser->games.scrollOffset : 0;
     const int slide = artworkPageOffset(ui);
-    drawCollectionHeader(ui, "GAMES", pageStart,
-                         static_cast<int>(games.size()));
+    drawHomeCollectionHeader(ui);
     KiddosUI::drawArtworkGrid(r, ui.images, nullptr, pageStart,
         static_cast<int>(games.size()), selected, ui.homeSelectionFrame,
         slide);

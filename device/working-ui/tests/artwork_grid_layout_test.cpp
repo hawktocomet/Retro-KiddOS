@@ -23,6 +23,12 @@ int main() {
     }
     const auto invalid = artworkGridTileRect(4);
     assert(invalid.width == 0 && invalid.height == 0);
+    const auto badge = KiddosUI::artworkCategoryBadgeRect(a);
+    const auto icon = KiddosUI::artworkCategoryIconRect(a);
+    assert(badge.x == 274 && badge.y == 312 &&
+           badge.width == 68 && badge.height == 68);
+    assert(icon.x == 284 && icon.y == 322 &&
+           icon.width == 48 && icon.height == 48);
     assert(KiddosUI::kArtworkPageTransitionMs == 130);
     assert(KiddosUI::artworkPageTransitionOffset(1, 100, 100) == 56);
     assert(KiddosUI::artworkPageTransitionOffset(1, 100, 165) == 28);

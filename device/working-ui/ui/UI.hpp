@@ -98,6 +98,7 @@ void drawCollectionHeader(UI& ui, const char* category,
                           int firstIndex, int itemCount,
                           const char* backHint = "B HOME",
                           bool showNavigationHints = true);
+void drawHomeCollectionHeader(UI& ui);
 void beginArtworkPageTransition(UI& ui, int direction);
 int artworkPageOffset(const UI& ui);
 void drawSimplePanel(SDL_Renderer* renderer);

@@ -4,6 +4,7 @@
 #include "GameLauncher.hpp"
 #include "GamePlatform.hpp"
 #include "GameProgressStore.hpp"
+#include "GameProgressTrace.hpp"
 #include "GameAssistanceStore.hpp"
 #include "GameLaunchProfile.hpp"
 
@@ -38,8 +39,74 @@ constexpr const char* PROFILE_DIR =
     "/storage/.config/kiddos/retroarch";
 constexpr const char* HANDHELD_SHADER =
     "/storage/.config/kiddos/retroarch/handheld-lcd.glslp";
+constexpr const char* PROGRESS_TRACE_MARKER =
+    KiddosGames::ProgressTrace::kMarkerPath;
 
 constexpr auto CHORD_WINDOW = std::chrono::milliseconds(1500);
+
+std::string configValue(const std::string& path, const char* key) {
+    std::ifstream input(path);
+    std::string line;
+    while (std::getline(input, line)) {
+        const auto equal = line.find('=');
+        if (equal == std::string::npos) continue;
+        std::string name = line.substr(0, equal);
+        name.erase(0, name.find_first_not_of(" \t"));
+        const auto nameEnd = name.find_last_not_of(" \t");
+        if (nameEnd != std::string::npos) name.erase(nameEnd + 1);
+        if (name != key) continue;
+
+        std::string value = line.substr(equal + 1);
+        const auto first = value.find_first_not_of(" \t\r\n");
+        if (first == std::string::npos) return {};
+        value.erase(0, first);
+        const auto last = value.find_last_not_of(" \t\r\n");
+        value.erase(last + 1);
+        return value;
+    }
+    return "<unset>";
+}
+
+void logProgressConfig(const char* label, const std::string& path) {
+    if (!KiddosGames::ProgressTrace::enabled()) return;
+    std::fprintf(stderr,
+        "KiddOS progress trace: %s config=\"%s\" "
+        "savestate_directory=%s sort_savestates_enable=%s "
+        "savestate_auto_index=%s savestate_auto_load=%s "
+        "savestate_auto_save=%s savefile_directory=%s "
+        "config_directory=%s config_save_on_exit=%s\n",
+        label, path.c_str(),
+        configValue(path, "savestate_directory").c_str(),
+        configValue(path, "sort_savestates_enable").c_str(),
+        configValue(path, "savestate_auto_index").c_str(),
+        configValue(path, "savestate_auto_load").c_str(),
+        configValue(path, "savestate_auto_save").c_str(),
+        configValue(path, "savefile_directory").c_str(),
+        configValue(path, "config_directory").c_str(),
+        configValue(path, "config_save_on_exit").c_str());
+}
+
+void logRetroArchCommandLine(pid_t child) {
+    if (!KiddosGames::ProgressTrace::enabled()) return;
+    const std::string path = "/proc/" + std::to_string(child) + "/cmdline";
+    for (int attempt = 0; attempt < 30; ++attempt) {
+        std::ifstream input(path, std::ios::binary);
+        std::string commandLine((std::istreambuf_iterator<char>(input)),
+                                std::istreambuf_iterator<char>());
+        if (!commandLine.empty()) {
+            for (auto& character : commandLine)
+                if (character == '\0') character = ' ';
+            std::fprintf(stderr,
+                "KiddOS progress trace: process pid=%ld argv=%s\n",
+                static_cast<long>(child), commandLine.c_str());
+            return;
+        }
+        usleep(10000);
+    }
+    std::fprintf(stderr,
+        "KiddOS progress trace: process pid=%ld cmdline-unavailable\n",
+        static_cast<long>(child));
+}
 
 int openGamepadEventDevice() {
     DIR* dir = opendir("/dev/input");
@@ -293,6 +360,32 @@ bool launchGame(const Game& game,
         return false;
     }
 
+    const bool progressTrace =
+        KiddosGames::ProgressTrace::enabled();
+    if (progressTrace) {
+        const auto autoState =
+            std::filesystem::path(progress.statePath.string() + ".auto");
+        std::fprintf(stderr,
+            "KiddOS progress trace: launcher game=\"%s\" platform=%s "
+            "rom=\"%s\" core=\"%s\" identity=%s mode=%s "
+            "base_state=\"%s\" automatic_state=\"%s\"\n",
+            game.name.c_str(), game.platform.c_str(), game.rom.c_str(),
+            core.c_str(), progress.statePath.stem().c_str(),
+            progress.mode == KiddosGames::ProgressMode::FreshStart
+                ? "fresh-start" : "resume",
+            progress.statePath.c_str(), autoState.c_str());
+        logProgressConfig("base", CONFIG);
+        logProgressConfig("runtime-overlay", runtimeProfile);
+        std::fprintf(stderr,
+            "KiddOS progress trace: exec program=%s config=%s "
+            "appendconfig=%s shader=%s savestate=%s core=%s rom=%s "
+            "verbose=%d HOME=%s\n",
+            RETROARCH, CONFIG, runtimeProfile.c_str(), HANDHELD_SHADER,
+            progress.statePath.c_str(), core.c_str(), game.rom.c_str(),
+            access(PROGRESS_TRACE_MARKER, R_OK) == 0 ? 1 : 0,
+            std::getenv("HOME") ? std::getenv("HOME") : "<unset>");
+    }
+
     const int gamepadFd = openGamepadEventDevice();
 
     std::printf("KiddOS: launching %s (%s, %s)\n",
@@ -309,14 +402,26 @@ bool launchGame(const Game& game,
         if (setenv("ALSA_CONFIG_PATH", ALSA_CONFIG, 1) != 0)
             _exit(126);
 
-        execl(RETROARCH, "retroarch",
-              "--config", CONFIG,
-              "--appendconfig", runtimeProfile.c_str(),
-              "--set-shader", HANDHELD_SHADER,
-              "--savestate", progress.statePath.c_str(),
-              "-L", core.c_str(),
-              game.rom.c_str(),
-              static_cast<char*>(nullptr));
+        if (KiddosGames::ProgressTrace::enabled()) {
+            execl(RETROARCH, "retroarch",
+                  "--config", CONFIG,
+                  "--appendconfig", runtimeProfile.c_str(),
+                  "--set-shader", HANDHELD_SHADER,
+                  "--savestate", progress.statePath.c_str(),
+                  "--verbose",
+                  "-L", core.c_str(),
+                  game.rom.c_str(),
+                  static_cast<char*>(nullptr));
+        } else {
+            execl(RETROARCH, "retroarch",
+                  "--config", CONFIG,
+                  "--appendconfig", runtimeProfile.c_str(),
+                  "--set-shader", HANDHELD_SHADER,
+                  "--savestate", progress.statePath.c_str(),
+                  "-L", core.c_str(),
+                  game.rom.c_str(),
+                  static_cast<char*>(nullptr));
+        }
 
         std::perror("KiddOS: exec RetroArch");
         _exit(127);
@@ -331,6 +436,8 @@ bool launchGame(const Game& game,
         std::perror("KiddOS: fork for RetroArch");
         return false;
     }
+
+    logRetroArchCommandLine(child);
 
     bool selectDown = false;
     bool startDown = false;
@@ -436,6 +543,18 @@ bool launchGame(const Game& game,
 
     if (requestedExit)
         stopRetroArch(child, status, childReaped);
+
+    if (progressTrace) {
+        std::fprintf(stderr,
+            "KiddOS progress trace: launcher exit game=\"%s\" "
+            "rom=\"%s\" requested_exit=%d reaped=%d wait_status=%d "
+            "normal_exit=%d exit_code=%d signaled=%d signal=%d\n",
+            game.name.c_str(), game.rom.c_str(), requestedExit ? 1 : 0,
+            childReaped ? 1 : 0, status, WIFEXITED(status) ? 1 : 0,
+            WIFEXITED(status) ? WEXITSTATUS(status) : -1,
+            WIFSIGNALED(status) ? 1 : 0,
+            WIFSIGNALED(status) ? WTERMSIG(status) : 0);
+    }
 
     std::error_code removeError;
     std::filesystem::remove(runtimeProfile, removeError);

@@ -12,8 +12,7 @@ void drawMovies(UI& ui) {
     const auto& movieList = KiddosServices::movies();
     const int pageStart = ui.mediaBrowser->movies.scrollOffset;
     const int slide = artworkPageOffset(ui);
-    drawCollectionHeader(ui, "MOVIES", pageStart,
-                         static_cast<int>(movieList.size()));
+    drawHomeCollectionHeader(ui);
     KiddosUI::drawArtworkGrid(r, ui.movieImages, nullptr, pageStart,
         static_cast<int>(movieList.size()),
         ui.mediaBrowser->movies.selectedRow, ui.homeSelectionFrame, slide);

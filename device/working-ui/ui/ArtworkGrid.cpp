@@ -139,6 +139,16 @@ void drawArtworkTileSelection(SDL_Renderer* renderer,
     SDL_RenderDrawRect(renderer, &frame);
 }
 
+void drawArtworkTileCategoryIcon(SDL_Renderer* renderer,
+                                 const ArtworkTileRect& tile,
+                                 SDL_Texture* categoryIcon) {
+    if (!renderer || !categoryIcon) return;
+    const auto badge = toSDLRect(artworkCategoryBadgeRect(tile));
+    drawRoundedBadge(renderer, badge, 17);
+    const auto icon = toSDLRect(artworkCategoryIconRect(tile));
+    SDL_RenderCopy(renderer, categoryIcon, nullptr, &icon);
+}
+
 void drawArtworkGrid(SDL_Renderer* renderer,
                      SDL_Texture* const artwork[4],
                      const ArtworkTileCaption captions[4],
@@ -166,15 +176,9 @@ void drawArtworkGridCategoryIcons(SDL_Renderer* renderer,
     for (int cell = 0; cell < kArtworkGridPageSize; ++cell) {
         const int index = firstIndex + cell;
         if (index < 0 || index >= itemCount) continue;
-        const ArtworkTileRect tile = artworkGridTileRect(cell);
-        const SDL_Rect badge{
-            tile.x + horizontalOffset + tile.width - 80,
-            tile.y + 12,
-            68, 68
-        };
-        drawRoundedBadge(renderer, badge, 17);
-        const SDL_Rect icon{badge.x + 10, badge.y + 10, 48, 48};
-        SDL_RenderCopy(renderer, categoryIcon, nullptr, &icon);
+        ArtworkTileRect tile = artworkGridTileRect(cell);
+        tile.x += horizontalOffset;
+        drawArtworkTileCategoryIcon(renderer, tile, categoryIcon);
     }
 }
 
