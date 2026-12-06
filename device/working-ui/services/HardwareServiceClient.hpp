@@ -25,6 +25,10 @@ public:
         sendMessage("RELOAD_AUDIO");
     }
 
+    void reloadBrightnessSettings() const noexcept {
+        sendMessage("RELOAD_BRIGHTNESS");
+    }
+
 private:
     static void sendMessage(const char* message) noexcept {
         const int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);

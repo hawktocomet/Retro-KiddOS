@@ -17,6 +17,11 @@ struct WifiReading {
     bool powered = false;
 };
 
+struct WifiInterfaceInfo {
+    std::string ipAddress;
+    std::string macAddress;
+};
+
 enum class WifiScanError {
     None,
     StartFailed,
@@ -49,6 +54,9 @@ enum class WifiConnectionResult {
 
 WifiReading readWifiStatus();
 bool setWifiPower(bool enabled);
+WifiInterfaceInfo readWifiInterfaceInfo();
+bool forgetWifiNetwork(const std::string& helperPath,
+                       const std::string& servicePath);
 
 WifiScanResult loadWifiNetworks(const std::string& helperPath, bool scan);
 

@@ -6,6 +6,7 @@
 
 #include "BrightnessPolicy.hpp"
 #include "BrightnessSettingsStore.hpp"
+#include "BrightnessLimitStore.hpp"
 #include "MusicScreenTimeoutPolicy.hpp"
 #include "../shared/HomeGesturePolicy.hpp"
 #include "../shared/HardwareControlProtocol.hpp"
@@ -169,8 +170,27 @@ int main(int argc, char** argv) {
         std::printf("Normalized legacy brightness to %d%%\n",
                     brightnessPercent);
 
+    kiddos::BrightnessLimitStore brightnessLimitStore;
+    int brightnessMaximumPercent = 100;
+    if (!brightnessLimitStore.loadOrDefault(brightnessMaximumPercent)) {
+        std::fprintf(stderr,
+            "Cannot load brightness maximum; refusing to replace settings\n");
+        if (apply) return 1;
+        brightnessMaximumPercent = 100;
+    }
+    const int unclampedBrightness = brightnessPercent;
+    brightnessPercent = kiddos::clampBrightnessToMaximum(
+        brightnessPercent, brightnessMaximumPercent);
+    if (apply && brightnessPercent != unclampedBrightness &&
+        !brightnessStore.save(brightnessPercent)) {
+        std::fprintf(stderr,
+            "Cannot persist brightness clamped to the configured maximum\n");
+        return 1;
+    }
+
     std::printf("KiddOS hardware service: mode=%s, brightness=%d/%d\n",
-                apply ? "APPLY" : "OBSERVE ONLY", brightnessPercent, 100);
+                apply ? "APPLY" : "OBSERVE ONLY", brightnessPercent,
+                brightnessMaximumPercent);
 
     kiddos::VolumeController volume;
     const bool volume_ready = volume.initialize(apply);
@@ -217,6 +237,7 @@ int main(int argc, char** argv) {
         std::fflush(stdout);
     };
     auto writeBacklight = [&](int percent, const char* reason) {
+        percent = std::min(percent, brightnessMaximumPercent);
         const int value = kiddos::brightnessPercentToHardware(
             percent, hardwareMaximum);
         if (!apply) {
@@ -255,16 +276,18 @@ int main(int argc, char** argv) {
             const int next = kiddos::adjustBrightness(
                 brightnessPercent,
                 static_cast<unsigned int>(brightnessButton));
-            if (next != brightnessPercent &&
-                (!apply || brightnessStore.save(next))) {
-                brightnessPercent = next;
+            const int limited = kiddos::clampBrightnessToMaximum(
+                next, brightnessMaximumPercent);
+            if (limited != brightnessPercent &&
+                (!apply || brightnessStore.save(limited))) {
+                brightnessPercent = limited;
                 brightnessChanged = true;
                 std::printf("Brightness setting: %d%%\n", brightnessPercent);
                 char message[48];
                 std::snprintf(message, sizeof(message), "BRIGHTNESS %d",
                               brightnessPercent);
                 (void)KiddosControl::sendUiMessage(message);
-            } else if (next != brightnessPercent) {
+            } else if (limited != brightnessPercent) {
                 std::fprintf(stderr,
                     "Could not persist brightness selection; keeping %d%%\n",
                     brightnessPercent);
@@ -355,6 +378,27 @@ int main(int argc, char** argv) {
                         std::fprintf(stderr,
                             "Could not reload parent audio policy\n");
                     }
+                } else if (std::strcmp(message, "RELOAD_BRIGHTNESS") == 0) {
+                    int maximum = brightnessMaximumPercent;
+                    if (!brightnessLimitStore.loadOrDefault(maximum)) {
+                        std::fprintf(stderr,
+                            "Could not reload brightness maximum\n");
+                        continue;
+                    }
+                    brightnessMaximumPercent = maximum;
+                    const int limited = kiddos::clampBrightnessToMaximum(
+                        brightnessPercent, brightnessMaximumPercent);
+                    if (limited != brightnessPercent) {
+                        brightnessPercent = limited;
+                        if (!brightnessStore.save(brightnessPercent))
+                            std::fprintf(stderr,
+                                "Could not persist clamped brightness setting\n");
+                        if (!timeout.screenOff())
+                            writeBacklight(brightnessPercent,
+                                           "lowered parent brightness maximum");
+                    }
+                    std::printf("Reloaded maximum brightness: %d%%\n",
+                                brightnessMaximumPercent);
                 }
             }
         }

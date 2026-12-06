@@ -2,6 +2,7 @@
 // Copyright (C) 2026 hawktocomet
 
 #include "UI.hpp"
+#include "../services/ThemeSettingsStore.hpp"
 #include "ArtworkGrid.hpp"
 #include "../services/MusicCatalog.hpp"
 #include "../services/MusicArtworkResolver.hpp"
@@ -16,6 +17,7 @@
 #include "../services/GameCatalog.hpp"
 #include "../services/BatteryService.hpp"
 #include "../services/WifiService.hpp"
+#include "../services/WifiPowerPreferenceStore.hpp"
 #include "../services/MovieCatalog.hpp"
 #include "../services/TVShowCatalog.hpp"
 
@@ -81,7 +83,7 @@ static SDL_Texture* createHomeSelectionFrame(SDL_Renderer* renderer) {
             if (coverage) {
                 const Uint8 alpha = static_cast<Uint8>(
                     (coverage * 255 + 8) / 16);
-                row[x] = SDL_MapRGBA(surface->format, 80, 190, 255, alpha);
+                row[x] = SDL_MapRGBA(surface->format, 255, 255, 255, alpha);
             }
         }
     }
@@ -139,7 +141,7 @@ static bool loadHomeIcons(UI& ui) {
                          paths[i], IMG_GetError());
             return false;
         }
-        SDL_SetTextureColorMod(ui.homeIcons[i], 80, 190, 255);
+        SDL_SetTextureColorMod(ui.homeIcons[i], 255, 255, 255);
     }
     std::fprintf(stderr, "KiddOS: All four CC0 home icons loaded\n");
     return true;
@@ -191,6 +193,10 @@ void updateWifiStatus(UI& ui) {
     ui.wifi.powerKnown = reading.powerKnown;
     if (reading.powerKnown)
         ui.wifi.powered = reading.powered;
+    const KiddosServices::WifiInterfaceInfo interfaceInfo =
+        KiddosServices::readWifiInterfaceInfo();
+    ui.wifi.ipAddress = interfaceInfo.ipAddress;
+    ui.wifi.macAddress = interfaceInfo.macAddress;
 }
 
 bool loadWifiNetworks(UI& ui, bool scan) {
@@ -314,10 +320,10 @@ void moveWifiSelection(UI& ui, int direction) {
 }
 
 void refreshWifiMenuText(UI& ui) {
-    const SDL_Color white = {245, 247, 255, 255};
-    const SDL_Color muted = {190, 195, 210, 255};
-    const SDL_Color green = {110, 230, 160, 255};
-    const SDL_Color red = {255, 115, 115, 255};
+    const SDL_Color white = ui.palette.text;
+    const SDL_Color muted = ui.palette.muted;
+    const SDL_Color green = ui.palette.success;
+    const SDL_Color red = ui.palette.error;
 
     destroyText(ui.wifiPowerLabel);
     destroyText(ui.wifiConnectionLabel);
@@ -326,10 +332,19 @@ void refreshWifiMenuText(UI& ui) {
     const char* power = !ui.wifi.powerKnown ? "WI-FI POWER: UNKNOWN" :
                         ui.wifi.powered ? "WI-FI POWER: ON" :
                                          "WI-FI POWER: OFF";
-    const char* connection =
+    int signalStrength = -1;
+    for (const auto& network : ui.wifi.networks) {
+        if (network.state == "online" || network.state == "ready") {
+            signalStrength = network.strength;
+            break;
+        }
+    }
+    std::string connection =
         ui.wifi.status == WifiStatus::Connected ? "CONNECTION: CONNECTED" :
         ui.wifi.status == WifiStatus::Disconnected ? "CONNECTION: NOT CONNECTED" :
                                                     "CONNECTION: UNKNOWN";
+    if (ui.wifi.status == WifiStatus::Connected && signalStrength >= 0)
+        connection += "   SIGNAL " + std::to_string(signalStrength) + "%";
     const char* action = ui.wifi.commandError ? "WI-FI CHANGE FAILED" :
                          !ui.wifi.powerKnown ? "WI-FI POWER UNAVAILABLE" :
                          ui.wifi.powered ? "A  TURN WI-FI OFF" :
@@ -338,7 +353,7 @@ void refreshWifiMenuText(UI& ui) {
     ui.wifiPowerLabel = makeText(ui.renderer, ui.labelFont, power,
         !ui.wifi.powerKnown ? muted : ui.wifi.powered ? green : muted);
     ui.wifiConnectionLabel = makeText(ui.renderer, ui.labelFont,
-        connection, ui.wifi.status == WifiStatus::Connected ? green : muted);
+        connection.c_str(), ui.wifi.status == WifiStatus::Connected ? green : muted);
     ui.wifiActionLabel = makeText(ui.renderer, ui.labelFont, action,
         ui.wifi.commandError ? red : white);
 }
@@ -370,6 +385,16 @@ void toggleWifiPower(UI& ui) {
 
     ui.status.lastPoll = 0;
     updateWifiStatus(ui);
+    if (!ui.wifi.commandError &&
+        (!ui.wifi.powerKnown || ui.wifi.powered != requestedPower))
+        ui.wifi.commandError = true;
+    WifiPowerPreferenceStore preference;
+    if (!ui.wifi.commandError && !preference.save(requestedPower)) {
+        (void)KiddosServices::setWifiPower(!requestedPower);
+        ui.wifi.commandError = true;
+        SDL_Delay(100);
+        updateWifiStatus(ui);
+    }
     refreshWifiMenuText(ui);
 }
 
@@ -391,8 +416,7 @@ void updateBattery(UI& ui) {
         char label[16];
         std::snprintf(label, sizeof(label), "%d%%", ui.status.batteryPercent);
         SDL_Color color = ui.status.batteryPercent <= 15
-            ? SDL_Color{255, 90, 90, 255}
-            : SDL_Color{245, 248, 255, 255};
+            ? ui.palette.error : ui.palette.text;
         ui.batteryLabel = makeText(
             ui.renderer, ui.footerFont, label, color);
     }
@@ -407,14 +431,15 @@ static int batteryStatusX(const UI& ui) {
 
 static void drawWifiStatus(UI& ui);
 
-void drawSimplePanel(SDL_Renderer* r) {
-    SDL_SetRenderDrawColor(r, 12, 18, 42, 255);
-    SDL_RenderClear(r);
+void drawSimplePanel(UI& ui) {
+    SDL_SetRenderDrawColor(ui.renderer, ui.palette.background.r,
+        ui.palette.background.g, ui.palette.background.b, 255);
+    SDL_RenderClear(ui.renderer);
 }
 
 void drawKiddosHeader(UI& ui, bool showNavigationHints) {
     SDL_Renderer* r = ui.renderer;
-    const SDL_Color muted = {155, 177, 215, 255};
+    const SDL_Color muted = ui.palette.muted;
 
     if (ui.brandingEmblem) {
         SDL_Rect emblem = {20, 20, 96, 64};
@@ -466,8 +491,8 @@ void drawCollectionHeader(UI& ui, const char* category,
     const std::string label = category ? category : "COLLECTION";
     if (ui.collectionHeaderValue != label || !ui.collectionHeader.texture) {
         destroyText(ui.collectionHeader);
-        ui.collectionHeader = makeText(ui.renderer, ui.footerFont,
-            label.c_str(), {155, 177, 215, 255});
+            ui.collectionHeader = makeText(ui.renderer, ui.footerFont,
+            label.c_str(), ui.palette.muted);
         ui.collectionHeaderValue = label;
     }
     drawText(ui.renderer, ui.collectionHeader, 360, 72);
@@ -476,7 +501,7 @@ void drawCollectionHeader(UI& ui, const char* category,
         !ui.collectionBackHint.texture) {
         destroyText(ui.collectionBackHint);
         ui.collectionBackHint = makeText(ui.renderer, ui.footerFont,
-            back.c_str(), {155, 177, 215, 255});
+            back.c_str(), ui.palette.muted);
         ui.collectionBackHintValue = back;
     }
     drawText(ui.renderer, ui.collectionBackHint, 622, 72);
@@ -499,8 +524,7 @@ void drawCollectionHeader(UI& ui, const char* category,
                 360 - width / 2 + page * (dot + gap), 85, dot, dot
             };
             const SDL_Color color = page == currentPage
-                ? SDL_Color{80, 190, 255, 255}
-                : SDL_Color{62, 77, 104, 255};
+                ? ui.palette.accent : ui.palette.panel;
             SDL_SetRenderDrawColor(renderer, color.r, color.g,
                                    color.b, color.a);
             SDL_RenderFillRect(renderer, &marker);
@@ -508,12 +532,14 @@ void drawCollectionHeader(UI& ui, const char* category,
     } else {
         constexpr int width = 72;
         const SDL_Rect track{324, 86, width, 2};
-        SDL_SetRenderDrawColor(renderer, 38, 51, 82, 255);
+        SDL_SetRenderDrawColor(renderer, ui.palette.panel.r,
+            ui.palette.panel.g, ui.palette.panel.b, 255);
         SDL_RenderFillRect(renderer, &track);
         const int markerX = track.x + (width - 12) * currentPage /
             std::max(1, pages - 1);
         const SDL_Rect marker{markerX, track.y - 1, 12, 4};
-        SDL_SetRenderDrawColor(renderer, 80, 190, 255, 255);
+        SDL_SetRenderDrawColor(renderer, ui.palette.accent.r,
+            ui.palette.accent.g, ui.palette.accent.b, 255);
         SDL_RenderFillRect(renderer, &marker);
     }
 }
@@ -545,8 +571,7 @@ void drawBattery(UI& ui) {
     const int y = 42;
 
     SDL_Color color = ui.status.batteryPercent <= 15
-        ? SDL_Color{255, 90, 90, 255}
-        : SDL_Color{155, 177, 215, 255};
+        ? ui.palette.error : ui.palette.muted;
 
     SDL_Rect outline = {x, y, 27, 14};
     SDL_Rect cap = {x + 27, y + 4, 3, 6};
@@ -563,7 +588,8 @@ void drawBattery(UI& ui) {
 
     if (ui.status.externalPower) {
         // Bright, larger charging bolt for visibility at a glance.
-        SDL_SetRenderDrawColor(r, 255, 225, 70, 255);
+        SDL_SetRenderDrawColor(r, ui.palette.warning.r,
+            ui.palette.warning.g, ui.palette.warning.b, 255);
         SDL_RenderDrawLine(r, x + 17, y + 1, x + 10, y + 8);
         SDL_RenderDrawLine(r, x + 10, y + 8, x + 15, y + 8);
         SDL_RenderDrawLine(r, x + 15, y + 8, x + 10, y + 14);
@@ -588,17 +614,18 @@ void drawHardwareNotice(UI& ui) {
 
     SDL_Renderer* renderer = ui.renderer;
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(renderer, 12, 18, 38, 232);
+    SDL_SetRenderDrawColor(renderer, ui.palette.panel.r,
+        ui.palette.panel.g, ui.palette.panel.b, 232);
     SDL_Rect background{180, 622, 360, 52};
     SDL_RenderFillRect(renderer, &background);
     drawTextAt(renderer, ui.labelFont, ui.hardwareNotice, 202, 637,
-               {245,248,255,255});
+               ui.palette.text);
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
 }
 
 static void drawWifiStatus(UI& ui) {
     SDL_Renderer* r = ui.renderer;
-    SDL_Color color = {155, 177, 215, 255};
+    SDL_Color color = ui.palette.muted;
 
     SDL_SetRenderDrawColor(r, color.r, color.g, color.b, color.a);
 
@@ -625,9 +652,134 @@ static void drawWifiStatus(UI& ui) {
     SDL_RenderFillRect(r, &dot);
 
     if (ui.wifi.status == WifiStatus::Disconnected) {
-        SDL_SetRenderDrawColor(r, 255, 90, 90, 255);
+        SDL_SetRenderDrawColor(r, ui.palette.error.r, ui.palette.error.g,
+            ui.palette.error.b, 255);
         SDL_RenderDrawLine(r, x, y, x + 18, y + 17);
     }
+}
+
+void applyUITheme(UI& ui, int themeIndex) {
+    const int nextTheme = std::clamp(themeIndex, 0, 7);
+    ui.themeIndex = nextTheme;
+    ui.palette = kiddosThemePalette(ui.themeIndex);
+    if (ui.headingFont && ui.renderer) {
+        auto replace = [&](Text& target, TTF_Font* font,
+                           const char* value, SDL_Color color) {
+            destroyText(target);
+            target = makeText(ui.renderer, font, value, color);
+        };
+        const SDL_Color text = ui.palette.text;
+        const SDL_Color muted = ui.palette.muted;
+        replace(ui.heading, ui.headingFont, "Retro KiddOS", ui.palette.accent);
+        replace(ui.subtitle, ui.footerFont, "CHOOSE A GAME", muted);
+        replace(ui.movieSubtitle, ui.footerFont, "CHOOSE A MOVIE", muted);
+        replace(ui.movieFooter, ui.footerFont,
+            "D-PAD MOVE   A PLAY   B BACK   START MENU", muted);
+        replace(ui.tvSubtitle, ui.footerFont, "CHOOSE A SHOW", muted);
+        replace(ui.tvFooter, ui.footerFont,
+            "D-PAD MOVE   A OPEN   B BACK   START MENU", muted);
+        replace(ui.musicSubtitle, ui.footerFont, "CHOOSE A SONG", muted);
+        replace(ui.musicFooter, ui.footerFont,
+            "D-PAD MOVE   A PLAY   B BACK   START MENU", muted);
+        replace(ui.musicNowPlayingSection, ui.footerFont, "NOW PLAYING", muted);
+        replace(ui.musicShuffleOn, ui.footerFont, "X SHUFFLE ON", ui.palette.success);
+        replace(ui.musicShuffleOff, ui.footerFont, "X SHUFFLE OFF", muted);
+        replace(ui.musicRepeatOn, ui.footerFont, "Y REPEAT ON", ui.palette.success);
+        replace(ui.musicRepeatOff, ui.footerFont, "Y REPEAT OFF", muted);
+        replace(ui.musicNowPlayingFooter, ui.footerFont,
+            "A PLAY/PAUSE   START TRACKS   B HOME   L/R TRACKS", muted);
+        replace(ui.homeSubtitle, ui.footerFont,
+            "CHOOSE SOMETHING TO PLAY", muted);
+        replace(ui.homeLabels[0], ui.labelFont, "GAMES", text);
+        replace(ui.homeLabels[1], ui.labelFont, "MOVIES", text);
+        replace(ui.homeLabels[2], ui.labelFont, "MUSIC", text);
+        replace(ui.homeLabels[3], ui.labelFont, "TV SHOWS", text);
+        replace(ui.homeComingSoon[0], ui.footerFont, "", muted);
+        replace(ui.homeComingSoon[1], ui.footerFont, "", muted);
+        replace(ui.footer, ui.footerFont,
+            "D-PAD  MOVE     A  SELECT     START  MENU", muted);
+        replace(ui.selectedFooter, ui.footerFont,
+            "D-PAD MOVE   A SELECT   B BACK   START MENU", muted);
+        replace(ui.actionLabels[0], ui.labelFont, "PLAY", text);
+        replace(ui.actionLabels[1], ui.labelFont, "GAME INFO", text);
+        replace(ui.infoBody, ui.labelFont,
+            "Choose Play to start this game.", muted);
+        replace(ui.menuHeading, ui.headingFont, "SYSTEM MENU", text);
+        replace(ui.menuItems[0], ui.parentLibraryFont, "Parent Mode", text);
+        replace(ui.menuItems[1], ui.parentLibraryFont, "Shut Down", text);
+        replace(ui.menuFooter, ui.footerFont, "A  SELECT     B  BACK", muted);
+        replace(ui.confirmHeading, ui.parentLibraryFont, "SHUT DOWN?", text);
+        replace(ui.confirmBody, ui.parentLibraryFont,
+            "Are you sure you want to turn off the system?", text);
+        replace(ui.pinPrompt, ui.parentLibraryFont, "ENTER PARENT PIN", text);
+        replace(ui.pinFooter, ui.footerFont,
+            "D-PAD  EDIT     A  UNLOCK     B  BACK", muted);
+        replace(ui.pinError, ui.parentLibraryFont,
+            "INCORRECT PIN - TRY AGAIN", ui.palette.error);
+        replace(ui.parentHeading, ui.headingFont, "PARENT CENTER", text);
+        replace(ui.parentFooter, ui.footerFont,
+            "UP/DOWN MOVE   A SELECT   B BACK", muted);
+        replace(ui.wifiHeading, ui.headingFont, "WI-FI SETTINGS", text);
+        replace(ui.wifiPowerLabel, ui.labelFont, "WI-FI POWER: UNKNOWN", muted);
+        replace(ui.wifiConnectionLabel, ui.labelFont,
+            "CONNECTION: UNKNOWN", muted);
+        replace(ui.wifiActionLabel, ui.labelFont,
+            "WI-FI POWER UNAVAILABLE", muted);
+        replace(ui.wifiFooter, ui.footerFont,
+            "UP/DOWN MOVE   A SELECT   B BACK", muted);
+
+        if (!ui.collectionHeaderValue.empty()) {
+            replace(ui.collectionHeader, ui.footerFont,
+                ui.collectionHeaderValue.c_str(), muted);
+        }
+        if (!ui.collectionBackHintValue.empty()) {
+            replace(ui.collectionBackHint, ui.footerFont,
+                ui.collectionBackHintValue.c_str(), muted);
+        }
+        if (ui.status.batteryPercent >= 0) {
+            char battery[16];
+            std::snprintf(battery, sizeof(battery), "%d%%",
+                          ui.status.batteryPercent);
+            replace(ui.batteryLabel, ui.footerFont, battery,
+                ui.status.batteryPercent <= 15
+                    ? ui.palette.error : ui.palette.text);
+        }
+        if (ui.mediaBrowser) {
+            refreshGameArtwork(ui);
+            updateSelectedGameText(ui, ui.mediaBrowser->games.selectedRow);
+            refreshMediaArtwork(ui);
+            if (ui.mediaBrowser->musicPlaylistIndex >= 0)
+                refreshMusicTrackArtwork(ui,
+                    ui.mediaBrowser->musicPlaylistIndex,
+                    ui.mediaBrowser->musicTracks.scrollOffset,
+                    ui.mediaBrowser->musicTracks.selectedRow);
+        }
+        refreshWifiMenuText(ui);
+        const auto& games = KiddosServices::games();
+        for (int index = 0; index < 4; ++index) {
+            if (ui.slotLabels[index].texture) {
+                const bool available = index < static_cast<int>(games.size()) &&
+                    games[static_cast<std::size_t>(index)].available;
+                const char* value = available ? "NO ARTWORK" : "EMPTY SLOT";
+                replace(ui.slotLabels[index], ui.footerFont, value, muted);
+            }
+        }
+    }
+    for (auto* texture : ui.homeIcons)
+        if (texture) SDL_SetTextureColorMod(texture, ui.palette.accent.r,
+            ui.palette.accent.g, ui.palette.accent.b);
+    for (auto* texture : ui.parentMenuIcons)
+        if (texture) SDL_SetTextureColorMod(texture, ui.palette.accent.r,
+            ui.palette.accent.g, ui.palette.accent.b);
+    if (ui.controllerMoveIcon)
+        SDL_SetTextureColorMod(ui.controllerMoveIcon, ui.palette.accent.r,
+            ui.palette.accent.g, ui.palette.accent.b);
+    if (ui.controllerSelectIcon)
+        SDL_SetTextureColorMod(ui.controllerSelectIcon, ui.palette.accent.r,
+            ui.palette.accent.g, ui.palette.accent.b);
+    if (ui.homeSelectionFrame)
+        SDL_SetTextureColorMod(ui.homeSelectionFrame, ui.palette.accent.r,
+            ui.palette.accent.g, ui.palette.accent.b);
 }
 
 void destroyText(Text& t) {
@@ -651,8 +803,7 @@ Text makeArtworkCaption(UI& ui, const std::string& source) {
         text.resize(cut);
     }
     if (text != source) text += "...";
-    return makeText(ui.renderer, ui.labelFont, text.c_str(),
-                    {245, 248, 255, 255});
+    return makeText(ui.renderer, ui.labelFont, text.c_str(), ui.palette.text);
 }
 
 bool loadMusicArtwork(UI& ui, const std::string& path) {
@@ -736,7 +887,7 @@ void closeUI(UI& ui) {
         ui.parentSlotImages[i] = nullptr;
         ui.parentSlotArtworkPaths[i].clear();
     }
-    for (int i = 0; i < 7; ++i) {
+    for (int i = 0; i < 9; ++i) {
         if (ui.parentMenuIcons[i]) SDL_DestroyTexture(ui.parentMenuIcons[i]);
     }
     for (int i = 0; i < 4; ++i) {
@@ -877,6 +1028,14 @@ void refreshMusicTrackArtwork(UI& ui, int playlistIndex,
 }
 
 bool openUI(UI& ui) {
+    ThemeSettingsStore themeStore;
+    if (!themeStore.loadOrDefault(ui.themeIndex)) {
+        ui.themeIndex = 0;
+        std::fprintf(stderr,
+            "KiddOS: theme settings unreadable; keeping Blue for this session.\n");
+    }
+    ui.palette = kiddosThemePalette(ui.themeIndex);
+    ui.themeSelection = ui.themeIndex;
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK | SDL_INIT_EVENTS) != 0) {
         std::fprintf(stderr, "KiddOS: SDL init failed: %s\n", SDL_GetError());
         return false;
@@ -944,16 +1103,18 @@ bool openUI(UI& ui) {
         return false;
     }
 
-    const char* parentIconPaths[7] = {
+    const char* parentIconPaths[9] = {
         "/storage/roms/.kiddos-ui-assets/games.png",
         "/storage/roms/.kiddos-ui-assets/movies.png",
         "/storage/roms/.kiddos-ui-assets/music.png",
         "/storage/roms/.kiddos-ui-assets/tv-shows.png",
         "/storage/roms/.kiddos-ui-assets/settings.png",
         "/storage/roms/.kiddos-ui-assets/settings.png",
-        "/storage/roms/.kiddos-ui-assets/lock.png"
+        "/storage/roms/.kiddos-ui-assets/settings.png",
+        "/storage/roms/.kiddos-ui-assets/lock.png",
+        "/storage/roms/.kiddos-ui-assets/settings.png"
     };
-    for (int i = 0; i < 7; ++i) {
+    for (int i = 0; i < 9; ++i) {
         ui.parentMenuIcons[i] =
             IMG_LoadTexture(ui.renderer, parentIconPaths[i]);
         if (!ui.parentMenuIcons[i]) {
@@ -962,7 +1123,7 @@ bool openUI(UI& ui) {
             closeUI(ui);
             return false;
         }
-        SDL_SetTextureColorMod(ui.parentMenuIcons[i], 80, 190, 255);
+        SDL_SetTextureColorMod(ui.parentMenuIcons[i], 255, 255, 255);
     }
 
     ui.headingFont = TTF_OpenFont(FONT, 38);
@@ -976,9 +1137,10 @@ bool openUI(UI& ui) {
         return false;
     }
 
-    const SDL_Color white = {245, 248, 255, 255};
-    const SDL_Color muted = {155, 177, 215, 255};
-    ui.heading = makeText(ui.renderer, ui.headingFont, "Retro KiddOS", {80, 190, 255, 255});
+    const SDL_Color white = ui.palette.text;
+    const SDL_Color muted = ui.palette.muted;
+    ui.heading = makeText(ui.renderer, ui.headingFont, "Retro KiddOS",
+                          ui.palette.accent);
     ui.subtitle = makeText(ui.renderer, ui.footerFont, "CHOOSE A GAME", muted);
     ui.movieSubtitle = makeText(ui.renderer, ui.footerFont, "CHOOSE A MOVIE", muted);
     ui.movieFooter = makeText(ui.renderer, ui.footerFont,
@@ -999,15 +1161,15 @@ bool openUI(UI& ui) {
     ui.musicNowPlayingCount = makeText(ui.renderer, ui.footerFont,
         "1 / 1", muted);
     ui.musicNowPlayingSection = makeText(ui.renderer, ui.footerFont,
-        "NOW PLAYING", {155,177,215,255});
+        "NOW PLAYING", muted);
     ui.musicShuffleOn = makeText(ui.renderer, ui.footerFont,
-        "X SHUFFLE ON", {110,230,160,255});
+        "X SHUFFLE ON", ui.palette.success);
     ui.musicShuffleOff = makeText(ui.renderer, ui.footerFont,
-        "X SHUFFLE OFF", {155,177,215,255});
+        "X SHUFFLE OFF", muted);
     ui.musicRepeatOn = makeText(ui.renderer, ui.footerFont,
-        "Y REPEAT ON", {110,230,160,255});
+        "Y REPEAT ON", ui.palette.success);
     ui.musicRepeatOff = makeText(ui.renderer, ui.footerFont,
-        "Y REPEAT OFF", {155,177,215,255});
+        "Y REPEAT OFF", muted);
     ui.musicNowPlayingFooter = makeText(ui.renderer, ui.footerFont,
         "A PLAY/PAUSE   START TRACKS   B HOME   L/R TRACKS", muted);
     ui.homeSubtitle = makeText(ui.renderer, ui.footerFont,
@@ -1041,7 +1203,7 @@ bool openUI(UI& ui) {
     ui.pinFooter = makeText(ui.renderer, ui.footerFont,
         "D-PAD  EDIT     A  UNLOCK     B  BACK", muted);
     ui.pinError = makeText(ui.renderer, ui.parentLibraryFont,
-        "INCORRECT PIN - TRY AGAIN", {255, 115, 115, 255});
+        "INCORRECT PIN - TRY AGAIN", ui.palette.error);
     ui.parentHeading = makeText(ui.renderer, ui.headingFont,
         "PARENT CENTER", white);
     ui.parentFooter = makeText(ui.renderer, ui.footerFont,
@@ -1057,7 +1219,7 @@ bool openUI(UI& ui) {
     ui.wifiFooter = makeText(ui.renderer, ui.footerFont,
         "UP/DOWN MOVE   A SELECT   B BACK", muted);
 
-    const SDL_Color slotLabelColor = {155, 177, 215, 255};
+    const SDL_Color slotLabelColor = ui.palette.muted;
     const auto& games = KiddosServices::games();
     for (int i = 0; i < 4; ++i) {
         const Game emptyGame{};
@@ -1080,5 +1242,6 @@ bool openUI(UI& ui) {
 
     std::puts("KiddOS: game artwork loading complete.");
     std::fflush(stdout);
+    applyUITheme(ui, ui.themeIndex);
     return true;
 }

@@ -64,14 +64,33 @@ def print_ui_services(services):
     for item in services:
         name = item["name"] or "Hidden network"
         security = "open" if "none" in item["security"] else "secured"
+        name = str(name).replace("\t", " ").replace("\n", " ").replace("\r", " ")
         fields = (
             item["path"],
             name,
             str(item["strength"]),
             security,
             item["state"],
+            "1" if item["favorite"] else "0",
         )
         print(chr(9).join(fields))
+
+
+def forget_service(service_path):
+    """Remove only the selected ConnMan Wi-Fi service profile."""
+    prefix = "/net/connman/service/"
+    value = str(service_path)
+    identifier = value[len(prefix):] if value.startswith(prefix) else ""
+    if not identifier.startswith("wifi_") or "/" in identifier or any(
+        char in value for char in "\r\n\t"
+    ):
+        raise ValueError("invalid Wi-Fi service path")
+    bus = dbus.SystemBus()
+    service = dbus.Interface(
+        bus.get_object("net.connman", service_path),
+        "net.connman.Service",
+    )
+    service.Remove()
 
 
 
@@ -931,6 +950,13 @@ class ConnectionCancelled(Exception):
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "forget":
+        try:
+            forget_service(sys.argv[2])
+            return 0
+        except Exception:
+            print("COULD NOT FORGET WI-FI NETWORK", file=sys.stderr)
+            return 1
     if len(sys.argv) == 3 and sys.argv[1] == "connect":
         try:
             service_path = sys.argv[2]
@@ -953,7 +979,7 @@ def main():
         "list", "scan", "ui-list", "ui-scan"
     ):
         print(
-            "Usage: wifi_helper.py list|scan|ui-list|ui-scan|connect SERVICE_PATH",
+            "Usage: wifi_helper.py list|scan|ui-list|ui-scan|connect SERVICE_PATH|forget SERVICE_PATH",
             file=sys.stderr,
         )
         return 2

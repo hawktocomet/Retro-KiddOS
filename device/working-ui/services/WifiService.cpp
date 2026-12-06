@@ -15,6 +15,11 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <thread>
+#include <ifaddrs.h>
+#include <arpa/inet.h>
+#include <net/if.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 namespace KiddosServices {
@@ -87,6 +92,67 @@ WifiReading readWifiStatus() {
     return reading;
 }
 
+WifiInterfaceInfo readWifiInterfaceInfo() {
+    WifiInterfaceInfo info;
+    ifaddrs* interfaces = nullptr;
+    if (getifaddrs(&interfaces) != 0) return info;
+    for (ifaddrs* current = interfaces; current; current = current->ifa_next) {
+        if (!current->ifa_name ||
+            std::strncmp(current->ifa_name, "wlan", 4) != 0)
+            continue;
+        if (current->ifa_addr && current->ifa_addr->sa_family == AF_INET) {
+            char address[INET_ADDRSTRLEN]{};
+            const auto* ipv4 = reinterpret_cast<const sockaddr_in*>(
+                current->ifa_addr);
+            if (inet_ntop(AF_INET, &ipv4->sin_addr, address,
+                          sizeof(address)))
+                info.ipAddress = address;
+        }
+    }
+    freeifaddrs(interfaces);
+
+    const int socketFd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (socketFd >= 0) {
+        ifreq request{};
+        std::strncpy(request.ifr_name, "wlan0", IFNAMSIZ - 1);
+        if (ioctl(socketFd, SIOCGIFHWADDR, &request) == 0) {
+            const auto* bytes = reinterpret_cast<const unsigned char*>(
+                request.ifr_hwaddr.sa_data);
+            char address[18]{};
+            std::snprintf(address, sizeof(address), "%02X:%02X:%02X:%02X:%02X:%02X",
+                bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5]);
+            info.macAddress = address;
+        }
+        close(socketFd);
+    }
+    return info;
+}
+
+bool forgetWifiNetwork(const std::string& helperPath,
+                       const std::string& servicePath) {
+    constexpr const char* prefix = "/net/connman/service/";
+    const bool validPrefix =
+        servicePath.compare(0, std::strlen(prefix), prefix) == 0;
+    const std::string identifier = validPrefix
+        ? servicePath.substr(std::strlen(prefix)) : std::string();
+    if (identifier.compare(0, 5, "wifi_") != 0 ||
+        identifier.find('/') != std::string::npos ||
+        servicePath.find_first_of("\r\n\t") != std::string::npos)
+        return false;
+    pid_t pid = fork();
+    if (pid < 0) return false;
+    if (pid == 0) {
+        execl("/usr/bin/python3", "python3", helperPath.c_str(),
+              "forget", servicePath.c_str(), static_cast<char*>(nullptr));
+        _exit(127);
+    }
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR) return false;
+    }
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
 
 WifiScanResult loadWifiNetworks(const std::string& helperPath, bool scan) {
     WifiScanResult result;
@@ -150,11 +216,13 @@ WifiScanResult loadWifiNetworks(const std::string& helperPath, bool scan) {
         WifiNetwork network;
         std::string strength;
 
+        std::string favorite;
         if (!std::getline(fields, network.path, '\t') ||
             !std::getline(fields, network.name, '\t') ||
             !std::getline(fields, strength, '\t') ||
             !std::getline(fields, network.security, '\t') ||
-            !std::getline(fields, network.state)) {
+            !std::getline(fields, network.state, '\t') ||
+            !std::getline(fields, favorite)) {
             continue;
         }
 
@@ -163,6 +231,7 @@ WifiScanResult loadWifiNetworks(const std::string& helperPath, bool scan) {
         } catch (...) {
             network.strength = 0;
         }
+        network.saved = favorite == "1";
 
         result.networks.push_back(std::move(network));
     }

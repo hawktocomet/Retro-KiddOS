@@ -45,8 +45,10 @@ set(KIDDOS_SOURCES
     services/GameLauncher.cpp
     services/GameProgressStore.cpp
     services/GameAssistanceStore.cpp
+    services/GameVisualStyleStore.cpp
     services/GameLaunchProfile.cpp
     services/BatteryService.cpp
+    services/DeviceInfoService.cpp
     services/WifiService.cpp
     services/PowerService.cpp
 )

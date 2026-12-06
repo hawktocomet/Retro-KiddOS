@@ -7,7 +7,7 @@
 
 void drawTVShows(UI& ui) {
     SDL_Renderer* r = ui.renderer;
-    drawSimplePanel(r);
+    drawSimplePanel(ui);
 
     const auto& shows = KiddosServices::tvShows();
     const int pageStart = ui.mediaBrowser->tvShows.scrollOffset;
@@ -15,9 +15,15 @@ void drawTVShows(UI& ui) {
     drawHomeCollectionHeader(ui);
     KiddosUI::drawArtworkGrid(r, ui.tvImages, nullptr, pageStart,
         static_cast<int>(shows.size()),
-        ui.mediaBrowser->tvShows.selectedRow, ui.homeSelectionFrame, slide);
+        ui.mediaBrowser->tvShows.selectedRow, ui.homeSelectionFrame, slide,
+        ui.palette.panel,
+        {ui.palette.background.r, ui.palette.background.g,
+         ui.palette.background.b, 224},
+        ui.palette.accent, ui.palette.background);
     KiddosUI::drawArtworkGridCategoryIcons(r, ui.homeIcons[3], pageStart,
-        static_cast<int>(shows.size()), slide);
+        static_cast<int>(shows.size()), slide,
+        {ui.palette.background.r, ui.palette.background.g,
+         ui.palette.background.b, 220});
     drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }

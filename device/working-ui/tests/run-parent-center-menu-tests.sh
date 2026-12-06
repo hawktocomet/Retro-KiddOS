@@ -13,6 +13,7 @@ CXX="${CXX:-g++}"
     "$SCRIPT_DIR/../app/ParentCenter.cpp" \
     "$SCRIPT_DIR/../services/GameProgressStore.cpp" \
     "$SCRIPT_DIR/../services/GameAssistanceStore.cpp" \
+    "$SCRIPT_DIR/../services/GameVisualStyleStore.cpp" \
     "$SCRIPT_DIR/../services/LibraryData.cpp" \
     -o "$TEMP_DIR/parent-center-menu-test"
 

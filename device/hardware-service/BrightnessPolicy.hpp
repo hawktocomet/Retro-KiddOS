@@ -20,6 +20,12 @@ inline int normalizeBrightness(int percent) noexcept {
                       kBrightnessMaximumPercent);
 }
 
+inline int clampBrightnessToMaximum(int percent, int maximumPercent) noexcept {
+    const int current = normalizeBrightness(percent);
+    const int maximum = normalizeBrightness(maximumPercent);
+    return std::min(current, maximum);
+}
+
 inline int hardwareBrightnessToPercent(int value,
                                        int hardwareMaximum) noexcept {
     const int maximum = std::max(1, hardwareMaximum);

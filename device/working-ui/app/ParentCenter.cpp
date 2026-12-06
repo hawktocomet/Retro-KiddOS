@@ -6,31 +6,42 @@
 #include "../services/GamePlatform.hpp"
 #include "../services/HardwareServiceClient.hpp"
 #include "../services/GameProgressTrace.hpp"
+#include "../services/ThemeSettingsStore.hpp"
 #include "../../shared/AudioPolicy.hpp"
 #include "../../shared/AudioSettingsStore.hpp"
+#include "../../hardware-service/BrightnessLimitStore.hpp"
 
 #include <algorithm>
 #include <cstdio>
 #include <system_error>
+#include <utility>
 
-namespace {
-const std::vector<std::filesystem::path> kCoreRoots = {
-    "/storage/cores", "/usr/lib/libretro"
-};
+ParentCenterController::ParentCenterController(
+    std::filesystem::path romRoot, std::filesystem::path configRoot,
+    std::vector<std::filesystem::path> coreRoots)
+    : slotsPath_(configRoot / "slots.conf"),
+      experiencePath_(configRoot / "experience.conf"),
+      romRoot_(std::move(romRoot)), configRoot_(std::move(configRoot)),
+      coreRoots_(std::move(coreRoots)),
+      progressStore_(configRoot_ / "game-progress", romRoot_,
+          "/storage/.config/retroarch/retroarch.cfg", "/usr/lib/libretro"),
+      assistanceStore_(configRoot_ / "game-assistance",
+          romRoot_ / ".kiddos/cheat-data", romRoot_),
+      visualStyleStore_(configRoot_ / "game-visual-styles.conf") {
+    if (coreRoots_.empty())
+        coreRoots_ = {"/storage/cores", "/usr/lib/libretro"};
 }
-
-ParentCenterController::ParentCenterController() = default;
 
 int ParentCenterController::menuSelection() const {
     return menuSelection_;
 }
 
 void ParentCenterController::setMenuSelection(int selection) {
-    menuSelection_ = std::clamp(selection, 0, 6);
+    menuSelection_ = std::clamp(selection, 0, 8);
 }
 
 void ParentCenterController::moveMenuSelection(int delta) {
-    menuSelection_ = (menuSelection_ + delta + 7) % 7;
+    menuSelection_ = (menuSelection_ + delta + 9) % 9;
 }
 
 ParentCenterController::MenuAction
@@ -41,7 +52,11 @@ ParentCenterController::selectedMenuAction() const {
         return MenuAction::OpenWifi;
     if (menuSelection_ == 5)
         return MenuAction::OpenAudio;
-    return MenuAction::ChangePin;
+    if (menuSelection_ == 6)
+        return MenuAction::OpenAppearance;
+    if (menuSelection_ == 7)
+        return MenuAction::ChangePin;
+    return MenuAction::OpenDeviceInfo;
 }
 
 KiddosLibrary::Category ParentCenterController::selectedCategory() const {
@@ -63,13 +78,13 @@ bool ParentCenterController::initialize() {
     ready_ = slotsReady && experienceReady;
 
     KiddosAudio::Settings audioSettings;
-    KiddosAudio::SettingsStore store;
+    KiddosAudio::SettingsStore store((configRoot_ / "audio.conf").string());
     if (store.load(audioSettings)) {
         audioMaximum_ = audioSettings.maximum;
         audioSettingsReady_ = true;
     } else {
         std::error_code audioError;
-        if (!std::filesystem::exists("/storage/.config/kiddos/audio.conf",
+        if (!std::filesystem::exists(configRoot_ / "audio.conf",
                                      audioError) && !audioError) {
             audioSettings = KiddosAudio::Settings{};
             audioSettingsReady_ = store.ensure(audioSettings);
@@ -78,11 +93,21 @@ bool ParentCenterController::initialize() {
             audioSettingsReady_ = false;
         }
     }
+    kiddos::BrightnessLimitStore brightnessStore(
+        (configRoot_ / "brightness-limit.conf").string());
+    brightnessSettingsReady_ =
+        brightnessStore.loadOrDefault(brightnessMaximum_);
+    ThemeSettingsStore themeStore(configRoot_ / "theme.conf");
+    if (!themeStore.loadOrDefault(themeIndex_))
+        themeIndex_ = 0;
     return ready_;
 }
 
 void ParentCenterController::openCategory(KiddosLibrary::Category category) {
     category_ = category;
+    approvalFilter_ = ApprovalFilter::All;
+    platformFilter_ = 0;
+    platformFilters_.clear();
     slotSelection_ = 0;
     rebuildItems();
     librarySelection_ = 0;
@@ -104,7 +129,7 @@ void ParentCenterController::moveSlot(int rowDelta, int columnDelta) {
 
 void ParentCenterController::moveLibrary(int delta) {
     const int offset = libraryItemOffset();
-    const int visibleRows = 4;
+    const int visibleRows = 3;
     const int total = static_cast<int>(items_.size()) + offset;
     librarySelection_ = std::clamp(librarySelection_ + delta, 0, total - 1);
 
@@ -130,22 +155,48 @@ bool ParentCenterController::assignSelected() {
         return false;
 
     const std::string reference = itemReference(items_[index]);
-    if (playMode() == KiddosLibrary::PlayMode::Direct) {
-        return KiddosLibrary::assign(slots_, category_, 0, reference) &&
-               persistSlots();
-    }
-
-    auto& approved = experience_.approvedItems[
-        static_cast<std::size_t>(category_)];
-    const auto found = std::find(approved.begin(), approved.end(), reference);
     const auto previous = experience_;
-    if (found == approved.end())
-        approved.push_back(reference);
-    else
-        approved.erase(found);
-    if (!persistExperience()) {
-        experience_ = previous;
-        return false;
+    const auto categoryIndex = static_cast<std::size_t>(category_);
+    auto& contentApproved = experience_.contentApproved[categoryIndex];
+    auto& approved = experience_.approvedItems[categoryIndex];
+    const bool wasApproved = std::find(contentApproved.begin(),
+        contentApproved.end(), reference) != contentApproved.end();
+
+    if (playMode() == KiddosLibrary::PlayMode::Direct) {
+        const auto previousSlots = slots_;
+        if (!wasApproved) contentApproved.push_back(reference);
+        if (std::find(approved.begin(), approved.end(), reference) ==
+            approved.end())
+            approved.push_back(reference);
+        if (!persistExperience()) {
+            experience_ = previous;
+            return false;
+        }
+        if (!KiddosLibrary::assign(slots_, category_, 0, reference) ||
+            !persistSlots()) {
+            slots_ = previousSlots;
+            experience_ = previous;
+            (void)persistExperience();
+            return false;
+        }
+    } else {
+        if (std::find(slots_[categoryIndex].begin(),
+                      slots_[categoryIndex].end(), reference) !=
+            slots_[categoryIndex].end())
+            return false;
+        if (wasApproved) {
+            contentApproved.erase(std::remove(contentApproved.begin(),
+                contentApproved.end(), reference), contentApproved.end());
+            approved.erase(std::remove(approved.begin(), approved.end(),
+                reference), approved.end());
+        } else {
+            contentApproved.push_back(reference);
+            approved.push_back(reference);
+        }
+        if (!persistExperience()) {
+            experience_ = previous;
+            return false;
+        }
     }
 
     rebuildItems();
@@ -166,10 +217,16 @@ bool ParentCenterController::clearSelectedSlot() {
         return KiddosLibrary::clear(slots_, category_, 0) && persistSlots();
     }
 
-    auto& approved = experience_.approvedItems[
-        static_cast<std::size_t>(category_)];
     const auto previous = experience_;
-    approved.clear();
+    const auto categoryIndex = static_cast<std::size_t>(category_);
+    experience_.approvedItems[categoryIndex].clear();
+    auto& contentApproved = experience_.contentApproved[categoryIndex];
+    contentApproved.erase(std::remove_if(contentApproved.begin(),
+        contentApproved.end(), [&](const std::string& reference) {
+            return std::find(slots_[categoryIndex].begin(),
+                             slots_[categoryIndex].end(), reference) ==
+                   slots_[categoryIndex].end();
+        }), contentApproved.end());
     if (!persistExperience()) {
         experience_ = previous;
         return false;
@@ -184,18 +241,10 @@ bool ParentCenterController::togglePlayMode() {
     if (!ready_) return false;
     const auto index = static_cast<std::size_t>(category_);
     const auto previous = experience_;
-    const bool enteringChoose =
-        experience_.modes[index] == KiddosLibrary::PlayMode::Direct;
     experience_.modes[index] =
-        enteringChoose
+        experience_.modes[index] == KiddosLibrary::PlayMode::Direct
             ? KiddosLibrary::PlayMode::Choose
             : KiddosLibrary::PlayMode::Direct;
-    if (enteringChoose && !slots_[index][0].empty()) {
-        auto& approved = experience_.approvedItems[index];
-        if (std::find(approved.begin(), approved.end(), slots_[index][0]) ==
-            approved.end())
-            approved.push_back(slots_[index][0]);
-    }
     if (!persistExperience()) {
         experience_ = previous;
         return false;
@@ -204,6 +253,236 @@ bool ParentCenterController::togglePlayMode() {
     librarySelection_ = 0;
     libraryScroll_ = 0;
     return true;
+}
+
+void ParentCenterController::cycleApprovalFilter(int direction) {
+    if (direction == 0) return;
+    const int count = 3;
+    int value = static_cast<int>(approvalFilter_);
+    value = (value + (direction > 0 ? 1 : count - 1)) % count;
+    approvalFilter_ = static_cast<ApprovalFilter>(value);
+    librarySelection_ = std::clamp(librarySelection_, 0,
+        static_cast<int>(items_.size()) + libraryItemOffset() - 1);
+    libraryScroll_ = 0;
+    rebuildItems();
+}
+
+void ParentCenterController::cyclePlatformFilter(int direction) {
+    if (direction == 0 || category_ != KiddosLibrary::Category::Games ||
+        platformFilters_.empty()) return;
+    const int count = static_cast<int>(platformFilters_.size());
+    platformFilter_ = (platformFilter_ +
+        (direction > 0 ? 1 : count - 1)) % count;
+    libraryScroll_ = 0;
+    rebuildItems();
+}
+
+ParentCenterController::ApprovalFilter
+ParentCenterController::approvalFilter() const { return approvalFilter_; }
+
+std::string ParentCenterController::approvalFilterName() const {
+    switch (approvalFilter_) {
+        case ApprovalFilter::All: return "ALL";
+        case ApprovalFilter::Approved: return "APPROVED";
+        case ApprovalFilter::Hidden: return "HIDDEN";
+    }
+    return "ALL";
+}
+
+std::string ParentCenterController::platformFilterName() const {
+    if (category_ != KiddosLibrary::Category::Games || platformFilters_.empty())
+        return "ALL PLATFORMS";
+    const auto index = std::clamp(platformFilter_, 0,
+        static_cast<int>(platformFilters_.size()) - 1);
+    if (index == 0) return "ALL PLATFORMS";
+    const auto* platform = KiddosGames::platformForDirectory(
+        platformFilters_[static_cast<std::size_t>(index)]);
+    return platform ? platform->title :
+        platformFilters_[static_cast<std::size_t>(index)];
+}
+
+bool ParentCenterController::itemApproved(
+    const KiddosLibrary::Item& item) const {
+    const auto& approved = experience_.contentApproved[
+        static_cast<std::size_t>(category_)];
+    const auto reference = itemReference(item);
+    return std::find(approved.begin(), approved.end(), reference) !=
+           approved.end();
+}
+
+bool ParentCenterController::bulkSetVisible(bool approved) {
+    if (!ready_) return false;
+    const auto categoryIndex = static_cast<std::size_t>(category_);
+    auto& contentApproved = experience_.contentApproved[categoryIndex];
+    auto& collection = experience_.approvedItems[categoryIndex];
+    const auto previous = experience_;
+    if (!approved) {
+        for (const auto& item : items_) {
+            const auto reference = itemReference(item);
+            if (std::find(contentApproved.begin(), contentApproved.end(),
+                          reference) != contentApproved.end() &&
+                std::find(slots_[categoryIndex].begin(),
+                          slots_[categoryIndex].end(), reference) !=
+                    slots_[categoryIndex].end())
+                return false;
+        }
+    }
+    for (const auto& item : items_) {
+        const auto reference = itemReference(item);
+        const bool current = std::find(contentApproved.begin(),
+            contentApproved.end(), reference) != contentApproved.end();
+        if (current == approved) continue;
+        if (approved) {
+            contentApproved.push_back(reference);
+            if (std::find(collection.begin(), collection.end(), reference) ==
+                    collection.end())
+                collection.push_back(reference);
+        } else {
+            contentApproved.erase(std::remove(contentApproved.begin(),
+                contentApproved.end(), reference), contentApproved.end());
+            collection.erase(std::remove(collection.begin(), collection.end(),
+                reference), collection.end());
+        }
+    }
+    if (!persistExperience()) {
+        experience_ = previous;
+        return false;
+    }
+    rebuildItems();
+    return true;
+}
+
+void ParentCenterController::cycleBulkAction() {
+    bulkActionApproves_ = !bulkActionApproves_;
+}
+
+bool ParentCenterController::bulkActionApproves() const {
+    return bulkActionApproves_;
+}
+
+bool ParentCenterController::toggleItemOrder() {
+    if (!ready_) return false;
+    auto& order = experience_.itemOrder[static_cast<std::size_t>(category_)];
+    const auto previous = experience_;
+    order = order == KiddosLibrary::ItemOrder::Alphabetical
+        ? KiddosLibrary::ItemOrder::Manual
+        : KiddosLibrary::ItemOrder::Alphabetical;
+    if (!persistExperience()) {
+        experience_ = previous;
+        return false;
+    }
+    rebuildItems();
+    return true;
+}
+
+KiddosLibrary::ItemOrder ParentCenterController::itemOrder() const {
+    return experience_.itemOrder[static_cast<std::size_t>(category_)];
+}
+
+bool ParentCenterController::openOrderEditor() {
+    orderItems_.clear();
+    orderOriginal_ = experience_.approvedItems[
+        static_cast<std::size_t>(category_)];
+    const auto& approved = orderOriginal_;
+    for (const auto& reference : approved) {
+        const auto found = std::find_if(discoveredItems_.begin(),
+            discoveredItems_.end(), [&](const auto& item) {
+                return itemReference(item) == reference;
+            });
+        if (found != discoveredItems_.end()) orderItems_.push_back(*found);
+    }
+    if (itemOrder() == KiddosLibrary::ItemOrder::Alphabetical)
+        std::sort(orderItems_.begin(), orderItems_.end(),
+            [](const auto& left, const auto& right) {
+                return left.title < right.title;
+            });
+    orderBaseline_.clear();
+    for (const auto& item : orderItems_)
+        orderBaseline_.push_back(itemReference(item));
+    orderSelection_ = 0;
+    orderScroll_ = 0;
+    orderMovePending_ = false;
+    return true;
+}
+
+void ParentCenterController::moveOrderSelection(int delta) {
+    if (orderItems_.empty() || delta == 0) return;
+    const int previous = orderSelection_;
+    if (orderMovePending_) {
+        const int next = std::clamp(orderSelection_ + delta, 0,
+            static_cast<int>(orderItems_.size()) - 1);
+        if (next != orderSelection_)
+            std::swap(orderItems_[static_cast<std::size_t>(next)],
+                      orderItems_[static_cast<std::size_t>(orderSelection_)]);
+        orderSelection_ = next;
+    } else {
+        orderSelection_ = std::clamp(orderSelection_ + delta, 0,
+            static_cast<int>(orderItems_.size()) - 1);
+    }
+    if (orderSelection_ < orderScroll_) orderScroll_ = orderSelection_;
+    if (orderSelection_ >= orderScroll_ + 5) orderScroll_ = orderSelection_ - 4;
+    (void)previous;
+}
+
+bool ParentCenterController::toggleOrderMove() {
+    if (orderItems_.empty()) return false;
+    if (!orderMovePending_) {
+        orderMovePending_ = true;
+        return true;
+    }
+    KiddosLibrary::Experience previous = experience_;
+    auto& approved = experience_.approvedItems[
+        static_cast<std::size_t>(category_)];
+    approved.clear();
+    for (const auto& item : orderItems_) approved.push_back(itemReference(item));
+    for (const auto& reference : orderOriginal_)
+        if (std::find(approved.begin(), approved.end(), reference) ==
+            approved.end())
+            approved.push_back(reference);
+    experience_.itemOrder[static_cast<std::size_t>(category_)] =
+        KiddosLibrary::ItemOrder::Manual;
+    if (!persistExperience()) {
+        experience_ = std::move(previous);
+        return false;
+    }
+    orderOriginal_ = approved;
+    orderBaseline_.clear();
+    for (const auto& item : orderItems_)
+        orderBaseline_.push_back(itemReference(item));
+    orderMovePending_ = false;
+    rebuildItems();
+    return true;
+}
+
+bool ParentCenterController::cancelOrderMove() {
+    if (!orderMovePending_) return false;
+    orderItems_.clear();
+    for (const auto& reference : orderBaseline_) {
+        const auto found = std::find_if(discoveredItems_.begin(),
+            discoveredItems_.end(), [&](const auto& item) {
+                return itemReference(item) == reference;
+            });
+        if (found != discoveredItems_.end()) orderItems_.push_back(*found);
+    }
+    orderSelection_ = std::clamp(orderSelection_, 0,
+        std::max(0, static_cast<int>(orderItems_.size()) - 1));
+    orderMovePending_ = false;
+    return true;
+}
+
+int ParentCenterController::orderSelection() const { return orderSelection_; }
+int ParentCenterController::orderScroll() const { return orderScroll_; }
+bool ParentCenterController::orderMovePending() const { return orderMovePending_; }
+const std::vector<KiddosLibrary::Item>&
+ParentCenterController::orderItems() const { return orderItems_; }
+int ParentCenterController::visibleItemCount() const {
+    return static_cast<int>(items_.size());
+}
+std::string ParentCenterController::selectedItemName() const {
+    if (librarySelection_ < libraryItemOffset()) return {};
+    const int index = librarySelection_ - libraryItemOffset();
+    return index >= 0 && index < static_cast<int>(items_.size())
+        ? items_[static_cast<std::size_t>(index)].title : std::string{};
 }
 
 bool ParentCenterController::toggleMusicShuffle() {
@@ -257,7 +536,7 @@ bool ParentCenterController::moveApprovedItem(int direction) {
     librarySelection_ = libraryItemOffset() + static_cast<int>(targetIndex);
     if (static_cast<int>(targetIndex) < libraryScroll_)
         libraryScroll_ = static_cast<int>(targetIndex);
-    const int visibleRows = 4;
+    const int visibleRows = 3;
     if (static_cast<int>(targetIndex) >= libraryScroll_ + visibleRows)
         libraryScroll_ = static_cast<int>(targetIndex) - visibleRows + 1;
     return true;
@@ -278,7 +557,7 @@ bool ParentCenterController::adjustAudioMaximum(int direction) {
     if (next == audioMaximum_)
         return false;
 
-    KiddosAudio::SettingsStore store;
+    KiddosAudio::SettingsStore store((configRoot_ / "audio.conf").string());
     KiddosAudio::Settings updated;
     if (!store.setMaximum(next, updated)) {
         audioSettingsReady_ = false;
@@ -288,6 +567,44 @@ bool ParentCenterController::adjustAudioMaximum(int direction) {
     audioMaximum_ = updated.maximum;
     KiddosServices::HardwareServiceClient().reloadAudioSettings();
     return true;
+}
+
+int ParentCenterController::themeIndex() const { return themeIndex_; }
+
+bool ParentCenterController::setThemeIndex(int themeIndex) {
+    if (themeIndex < 0 || themeIndex > 7) return false;
+    ThemeSettingsStore store(configRoot_ / "theme.conf");
+    if (!store.save(themeIndex)) return false;
+    themeIndex_ = themeIndex;
+    return true;
+}
+
+int ParentCenterController::brightnessMaximum() const {
+    return brightnessMaximum_;
+}
+
+bool ParentCenterController::adjustBrightnessMaximum(int direction) {
+    if (!brightnessSettingsReady_ || direction == 0) return false;
+    const int next = std::clamp(brightnessMaximum_ +
+        (direction > 0 ? 10 : -10), 10, 100);
+    if (next == brightnessMaximum_) return false;
+    kiddos::BrightnessLimitStore store(
+        (configRoot_ / "brightness-limit.conf").string());
+    if (!store.save(next)) {
+        brightnessSettingsReady_ = false;
+        return false;
+    }
+    brightnessMaximum_ = next;
+    KiddosServices::HardwareServiceClient().reloadBrightnessSettings();
+    return true;
+}
+
+int ParentCenterController::deviceSettingSelection() const {
+    return deviceSettingSelection_;
+}
+
+void ParentCenterController::setDeviceSettingSelection(int selection) {
+    deviceSettingSelection_ = std::clamp(selection, 0, 1);
 }
 
 bool ParentCenterController::openGameProgress() {
@@ -300,9 +617,12 @@ bool ParentCenterController::openGameProgress() {
         return false;
     progressGamePath_ = items_[index].path;
     progressGameCore_ = KiddosGames::installedCore(
-        kCoreRoots, items_[index].platform);
+        coreRoots_, items_[index].platform);
     progressGameName_ = items_[index].title;
     progressMode_ = progressStore_.modeFor(progressGamePath_);
+    if (!visualStyleStore_.overrideForGame(itemReference(items_[index]),
+                                    visualStyle_))
+        visualStyle_ = KiddosGames::VisualStyle::UseSystemDefault;
     progressSelection_ = progressMode_ == KiddosGames::ProgressMode::Resume
         ? 0 : 1;
     if (KiddosGames::ProgressTrace::enabled()) {
@@ -321,12 +641,24 @@ bool ParentCenterController::openGameProgress() {
 }
 
 void ParentCenterController::moveGameProgressSelection(int delta) {
-    progressSelection_ = std::clamp(progressSelection_ + delta, 0, 4);
+    progressSelection_ = std::clamp(progressSelection_ + delta, 0, 5);
 }
 
 bool ParentCenterController::applyGameProgressSelection() {
     if (progressGamePath_.empty()) return false;
     if (progressSelection_ == 3) return toggleEasyMode();
+    if (progressSelection_ == 5) {
+        const auto next = visualStyle_ ==
+                KiddosGames::VisualStyle::UseSystemDefault
+            ? KiddosGames::VisualStyle::Original
+            : KiddosGames::VisualStyle::UseSystemDefault;
+        if (!visualStyleStore_.setOverrideForGame(
+                std::filesystem::path(progressGamePath_)
+                    .lexically_relative(romRoot_).generic_string(), next))
+            return false;
+        visualStyle_ = next;
+        return true;
+    }
     if (progressSelection_ >= 2) return false;
     const auto mode = progressSelection_ == 0
         ? KiddosGames::ProgressMode::Resume
@@ -362,6 +694,11 @@ int ParentCenterController::gameProgressSelection() const {
 KiddosGames::ProgressMode
 ParentCenterController::selectedGameProgressMode() const {
     return progressMode_;
+}
+
+KiddosGames::VisualStyle
+ParentCenterController::selectedGameVisualStyle() const {
+    return visualStyle_;
 }
 
 const std::string& ParentCenterController::selectedProgressGameName() const {
@@ -468,7 +805,7 @@ int ParentCenterController::slotSelection() const { return slotSelection_; }
 int ParentCenterController::librarySelection() const { return librarySelection_; }
 int ParentCenterController::libraryScroll() const { return libraryScroll_; }
 int ParentCenterController::libraryItemOffset() const {
-    return 2;
+    return 5;
 }
 bool ParentCenterController::musicShuffle() const {
     return experience_.musicShuffle;
@@ -520,27 +857,49 @@ bool ParentCenterController::persistExperience() {
 }
 
 void ParentCenterController::rebuildItems() {
-    const auto discovered =
-        KiddosLibrary::discover(romRoot_, category_, kCoreRoots);
+    discoveredItems_ =
+        KiddosLibrary::discover(romRoot_, category_, coreRoots_);
+    std::sort(discoveredItems_.begin(), discoveredItems_.end(),
+        [](const auto& left, const auto& right) {
+            return left.title < right.title;
+        });
+    platformFilters_.clear();
+    platformFilters_.push_back("*");
+    if (category_ == KiddosLibrary::Category::Games) {
+        for (const auto& item : discoveredItems_)
+            if (std::find(platformFilters_.begin(), platformFilters_.end(),
+                          item.platform) == platformFilters_.end())
+                platformFilters_.push_back(item.platform);
+    }
+    platformFilter_ = std::clamp(platformFilter_, 0,
+        std::max(0, static_cast<int>(platformFilters_.size()) - 1));
+
     items_.clear();
-    if (playMode() == KiddosLibrary::PlayMode::Direct) {
-        items_ = discovered;
-    } else {
-        const auto& approved = experience_.approvedItems[
-            static_cast<std::size_t>(category_)];
-        for (const auto& reference : approved) {
-            const auto found = std::find_if(discovered.begin(), discovered.end(),
-                [&](const KiddosLibrary::Item& item) {
-                    return itemReference(item) == reference;
-                });
-            if (found != discovered.end()) items_.push_back(*found);
-        }
-        for (const auto& item : discovered) {
-            const auto reference = itemReference(item);
-            if (std::find(approved.begin(), approved.end(), reference) ==
-                approved.end())
-                items_.push_back(item);
-        }
+    const auto& ordered = experience_.approvedItems[
+        static_cast<std::size_t>(category_)];
+    for (const auto& item : discoveredItems_) {
+        if (approvalFilter_ == ApprovalFilter::Approved && !itemApproved(item))
+            continue;
+        if (approvalFilter_ == ApprovalFilter::Hidden && itemApproved(item))
+            continue;
+        if (category_ == KiddosLibrary::Category::Games && platformFilter_ > 0 &&
+            item.platform != platformFilters_[static_cast<std::size_t>(platformFilter_)])
+            continue;
+        items_.push_back(item);
+    }
+    if (itemOrder() == KiddosLibrary::ItemOrder::Manual) {
+        std::stable_sort(items_.begin(), items_.end(), [&](const auto& left,
+                                                           const auto& right) {
+            const auto leftPos = std::find(ordered.begin(), ordered.end(),
+                                           itemReference(left));
+            const auto rightPos = std::find(ordered.begin(), ordered.end(),
+                                            itemReference(right));
+            const bool leftApproved = leftPos != ordered.end();
+            const bool rightApproved = rightPos != ordered.end();
+            if (leftApproved != rightApproved) return leftApproved;
+            if (leftApproved) return leftPos < rightPos;
+            return left.title < right.title;
+        });
     }
     librarySelection_ = std::clamp(
         librarySelection_, 0,

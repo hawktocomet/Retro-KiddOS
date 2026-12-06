@@ -14,6 +14,7 @@
 #include "../input/MusicStartGate.hpp"
 #include "../navigation/CollectionGrid.hpp"
 #include "../services/HardwareServiceClient.hpp"
+#include "../services/DeviceInfoService.hpp"
 
 #include <SDL.h>
 #include <algorithm>
@@ -164,6 +165,20 @@ int Application::run() {
         });
 
         bool hardwareMusicActive = false;
+        std::vector<std::string> deviceInfoLines;
+        std::uint32_t deviceInfoRefreshAt = 0;
+        std::uint32_t parentLastActivity = SDL_GetTicks();
+        const auto isParentSessionScreen = [](Screen destination) {
+            return destination == PinEntry || destination == ParentCenter ||
+                destination == ParentSlots || destination == ParentLibrary ||
+                destination == ParentContentOrder || destination == ParentAudio ||
+                destination == ParentGameProgress ||
+                destination == ParentGameAssistance ||
+                destination == ConfirmGameProgressReset ||
+                destination == ParentAppearance || destination == ParentDeviceInfo ||
+                destination == WifiSettings || destination == WifiPassword ||
+                destination == ConfirmForgetWifi;
+        };
         KiddosInput::MusicStartGate musicStartGate;
         auto lastMusicHeartbeat = std::chrono::steady_clock::now();
         auto lastMusicProgressUpdate = std::chrono::steady_clock::now();
@@ -175,11 +190,13 @@ int Application::run() {
                     const bool protectedScreen =
                         screen == PinEntry || screen == ParentCenter ||
                         screen == ParentSlots || screen == ParentLibrary ||
+                        screen == ParentContentOrder ||
                         screen == ParentAudio || screen == ParentGameProgress ||
                         screen == ParentGameAssistance ||
                         screen == ConfirmGameProgressReset ||
+                        screen == ParentAppearance || screen == ParentDeviceInfo ||
                         screen == WifiSettings || screen == WifiPassword ||
-                        screen == ConfirmShutdown;
+                        screen == ConfirmForgetWifi || screen == ConfirmShutdown;
                     if (protectedScreen) {
                         ui.hardwareNotice = "USE B TO LEAVE PARENT SETTINGS";
                         ui.hardwareNoticeUntil = SDL_GetTicks() + 1600;
@@ -212,6 +229,9 @@ int Application::run() {
                 }
 
                 if (event.type == SDL_JOYBUTTONDOWN) {
+                    const bool wasParentSession = isParentSessionScreen(screen);
+                    if (wasParentSession)
+                        parentLastActivity = SDL_GetTicks();
                     const KiddosInput::Action inputAction =
                         KiddosInput::fromJoystickButton(event.jbutton.button);
                     if (inputAction == KiddosInput::Action::Start &&
@@ -236,9 +256,13 @@ int Application::run() {
                         case KiddosApp::NavigationCommand::None:
                             break;
                     }
+                    if (!wasParentSession && isParentSessionScreen(screen))
+                        parentLastActivity = SDL_GetTicks();
                 }
 
                 if (event.type == SDL_JOYHATMOTION) {
+                    if (isParentSessionScreen(screen))
+                        parentLastActivity = SDL_GetTicks();
                     navigationController.handleHat(event.jhat.value);
                 }
             }
@@ -263,6 +287,14 @@ int Application::run() {
             } else if (hardwareMusicActive) {
                 hardwareService.musicInactive();
                 hardwareMusicActive = false;
+            }
+
+            const bool parentSessionActive = isParentSessionScreen(screen);
+            if (parentSessionActive && SDL_TICKS_PASSED(
+                    SDL_GetTicks(), parentLastActivity + 5U * 60U * 1000U)) {
+                screen = Home;
+                ui.hardwareNotice = "PARENT CENTER LOCKED AFTER INACTIVITY";
+                ui.hardwareNoticeUntil = SDL_GetTicks() + 2200;
             }
 
             // The double Start+Select exit chord remains active on both music screens.
@@ -334,6 +366,10 @@ int Application::run() {
                 ui.homeChooseMode[3] = parentCenter.playModeFor(
                     KiddosLibrary::Category::TVShows) ==
                     KiddosLibrary::PlayMode::Choose;
+                ui.homeAvailable[0] = !KiddosServices::games().empty();
+                ui.homeAvailable[1] = !KiddosServices::movies().empty();
+                ui.homeAvailable[2] = !KiddosServices::musicPlaylists().empty();
+                ui.homeAvailable[3] = !KiddosServices::tvShows().empty();
 
                 ui.musicShuffleEnabled =
                     musicPlaybackController.shuffleEnabled();
@@ -366,11 +402,28 @@ int Application::run() {
                 else if (screen == ConfirmGameProgressReset)
                     drawParentGameProgressResetConfirm(ui, parentCenter);
                 else if (screen == ParentAudio)
-                    drawParentAudio(ui, parentCenter.audioMaximum());
+                    drawParentAudio(ui, parentCenter.audioMaximum(),
+                        parentCenter.brightnessMaximum(),
+                        parentCenter.deviceSettingSelection());
+                else if (screen == ParentAppearance)
+                    drawParentAppearance(ui);
+                else if (screen == ParentDeviceInfo) {
+                    const std::uint32_t now = SDL_GetTicks();
+                    if (deviceInfoLines.empty() ||
+                        SDL_TICKS_PASSED(now, deviceInfoRefreshAt)) {
+                        deviceInfoLines =
+                            KiddosServices::readDeviceInformation();
+                        deviceInfoRefreshAt = now + 30000U;
+                    }
+                    drawParentDeviceInfo(ui, deviceInfoLines);
+                } else if (screen == ParentContentOrder)
+                    drawParentContentOrder(ui, parentCenter);
                 else if (screen == WifiSettings)
                     drawWifiSettings(ui);
                 else if (screen == WifiPassword)
                     drawWifiPassword(ui);
+                else if (screen == ConfirmForgetWifi)
+                    drawWifiForgetConfirm(ui);
                 else drawShutdownConfirm(ui);
                 SDL_Delay(screen == NowPlaying ? 50 : 16);
             }

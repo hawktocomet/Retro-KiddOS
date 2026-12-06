@@ -7,7 +7,8 @@
 void drawHome(UI& ui, int selected) {
     SDL_Renderer* r = ui.renderer;
 
-    SDL_SetRenderDrawColor(r, 12, 18, 42, 255);
+    SDL_SetRenderDrawColor(r, ui.palette.background.r, ui.palette.background.g,
+        ui.palette.background.b, 255);
     SDL_RenderClear(r);
 
     drawKiddosHeader(ui);
@@ -21,7 +22,8 @@ void drawHome(UI& ui, int selected) {
         const KiddosUI::ArtworkTileRect tile =
             KiddosUI::artworkGridTileRect(i);
         KiddosUI::drawArtworkTileSurface(r, tile,
-            ui.homeChooseMode[i] ? nullptr : art[i]);
+            ui.homeChooseMode[i] ? nullptr : art[i],
+            ui.palette.background, ui.palette.panel);
 
         if (ui.homeChooseMode[i]) {
             if (ui.homeIcons[i]) {
@@ -38,11 +40,31 @@ void drawHome(UI& ui, int selected) {
 
         if (!ui.homeChooseMode[i] && ui.homeIcons[i]) {
             KiddosUI::drawArtworkTileCategoryIcon(
-                r, tile, ui.homeIcons[i]);
+                r, tile, ui.homeIcons[i],
+                {ui.palette.background.r, ui.palette.background.g,
+                 ui.palette.background.b, 220});
+        }
+
+        if (!ui.homeAvailable[i]) {
+            SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(r, ui.palette.background.r,
+                ui.palette.background.g, ui.palette.background.b, 190);
+            const SDL_Rect disabledTile{tile.x, tile.y,
+                                        tile.width, tile.height};
+            SDL_RenderFillRect(r, &disabledTile);
+            SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
+            drawTextAt(r, ui.parentLibraryFont, "EMPTY",
+                tile.x + 117, tile.y + 145, ui.palette.muted);
+            drawTextAt(r, ui.footerFont,
+                i == 0 ? "NO APPROVED GAMES" :
+                i == 1 ? "NO APPROVED MOVIES" :
+                i == 2 ? "NO APPROVED PLAYLISTS" : "NO APPROVED TV SEASONS",
+                tile.x + 18, tile.y + 185, ui.palette.muted);
         }
 
         KiddosUI::drawArtworkTileSelection(
-            r, tile, ui.homeSelectionFrame, i == selected);
+            r, tile, ui.homeSelectionFrame, i == selected,
+            ui.palette.accent);
     }
     drawHardwareNotice(ui);
     SDL_RenderPresent(r);

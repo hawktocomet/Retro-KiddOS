@@ -51,4 +51,5 @@ struct WifiNetwork {
     int strength = 0;
     std::string security;
     std::string state;
+    bool saved = false;
 };

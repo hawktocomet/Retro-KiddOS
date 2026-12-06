@@ -8,8 +8,6 @@
 
 namespace KiddosUI {
 namespace {
-constexpr SDL_Color kTileBackground{28, 38, 68, 255};
-
 void maskRoundedCorners(SDL_Renderer* renderer,
                         const SDL_Rect& rect, int radius,
                         SDL_Color cornerColor) {
@@ -36,9 +34,9 @@ SDL_Rect toSDLRect(const ArtworkTileRect& tile) {
 }
 
 void drawRoundedBadge(SDL_Renderer* renderer, const SDL_Rect& rect,
-                      int radius) {
+                      int radius, SDL_Color color) {
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-    drawArtworkRoundedFill(renderer, rect, {12, 18, 42, 220}, radius);
+    drawArtworkRoundedFill(renderer, rect, color, radius);
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
 }
 } // namespace
@@ -65,11 +63,12 @@ void drawArtworkRoundedFill(SDL_Renderer* renderer, const SDL_Rect& rect,
 void drawArtworkTileSurface(SDL_Renderer* renderer,
                             const ArtworkTileRect& tile,
                             SDL_Texture* artwork,
-                            SDL_Color cornerColor) {
+                            SDL_Color cornerColor,
+                            SDL_Color tileColor) {
     if (!renderer || tile.width <= 0 || tile.height <= 0) return;
     const SDL_Rect target = toSDLRect(tile);
-    SDL_SetRenderDrawColor(renderer, kTileBackground.r,
-        kTileBackground.g, kTileBackground.b, kTileBackground.a);
+    SDL_SetRenderDrawColor(renderer, tileColor.r,
+        tileColor.g, tileColor.b, tileColor.a);
     SDL_RenderFillRect(renderer, &target);
 
     int sourceWidth = 0;
@@ -96,13 +95,15 @@ void drawArtworkTileSurface(SDL_Renderer* renderer,
 
 void drawArtworkTileCaption(SDL_Renderer* renderer,
                             const ArtworkTileRect& tile,
-                            const ArtworkTileCaption& caption) {
+                            const ArtworkTileCaption& caption,
+                            SDL_Color panelColor) {
     if (!renderer || !caption.texture || caption.width <= 0 ||
         caption.height <= 0)
         return;
 
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(renderer, 12, 18, 42, 224);
+    SDL_SetRenderDrawColor(renderer, panelColor.r, panelColor.g,
+        panelColor.b, panelColor.a);
     const SDL_Rect panel{tile.x + 10, tile.y + tile.height - 56,
                          tile.width - 20, 44};
     SDL_RenderFillRect(renderer, &panel);
@@ -124,7 +125,8 @@ void drawArtworkTileCaption(SDL_Renderer* renderer,
 void drawArtworkTileSelection(SDL_Renderer* renderer,
                               const ArtworkTileRect& tile,
                               SDL_Texture* selectionFrame,
-                              bool selected) {
+                              bool selected,
+                              SDL_Color selectionColor) {
     if (!renderer || !selected) return;
     if (selectionFrame) {
         const SDL_Rect frame{tile.x - 10, tile.y - 10,
@@ -133,7 +135,8 @@ void drawArtworkTileSelection(SDL_Renderer* renderer,
         return;
     }
 
-    SDL_SetRenderDrawColor(renderer, 80, 190, 255, 255);
+    SDL_SetRenderDrawColor(renderer, selectionColor.r, selectionColor.g,
+        selectionColor.b, selectionColor.a);
     const SDL_Rect frame{tile.x - 4, tile.y - 4,
                          tile.width + 8, tile.height + 8};
     SDL_RenderDrawRect(renderer, &frame);
@@ -141,10 +144,11 @@ void drawArtworkTileSelection(SDL_Renderer* renderer,
 
 void drawArtworkTileCategoryIcon(SDL_Renderer* renderer,
                                  const ArtworkTileRect& tile,
-                                 SDL_Texture* categoryIcon) {
+                                 SDL_Texture* categoryIcon,
+                                 SDL_Color badgeColor) {
     if (!renderer || !categoryIcon) return;
     const auto badge = toSDLRect(artworkCategoryBadgeRect(tile));
-    drawRoundedBadge(renderer, badge, 17);
+    drawRoundedBadge(renderer, badge, 17, badgeColor);
     const auto icon = toSDLRect(artworkCategoryIconRect(tile));
     SDL_RenderCopy(renderer, categoryIcon, nullptr, &icon);
 }
@@ -154,31 +158,40 @@ void drawArtworkGrid(SDL_Renderer* renderer,
                      const ArtworkTileCaption captions[4],
                      int firstIndex, int itemCount, int selectedIndex,
                      SDL_Texture* selectionFrame,
-                     int horizontalOffset) {
+                     int horizontalOffset,
+                     SDL_Color tileColor,
+                     SDL_Color captionPanelColor,
+                     SDL_Color selectionColor,
+                     SDL_Color cornerColor) {
     if (itemCount <= 0) return;
     for (int cell = 0; cell < kArtworkGridPageSize; ++cell) {
         const int index = firstIndex + cell;
         if (index < 0 || index >= itemCount) continue;
         ArtworkTileRect tile = artworkGridTileRect(cell);
         tile.x += horizontalOffset;
-        drawArtworkTileSurface(renderer, tile, artwork[cell]);
-        if (captions) drawArtworkTileCaption(renderer, tile, captions[cell]);
+        drawArtworkTileSurface(renderer, tile, artwork[cell],
+                               cornerColor, tileColor);
+        if (captions)
+            drawArtworkTileCaption(renderer, tile, captions[cell],
+                                   captionPanelColor);
         drawArtworkTileSelection(renderer, tile, selectionFrame,
-                                 index == selectedIndex);
+                                 index == selectedIndex, selectionColor);
     }
 }
 
 void drawArtworkGridCategoryIcons(SDL_Renderer* renderer,
                                   SDL_Texture* categoryIcon,
                                   int firstIndex, int itemCount,
-                                  int horizontalOffset) {
+                                  int horizontalOffset,
+                                  SDL_Color badgeColor) {
     if (!renderer || !categoryIcon || itemCount <= 0) return;
     for (int cell = 0; cell < kArtworkGridPageSize; ++cell) {
         const int index = firstIndex + cell;
         if (index < 0 || index >= itemCount) continue;
         ArtworkTileRect tile = artworkGridTileRect(cell);
         tile.x += horizontalOffset;
-        drawArtworkTileCategoryIcon(renderer, tile, categoryIcon);
+        drawArtworkTileCategoryIcon(renderer, tile, categoryIcon,
+                                    badgeColor);
     }
 }
 

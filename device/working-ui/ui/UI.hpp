@@ -10,6 +10,7 @@
 #include <string>
 
 #include "../screens/ScreenState.hpp"
+#include "ThemePalette.hpp"
 
 struct Text {
     SDL_Texture* texture = nullptr;
@@ -29,7 +30,7 @@ struct UI {
     SDL_Texture* homeSelectionFrame = nullptr;
     SDL_Texture* controllerMoveIcon = nullptr;
     SDL_Texture* controllerSelectIcon = nullptr;
-    SDL_Texture* parentMenuIcons[7] = {};
+    SDL_Texture* parentMenuIcons[9] = {};
     SDL_Texture* movieImages[4] = {};
     SDL_Texture* tvImages[4] = {};
     SDL_Texture* musicImages[4] = {};
@@ -41,6 +42,10 @@ struct UI {
     std::uint32_t artworkTransitionStarted = 0;
     int artworkTransitionDirection = 0;
     bool homeChooseMode[4] = {};
+    bool homeAvailable[4] = {true, true, true, true};
+    int themeIndex = 0;
+    int themeSelection = 0;
+    KiddosThemePalette palette = kiddosThemePalette(0);
     Text slotLabels[4];
     Text homeLabels[4];
     Text homeComingSoon[2];
@@ -56,6 +61,7 @@ struct UI {
     SDL_Texture* musicArtwork = nullptr;
     double musicProgress = 0.0;
     bool musicProgressKnown = false;
+    int themedMusicResources = -1;
     bool musicShuffleEnabled = false;
     bool musicRepeatEnabled = true;
     SDL_Texture* parentLibraryImages[4] = {};
@@ -101,7 +107,7 @@ void drawCollectionHeader(UI& ui, const char* category,
 void drawHomeCollectionHeader(UI& ui);
 void beginArtworkPageTransition(UI& ui, int direction);
 int artworkPageOffset(const UI& ui);
-void drawSimplePanel(SDL_Renderer* renderer);
+void drawSimplePanel(UI& ui);
 
 bool openUI(UI& ui);
 void closeUI(UI& ui);
@@ -142,7 +148,13 @@ void drawPinEntry(UI& ui, const char* digits, int position, bool error);
 class ParentCenterController;
 
 void drawParentCenter(UI& ui, int selected);
-void drawParentAudio(UI& ui, int maximum);
+void drawParentAudio(UI& ui, int volumeMaximum, int brightnessMaximum,
+                     int selectedSetting);
+void drawParentAppearance(UI& ui);
+void drawParentDeviceInfo(UI& ui, const std::vector<std::string>& lines);
+void drawParentContentOrder(UI& ui,
+                            const ParentCenterController& parentCenter);
+void applyUITheme(UI& ui, int themeIndex);
 void drawParentSlots(UI& ui, const ParentCenterController& parentCenter);
 void drawParentLibrary(UI& ui, const ParentCenterController& parentCenter);
 void drawParentGameProgress(UI& ui,
@@ -153,3 +165,4 @@ void drawParentGameProgressResetConfirm(
     UI& ui, const ParentCenterController& parentCenter);
 void drawWifiSettings(UI& ui);
 void drawWifiPassword(UI& ui);
+void drawWifiForgetConfirm(UI& ui);

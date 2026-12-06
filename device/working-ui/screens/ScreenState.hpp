@@ -30,6 +30,8 @@ struct WifiState {
     bool needsPassword = false;
 
     WifiStatus status = WifiStatus::Unknown;
+    std::string ipAddress;
+    std::string macAddress;
     bool powered = false;
     bool powerKnown = false;
     bool commandError = false;

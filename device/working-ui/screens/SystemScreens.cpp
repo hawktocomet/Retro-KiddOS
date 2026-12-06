@@ -30,7 +30,7 @@ static void drawSystemRoundedRect(SDL_Renderer* r, const SDL_Rect& rect,
 
 void drawSystemMenu(UI& ui, int selected) {
     SDL_Renderer* r = ui.renderer;
-    drawSimplePanel(r);
+    drawSimplePanel(ui);
     drawKiddosHeader(ui);
     drawText(r, ui.menuHeading, 360, 175);
 
@@ -38,9 +38,9 @@ void drawSystemMenu(UI& ui, int selected) {
         const SDL_Rect item = {32, 270 + i * 112, 656, 88};
 
         if (i == selected) {
-            SDL_SetRenderDrawColor(r, 42, 58, 88, 255);
+            SDL_SetRenderDrawColor(r, ui.palette.selection.r, ui.palette.selection.g, ui.palette.selection.b, 255);
         } else {
-            SDL_SetRenderDrawColor(r, 28, 38, 68, 255);
+            SDL_SetRenderDrawColor(r, ui.palette.panel.r, ui.palette.panel.g, ui.palette.panel.b, 255);
         }
 
         drawSystemRoundedRect(r, item, 14);
@@ -54,7 +54,7 @@ void drawSystemMenu(UI& ui, int selected) {
 
 void drawShutdownConfirm(UI& ui) {
     SDL_Renderer* r = ui.renderer;
-    drawSimplePanel(r);
+    drawSimplePanel(ui);
     drawKiddosHeader(ui);
     drawText(r, ui.confirmHeading, 360, 205);
     drawText(r, ui.confirmBody, 360, 295);
@@ -62,12 +62,12 @@ void drawShutdownConfirm(UI& ui) {
     const SDL_Rect yes = {72, 420, 272, 104};
     const SDL_Rect cancel = {376, 420, 272, 104};
 
-    SDL_SetRenderDrawColor(r, 42, 58, 88, 255);
+    SDL_SetRenderDrawColor(r, ui.palette.selection.r, ui.palette.selection.g, ui.palette.selection.b, 255);
     drawSystemRoundedRect(r, yes, 14);
-    SDL_SetRenderDrawColor(r, 28, 38, 68, 255);
+    SDL_SetRenderDrawColor(r, ui.palette.panel.r, ui.palette.panel.g, ui.palette.panel.b, 255);
     drawSystemRoundedRect(r, cancel, 14);
 
-    const SDL_Color white = {245, 248, 255, 255};
+    const SDL_Color white = ui.palette.text;
     drawTextAt(r, ui.parentLibraryFont, "A  YES",
                yes.x + 82, yes.y + 36, white);
     drawTextAt(r, ui.parentLibraryFont, "B  CANCEL",
@@ -78,7 +78,7 @@ void drawShutdownConfirm(UI& ui) {
 
 void drawPinEntry(UI& ui, const char* digits, int position, bool error) {
     SDL_Renderer* r = ui.renderer;
-    drawSimplePanel(r);
+    drawSimplePanel(ui);
     drawKiddosHeader(ui);
     drawText(r, ui.pinPrompt, 360, 205);
 
@@ -86,15 +86,15 @@ void drawPinEntry(UI& ui, const char* digits, int position, bool error) {
         const SDL_Rect box = {136 + i * 112, 310, 88, 112};
 
         if (i == position) {
-            SDL_SetRenderDrawColor(r, 42, 58, 88, 255);
+            SDL_SetRenderDrawColor(r, ui.palette.selection.r, ui.palette.selection.g, ui.palette.selection.b, 255);
         } else {
-            SDL_SetRenderDrawColor(r, 28, 38, 68, 255);
+            SDL_SetRenderDrawColor(r, ui.palette.panel.r, ui.palette.panel.g, ui.palette.panel.b, 255);
         }
 
         drawSystemRoundedRect(r, box, 14);
 
         char digitText[2] = {digits[i], '\0'};
-        SDL_Color digitColor = {245, 248, 255, 255};
+        SDL_Color digitColor = ui.palette.text;
         SDL_Surface* digitSurface =
             TTF_RenderUTF8_Blended(ui.headingFont, digitText, digitColor);
 

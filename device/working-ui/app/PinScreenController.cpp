@@ -11,15 +11,12 @@ PinScreenController::PinScreenController(KiddosPin::PinWorkflow& workflow)
     : workflow_(workflow) {}
 
 void PinScreenController::refreshPrompt(UI& ui) {
-    constexpr SDL_Color pinWhite = {245, 248, 255, 255};
-    constexpr SDL_Color pinRed = {255, 115, 115, 255};
-
     destroyText(ui.pinPrompt);
     destroyText(ui.pinError);
     ui.pinPrompt = makeText(ui.renderer, ui.parentLibraryFont,
-                            workflow_.prompt(), pinWhite);
+                            workflow_.prompt(), ui.palette.text);
     ui.pinError = makeText(ui.renderer, ui.parentLibraryFont,
-                           workflow_.feedback(), pinRed);
+                           workflow_.feedback(), ui.palette.error);
 }
 
 void PinScreenController::beginUnlock(UI& ui) {

@@ -26,10 +26,15 @@ struct Item {
 using Slots = std::array<std::array<std::string, 4>, 4>;
 
 enum class PlayMode { Direct = 0, Choose = 1 };
+enum class ItemOrder { Alphabetical = 0, Manual = 1 };
 
 struct Experience {
     std::array<PlayMode, 4> modes{};
     std::array<std::vector<std::string>, 4> approvedItems{};
+    // Parent approval is independent of playback mode. New imports are absent
+    // from this set until a parent approves them.
+    std::array<std::vector<std::string>, 4> contentApproved{};
+    std::array<ItemOrder, 4> itemOrder{};
     bool musicShuffle = false;
     bool musicRepeatPlaylist = true;
 };

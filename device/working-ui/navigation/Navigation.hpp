@@ -20,12 +20,16 @@ enum Screen {
     ParentCenter,
     ParentSlots,
     ParentLibrary,
+    ParentContentOrder,
     ParentAudio,
+    ParentAppearance,
+    ParentDeviceInfo,
     ParentGameProgress,
     ParentGameAssistance,
     ConfirmGameProgressReset,
     WifiSettings,
     WifiPassword,
+    ConfirmForgetWifi,
     ConfirmShutdown
 };
 

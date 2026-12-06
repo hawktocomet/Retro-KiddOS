@@ -6,6 +6,7 @@
 #include "../services/LibraryData.hpp"
 #include "../services/GameProgressStore.hpp"
 #include "../services/GameAssistanceStore.hpp"
+#include "../services/GameVisualStyleStore.hpp"
 
 #include <cstddef>
 #include <filesystem>
@@ -14,7 +15,11 @@
 
 class ParentCenterController {
 public:
-    enum class MenuAction { OpenLibrary, OpenWifi, OpenAudio, ChangePin };
+    enum class MenuAction {
+        OpenLibrary, OpenWifi, OpenAudio, OpenAppearance,
+        OpenDeviceInfo, ChangePin
+    };
+    enum class ApprovalFilter { All, Approved, Hidden };
 
     int menuSelection() const;
     void setMenuSelection(int selection);
@@ -22,7 +27,10 @@ public:
     MenuAction selectedMenuAction() const;
     KiddosLibrary::Category selectedCategory() const;
 
-    ParentCenterController();
+    explicit ParentCenterController(
+        std::filesystem::path romRoot = "/storage/roms",
+        std::filesystem::path configRoot = "/storage/.config/kiddos",
+        std::vector<std::filesystem::path> coreRoots = {});
 
     bool initialize();
 
@@ -35,6 +43,27 @@ public:
     bool assignSelected();
     bool clearSelectedSlot();
     bool togglePlayMode();
+    void cycleApprovalFilter(int direction);
+    void cyclePlatformFilter(int direction);
+    ApprovalFilter approvalFilter() const;
+    std::string approvalFilterName() const;
+    std::string platformFilterName() const;
+    bool itemApproved(const KiddosLibrary::Item& item) const;
+    bool bulkSetVisible(bool approved);
+    void cycleBulkAction();
+    bool bulkActionApproves() const;
+    bool toggleItemOrder();
+    KiddosLibrary::ItemOrder itemOrder() const;
+    bool openOrderEditor();
+    void moveOrderSelection(int delta);
+    bool toggleOrderMove();
+    bool cancelOrderMove();
+    int orderSelection() const;
+    int orderScroll() const;
+    bool orderMovePending() const;
+    const std::vector<KiddosLibrary::Item>& orderItems() const;
+    int visibleItemCount() const;
+    std::string selectedItemName() const;
     bool toggleMusicShuffle();
     bool toggleMusicRepeatPlaylist();
     bool moveApprovedItem(int direction);
@@ -43,12 +72,19 @@ public:
     int libraryItemOffset() const;
     int audioMaximum() const;
     bool adjustAudioMaximum(int direction);
+    int themeIndex() const;
+    bool setThemeIndex(int themeIndex);
+    int brightnessMaximum() const;
+    bool adjustBrightnessMaximum(int direction);
+    int deviceSettingSelection() const;
+    void setDeviceSettingSelection(int selection);
     bool openGameProgress();
     void moveGameProgressSelection(int delta);
     bool applyGameProgressSelection();
     KiddosGames::ResetResumePointResult resetSelectedResumePoint();
     int gameProgressSelection() const;
     KiddosGames::ProgressMode selectedGameProgressMode() const;
+    KiddosGames::VisualStyle selectedGameVisualStyle() const;
     const std::string& selectedProgressGameName() const;
     bool toggleEasyMode();
     bool easyMode() const;
@@ -80,11 +116,11 @@ public:
 private:
     KiddosLibrary::Slots slots_{};
     KiddosLibrary::Experience experience_{};
-    const std::filesystem::path slotsPath_ =
-        "/storage/.config/kiddos/slots.conf";
-    const std::filesystem::path experiencePath_ =
-        "/storage/.config/kiddos/experience.conf";
-    const std::filesystem::path romRoot_ = "/storage/roms";
+    std::filesystem::path slotsPath_;
+    std::filesystem::path experiencePath_;
+    std::filesystem::path romRoot_;
+    std::filesystem::path configRoot_;
+    std::vector<std::filesystem::path> coreRoots_;
 
     bool ready_ = false;
     int menuSelection_ = 0;
@@ -93,13 +129,27 @@ private:
     int librarySelection_ = 0;
     int libraryScroll_ = 0;
     std::vector<KiddosLibrary::Item> items_;
+    std::vector<KiddosLibrary::Item> discoveredItems_;
+    ApprovalFilter approvalFilter_ = ApprovalFilter::All;
+    std::vector<std::string> platformFilters_;
+    int platformFilter_ = 0;
+    std::vector<KiddosLibrary::Item> orderItems_;
+    std::vector<std::string> orderOriginal_;
+    std::vector<std::string> orderBaseline_;
+    int orderSelection_ = 0;
+    int orderScroll_ = 0;
+    bool orderMovePending_ = false;
+    bool bulkActionApproves_ = true;
     KiddosGames::ProgressStore progressStore_;
     KiddosGames::GameAssistanceStore assistanceStore_;
+    KiddosGames::GameVisualStyleStore visualStyleStore_;
     std::filesystem::path progressGamePath_;
     std::filesystem::path progressGameCore_;
     std::string progressGameName_;
     int progressSelection_ = 0;
     KiddosGames::ProgressMode progressMode_ = KiddosGames::ProgressMode::Resume;
+    KiddosGames::VisualStyle visualStyle_ =
+        KiddosGames::VisualStyle::UseSystemDefault;
     KiddosGames::AssistanceFilter assistanceFilter_ =
         KiddosGames::AssistanceFilter::Recommended;
     std::vector<KiddosGames::CheatOption> assistanceCheats_;
@@ -108,6 +158,10 @@ private:
     bool assistanceAvailable_ = false;
     int audioMaximum_ = 40;
     bool audioSettingsReady_ = true;
+    int brightnessMaximum_ = 100;
+    bool brightnessSettingsReady_ = true;
+    int deviceSettingSelection_ = 0;
+    int themeIndex_ = 0;
 
     bool persistSlots();
     bool persistExperience();

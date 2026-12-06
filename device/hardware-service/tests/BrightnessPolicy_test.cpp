@@ -22,6 +22,7 @@ void check(const char* name, int actual, int expected) {
 int main() {
     using kiddos::adjustBrightness;
     using kiddos::brightnessPercentToHardware;
+    using kiddos::clampBrightnessToMaximum;
     using kiddos::hardwareBrightnessToPercent;
     using kiddos::normalizeBrightness;
 
@@ -44,6 +45,12 @@ int main() {
     check("maps hardware 51 to logical 50", hardwareBrightnessToPercent(51, 99), 50);
     check("maps hardware 61 to logical 60", hardwareBrightnessToPercent(61, 99), 60);
     check("maps legacy hardware minimum to logical 10", hardwareBrightnessToPercent(1, 99), 10);
+    check("lowering the maximum immediately clamps current brightness",
+          clampBrightnessToMaximum(80, 50), 50);
+    check("raising the maximum does not increase current brightness",
+          clampBrightnessToMaximum(40, 80), 40);
+    check("maximum and current brightness remain on supported steps",
+          clampBrightnessToMaximum(57, 49), 50);
 
     if (failures != 0) {
         std::printf("%d test(s) failed.\n", failures);

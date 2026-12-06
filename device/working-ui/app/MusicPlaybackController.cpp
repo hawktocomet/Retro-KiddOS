@@ -51,6 +51,13 @@ bool MusicPlaybackController::restoreUI(UI& ui) {
 }
 
 bool MusicPlaybackController::refreshResources(UI& ui, bool updateArtwork) {
+    if (ui.themedMusicResources != ui.themeIndex) {
+        ui.themedMusicResources = ui.themeIndex;
+        displayedTitle_.clear();
+        displayedArtist_.clear();
+        displayedTimes_.clear();
+        displayedCount_.clear();
+    }
     const auto* playlist = workflow_.currentPlaylist();
     const auto* track = workflow_.currentTrack();
     if (!playlist || !track) return false;
@@ -65,16 +72,14 @@ bool MusicPlaybackController::refreshResources(UI& ui, bool updateArtwork) {
     ui.musicShuffleEnabled = workflow_.shuffleEnabled();
     ui.musicRepeatEnabled = workflow_.repeatPlaylistEnabled();
 
-    constexpr SDL_Color muted = {155, 177, 215, 255};
-    constexpr SDL_Color white = {245, 248, 255, 255};
     replaceText(ui.musicNowPlayingTitle, ui, ui.headingFont,
-                track->title, white, displayedTitle_);
+                track->title, ui.palette.text, displayedTitle_);
 
     char count[48];
     std::snprintf(count, sizeof(count), "%d / %zu",
                   workflow_.currentTrackIndex() + 1, playlist->tracks.size());
     replaceText(ui.musicNowPlayingCount, ui, ui.footerFont,
-                count, muted, displayedCount_);
+                count, ui.palette.muted, displayedCount_);
     updateProgress(ui);
     return true;
 }
@@ -139,6 +144,13 @@ bool MusicPlaybackController::toggleRepeatPlaylist() {
 }
 
 bool MusicPlaybackController::updateProgress(UI& ui) {
+    if (ui.themedMusicResources != ui.themeIndex) {
+        ui.themedMusicResources = ui.themeIndex;
+        displayedTitle_.clear();
+        displayedArtist_.clear();
+        displayedTimes_.clear();
+        displayedCount_.clear();
+    }
     workflow_.updatePlaybackState();
     const auto& playback = workflow_.playbackState();
     const auto* track = workflow_.currentTrack();
@@ -146,14 +158,14 @@ bool MusicPlaybackController::updateProgress(UI& ui) {
         const std::string title = playback.trackTitle.empty()
             ? track->title : playback.trackTitle;
         replaceText(ui.musicNowPlayingTitle, ui, ui.headingFont,
-                    title, {245,248,255,255}, displayedTitle_);
+                    title, ui.palette.text, displayedTitle_);
     }
     std::string metadata = playback.artist;
     if (!metadata.empty() && !playback.album.empty())
         metadata += "  /  ";
     if (!playback.album.empty()) metadata += playback.album;
     replaceText(ui.musicNowPlayingArtist, ui, ui.footerFont,
-                metadata, {185,200,225,255}, displayedArtist_);
+                metadata, ui.palette.muted, displayedArtist_);
     ui.musicProgressKnown = false;
     ui.musicProgress = 0.0;
     if (playback.hasDuration && playback.durationSeconds > 0.0) {
@@ -163,15 +175,13 @@ bool MusicPlaybackController::updateProgress(UI& ui) {
                          0.0, 1.0)
             : 0.0;
     }
-    if (!playback.hasPosition && !playback.hasDuration) return false;
-
     const std::string label =
         formatTime(playback.hasPosition ? playback.positionSeconds : 0.0) +
         "  /  " +
         (playback.hasDuration ? formatTime(playback.durationSeconds) : "--:--");
     replaceText(ui.musicNowPlayingTimes, ui, ui.footerFont,
-                label, {155,177,215,255}, displayedTimes_);
-    return true;
+                label, ui.palette.muted, displayedTimes_);
+    return playback.hasPosition || playback.hasDuration;
 }
 
 void MusicPlaybackController::stopAndRemember(UI& ui) {

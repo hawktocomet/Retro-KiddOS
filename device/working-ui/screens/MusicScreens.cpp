@@ -39,23 +39,29 @@ void drawTransportTriangle(SDL_Renderer* renderer, int centerX, int centerY,
 
 void drawMusic(UI& ui) {
     SDL_Renderer* r = ui.renderer;
-    drawSimplePanel(r);
+    drawSimplePanel(ui);
     const auto& playlists = KiddosServices::musicPlaylists();
     const int pageStart = ui.mediaBrowser->music.scrollOffset;
     const int slide = artworkPageOffset(ui);
     drawHomeCollectionHeader(ui);
     KiddosUI::drawArtworkGrid(r, ui.musicImages, nullptr, pageStart,
         static_cast<int>(playlists.size()),
-        ui.mediaBrowser->music.selectedRow, ui.homeSelectionFrame, slide);
+        ui.mediaBrowser->music.selectedRow, ui.homeSelectionFrame, slide,
+        ui.palette.panel,
+        {ui.palette.background.r, ui.palette.background.g,
+         ui.palette.background.b, 224},
+        ui.palette.accent, ui.palette.background);
     KiddosUI::drawArtworkGridCategoryIcons(r, ui.homeIcons[2], pageStart,
-        static_cast<int>(playlists.size()), slide);
+        static_cast<int>(playlists.size()), slide,
+        {ui.palette.background.r, ui.palette.background.g,
+         ui.palette.background.b, 220});
     drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }
 
 void drawMusicPlaylist(UI& ui) {
     SDL_Renderer* r = ui.renderer;
-    drawSimplePanel(r);
+    drawSimplePanel(ui);
     const auto& playlists = KiddosServices::musicPlaylists();
     const int playlistIndex = ui.mediaBrowser->musicPlaylistIndex;
     const std::vector<MusicTrack> emptyTracks;
@@ -74,7 +80,10 @@ void drawMusicPlaylist(UI& ui) {
     KiddosUI::drawArtworkGrid(r, ui.musicImages, captions, first,
         static_cast<int>(tracks.size()),
         ui.mediaBrowser->musicTracks.selectedRow, ui.homeSelectionFrame,
-        slide);
+        slide, ui.palette.panel,
+        {ui.palette.background.r, ui.palette.background.g,
+         ui.palette.background.b, 224},
+        ui.palette.accent, ui.palette.background);
     drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }
@@ -82,11 +91,11 @@ void drawMusicPlaylist(UI& ui) {
 
 void drawNowPlaying(UI& ui) {
     SDL_Renderer* r = ui.renderer;
-    drawSimplePanel(r);
+    drawSimplePanel(ui);
     drawKiddosHeader(ui, false);
     drawText(r, ui.musicNowPlayingSection, 360, 72);
 
-    constexpr SDL_Color accent{80, 190, 255, 255};
+    const SDL_Color accent = ui.palette.accent;
     const SDL_Rect artworkFrame{158, 90, 404, 404};
     const SDL_Rect artworkRect{167, 99, 386, 386};
     KiddosUI::drawArtworkRoundedFill(r, artworkFrame, accent, 28);
@@ -94,7 +103,7 @@ void drawNowPlaying(UI& ui) {
         artworkRect.x, artworkRect.y, artworkRect.w, artworkRect.h
     };
     KiddosUI::drawArtworkTileSurface(r, roundedArtwork, ui.musicArtwork,
-                                     accent);
+                                     accent, ui.palette.panel);
 
     const bool paused = KiddosServices::musicPaused();
     drawFittedText(r, ui.musicNowPlayingTitle, 360, 500, 640);
@@ -102,7 +111,7 @@ void drawNowPlaying(UI& ui) {
     drawText(r, ui.musicNowPlayingCount, 360, 566);
 
     SDL_Rect progressBackground{100, 592, 520, 5};
-    SDL_SetRenderDrawColor(r, 38, 51, 82, 255);
+    SDL_SetRenderDrawColor(r, ui.palette.panel.r, ui.palette.panel.g, ui.palette.panel.b, 255);
     SDL_RenderFillRect(r, &progressBackground);
     if (ui.musicProgressKnown) {
         SDL_Rect progressFill = progressBackground;
@@ -114,7 +123,7 @@ void drawNowPlaying(UI& ui) {
     }
     drawText(r, ui.musicNowPlayingTimes, 360, 603);
 
-    constexpr SDL_Color controlColor{230, 238, 255, 255};
+    const SDL_Color controlColor = ui.palette.text;
     constexpr auto centers = KiddosUI::MusicTransportLayout::centersX;
     constexpr int controlY = KiddosUI::MusicTransportLayout::centerY;
     drawText(r, ui.musicShuffleEnabled ? ui.musicShuffleOn

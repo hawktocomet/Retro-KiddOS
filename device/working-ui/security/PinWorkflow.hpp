@@ -4,6 +4,7 @@
 #pragma once
 
 #include <string>
+#include <chrono>
 
 namespace KiddosPin {
 
@@ -16,7 +17,8 @@ enum class WorkflowResult {
 // Owns the complete parent-PIN interaction, independently of SDL and screens.
 class PinWorkflow {
 public:
-    explicit PinWorkflow(const char* storeDirectory);
+    explicit PinWorkflow(const char* storeDirectory,
+        std::chrono::milliseconds retryDelay = std::chrono::seconds(5));
 
     void beginUnlock();
     void beginChange();
@@ -41,8 +43,13 @@ private:
 
     void resetDigits();
     void clearSecrets();
+    bool retryDelayActive();
+    void recordIncorrectPin();
 
     std::string storeDirectory_;
+    std::chrono::milliseconds retryDelay_;
+    std::chrono::steady_clock::time_point retryUntil_{};
+    int incorrectAttempts_ = 0;
     Task task_ = Task::Unlock;
     char digits_[5] = "0000";
     char currentPin_[5] = "";

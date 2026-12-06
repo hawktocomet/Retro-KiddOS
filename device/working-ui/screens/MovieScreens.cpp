@@ -7,7 +7,7 @@
 
 void drawMovies(UI& ui) {
     SDL_Renderer* r = ui.renderer;
-    drawSimplePanel(r);
+    drawSimplePanel(ui);
 
     const auto& movieList = KiddosServices::movies();
     const int pageStart = ui.mediaBrowser->movies.scrollOffset;
@@ -15,9 +15,15 @@ void drawMovies(UI& ui) {
     drawHomeCollectionHeader(ui);
     KiddosUI::drawArtworkGrid(r, ui.movieImages, nullptr, pageStart,
         static_cast<int>(movieList.size()),
-        ui.mediaBrowser->movies.selectedRow, ui.homeSelectionFrame, slide);
+        ui.mediaBrowser->movies.selectedRow, ui.homeSelectionFrame, slide,
+        ui.palette.panel,
+        {ui.palette.background.r, ui.palette.background.g,
+         ui.palette.background.b, 224},
+        ui.palette.accent, ui.palette.background);
     KiddosUI::drawArtworkGridCategoryIcons(r, ui.homeIcons[1], pageStart,
-        static_cast<int>(movieList.size()), slide);
+        static_cast<int>(movieList.size()), slide,
+        {ui.palette.background.r, ui.palette.background.g,
+         ui.palette.background.b, 220});
     drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }

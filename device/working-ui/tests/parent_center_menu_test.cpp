@@ -47,32 +47,42 @@ int main() {
     parent.moveMenuSelection(1);
     check(parent.menuSelection() == 5 &&
           parent.selectedMenuAction() == Action::OpenAudio,
-          "sixth entry opens parent audio settings");
+          "sixth entry opens Sound and Display settings");
 
     parent.moveMenuSelection(1);
     check(parent.menuSelection() == 6 &&
+          parent.selectedMenuAction() == Action::OpenAppearance,
+          "seventh entry opens Appearance");
+
+    parent.moveMenuSelection(1);
+    check(parent.menuSelection() == 7 &&
           parent.selectedMenuAction() == Action::ChangePin,
-          "seventh entry changes PIN");
+          "eighth entry changes PIN");
+
+    parent.moveMenuSelection(1);
+    check(parent.menuSelection() == 8 &&
+          parent.selectedMenuAction() == Action::OpenDeviceInfo,
+          "ninth entry opens Device Information");
 
     parent.moveMenuSelection(1);
     check(parent.menuSelection() == 0,
           "menu wraps from last entry to first");
 
     parent.moveMenuSelection(-1);
-    check(parent.menuSelection() == 6,
+    check(parent.menuSelection() == 8,
           "menu wraps backward from first to last");
 
     parent.setMenuSelection(0);
     check(parent.menuSelection() == 0,
           "PIN unlock can select first entry");
 
-    parent.setMenuSelection(6);
-    check(parent.menuSelection() == 6 &&
+    parent.setMenuSelection(7);
+    check(parent.menuSelection() == 7 &&
           parent.selectedMenuAction() == Action::ChangePin,
           "PIN change can select Change PIN");
 
     parent.setMenuSelection(99);
-    check(parent.menuSelection() == 6,
+    check(parent.menuSelection() == 8,
           "menu selection clamps at upper bound");
 
     parent.setMenuSelection(-1);
@@ -118,18 +128,18 @@ int main() {
           "empty library keeps the mode row at the top");
 
     parent.openCategory(Category::Music);
-    check(parent.libraryItemOffset() == 2,
-          "music collection uses the same spacious mode and clear rows");
+    check(parent.libraryItemOffset() == 5,
+          "content list exposes mode, clear, filters, ordering, and bulk controls");
     parent.openLibrary();
-    parent.moveLibrary(3);
-    check(parent.librarySelection() == 1,
-          "empty music library clamps after the two parent settings rows");
+    parent.moveLibrary(4);
+    check(parent.librarySelection() == 4,
+          "empty music library exposes all five content controls");
     parent.moveLibrary(1);
-    check(parent.librarySelection() == 1,
+    check(parent.librarySelection() == 4,
           "empty music library does not expose phantom configuration rows");
     parent.openCategory(Category::Games);
-    check(parent.libraryItemOffset() == 2,
-          "non-music categories retain only mode and clear rows");
+    check(parent.libraryItemOffset() == 5,
+          "all categories share the same five content control rows");
 
     return failures == 0 ? 0 : 1;
 }

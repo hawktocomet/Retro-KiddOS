@@ -49,6 +49,12 @@ NavigationCommand NavigationController::handleAction(KiddosInput::Action action)
             } else if (context_.navigation.current() ==
                        Screen::ParentGameAssistance) {
                 context_.parentCenter.cycleAssistanceFilter(-1);
+            } else if (context_.navigation.current() == Screen::ParentLibrary) {
+                if (context_.parentCenter.librarySelection() == 2)
+                    context_.parentCenter.cycleApprovalFilter(-1);
+                else if (context_.parentCenter.librarySelection() >=
+                         context_.parentCenter.libraryItemOffset())
+                    context_.parentCenter.moveLibrary(-3);
             } else pageCollection(-1);
             break;
         case KiddosInput::Action::NextSection:
@@ -70,6 +76,12 @@ NavigationCommand NavigationController::handleAction(KiddosInput::Action action)
             } else if (context_.navigation.current() ==
                        Screen::ParentGameAssistance) {
                 context_.parentCenter.cycleAssistanceFilter(1);
+            } else if (context_.navigation.current() == Screen::ParentLibrary) {
+                if (context_.parentCenter.librarySelection() == 2)
+                    context_.parentCenter.cycleApprovalFilter(1);
+                else if (context_.parentCenter.librarySelection() >=
+                         context_.parentCenter.libraryItemOffset())
+                    context_.parentCenter.moveLibrary(3);
             } else pageCollection(1);
             break;
         case KiddosInput::Action::Back: handleBack(); break;
@@ -85,6 +97,9 @@ NavigationCommand NavigationController::handleAction(KiddosInput::Action action)
                 context_.musicPlayback.toggleRepeatPlaylist())
                 context_.ui.musicRepeatEnabled =
                     context_.musicPlayback.repeatPlaylistEnabled();
+            else if (context_.navigation.current() ==
+                     Screen::ParentGameAssistance)
+                context_.parentCenter.moveAssistanceSelection(6);
             break;
         case KiddosInput::Action::None: break;
     }
@@ -105,11 +120,16 @@ void NavigationController::handleBack() {
         ui.wifi.passwordCursor = static_cast<int>(ui.wifi.password.size());
     } else if (screen == Screen::WifiSettings) {
         screen = Screen::ParentCenter;
+    } else if (screen == Screen::ConfirmForgetWifi) {
+        screen = Screen::WifiSettings;
     } else if (screen == Screen::PinEntry &&
                context_.pin.isChanging()) {
         cancelPinChange();
     } else if (screen == Screen::ParentLibrary) {
         screen = Screen::ParentCenter;
+    } else if (screen == Screen::ParentContentOrder) {
+        if (!context_.parentCenter.cancelOrderMove())
+            screen = Screen::ParentLibrary;
     } else if (screen == Screen::ParentGameProgress) {
         screen = Screen::ParentLibrary;
     } else if (screen == Screen::ParentGameAssistance) {
@@ -119,6 +139,9 @@ void NavigationController::handleBack() {
     } else if (screen == Screen::ParentSlots) {
         screen = Screen::ParentCenter;
     } else if (screen == Screen::ParentAudio) {
+        screen = Screen::ParentCenter;
+    } else if (screen == Screen::ParentAppearance ||
+               screen == Screen::ParentDeviceInfo) {
         screen = Screen::ParentCenter;
     } else if (screen == Screen::ConfirmShutdown ||
                screen == Screen::PinEntry ||
@@ -160,6 +183,9 @@ NavigationCommand NavigationController::handleConfirm() {
             refreshWifiSettings(ui);
         }
     } else if (screen == Screen::Home) {
+        if (context_.homeSelected < 0 || context_.homeSelected > 3 ||
+            !ui.homeAvailable[context_.homeSelected])
+            return NavigationCommand::None;
         if (context_.homeSelected == 0) {
             if (context_.parentCenter.playModeFor(
                     KiddosLibrary::Category::Games) ==
@@ -297,6 +323,11 @@ NavigationCommand NavigationController::handleConfirm() {
             screen = Screen::WifiSettings;
         } else if (menuAction == ParentCenterController::MenuAction::OpenAudio) {
             screen = Screen::ParentAudio;
+        } else if (menuAction == ParentCenterController::MenuAction::OpenAppearance) {
+            ui.themeSelection = context_.parentCenter.themeIndex();
+            screen = Screen::ParentAppearance;
+        } else if (menuAction == ParentCenterController::MenuAction::OpenDeviceInfo) {
+            screen = Screen::ParentDeviceInfo;
         } else {
             beginPinChange();
         }
@@ -313,10 +344,58 @@ NavigationCommand NavigationController::handleConfirm() {
                 context_.parentCenter.playMode() ==
                     KiddosLibrary::PlayMode::Direct)
                 screen = Screen::ParentCenter;
+        } else if (context_.parentCenter.librarySelection() == 2) {
+            context_.parentCenter.cycleApprovalFilter(1);
+        } else if (context_.parentCenter.librarySelection() == 3) {
+            context_.parentCenter.toggleItemOrder();
+        } else if (context_.parentCenter.librarySelection() == 4) {
+            const bool approve = context_.parentCenter.bulkActionApproves();
+            if (!context_.parentCenter.bulkSetVisible(approve)) {
+                bool containsDirectAssignment = false;
+                if (!approve) {
+                    const auto category = static_cast<std::size_t>(
+                        context_.parentCenter.category());
+                    for (const auto& item : context_.parentCenter.items()) {
+                        const auto reference =
+                            context_.parentCenter.itemReference(item);
+                        if (!context_.parentCenter.itemApproved(item)) continue;
+                        for (const auto& slot :
+                             context_.parentCenter.slots()[category])
+                            if (slot == reference)
+                                containsDirectAssignment = true;
+                    }
+                }
+                ui.hardwareNotice = containsDirectAssignment
+                    ? "CANNOT HIDE ASSIGNED DIRECT PLAY CONTENT"
+                    : "BULK CHANGE COULD NOT BE SAVED";
+                ui.hardwareNoticeUntil = SDL_GetTicks() + 1900;
+            } else {
+                ui.hardwareNotice = approve
+                    ? "SHOWN ITEMS APPROVED" : "SHOWN ITEMS HIDDEN";
+                ui.hardwareNoticeUntil = SDL_GetTicks() + 1400;
+            }
         } else if (context_.parentCenter.assignSelected()) {
             if (context_.parentCenter.playMode() ==
                 KiddosLibrary::PlayMode::Direct)
                 screen = Screen::ParentCenter;
+            else {
+                ui.hardwareNotice = "CONTENT APPROVAL UPDATED";
+                ui.hardwareNoticeUntil = SDL_GetTicks() + 1300;
+            }
+        }
+    } else if (screen == Screen::ParentContentOrder) {
+        if (!context_.parentCenter.toggleOrderMove()) {
+            ui.hardwareNotice = "ORDER SAVE FAILED";
+            ui.hardwareNoticeUntil = SDL_GetTicks() + 1800;
+        }
+    } else if (screen == Screen::ParentAppearance) {
+        if (context_.parentCenter.setThemeIndex(ui.themeSelection)) {
+            applyUITheme(ui, ui.themeSelection);
+            ui.hardwareNotice = "THEME SAVED";
+            ui.hardwareNoticeUntil = SDL_GetTicks() + 1100;
+        } else {
+            ui.hardwareNotice = "THEME SAVE FAILED";
+            ui.hardwareNoticeUntil = SDL_GetTicks() + 1800;
         }
     } else if (screen == Screen::ParentGameProgress) {
         if (context_.parentCenter.gameProgressSelection() == 2) {
@@ -325,7 +404,8 @@ NavigationCommand NavigationController::handleConfirm() {
             if (context_.parentCenter.openGameAssistance())
                 screen = Screen::ParentGameAssistance;
         } else if (context_.parentCenter.applyGameProgressSelection()) {
-            if (context_.parentCenter.gameProgressSelection() != 3)
+            if (context_.parentCenter.gameProgressSelection() != 3 &&
+                context_.parentCenter.gameProgressSelection() != 5)
                 screen = Screen::ParentLibrary;
         }
     } else if (screen == Screen::ParentGameAssistance) {
@@ -344,6 +424,20 @@ NavigationCommand NavigationController::handleConfirm() {
             ui.hardwareNotice = "RESET FAILED - CHECK RESUME POINT";
             ui.hardwareNoticeUntil = SDL_GetTicks() + 2400;
         }
+    } else if (screen == Screen::ConfirmForgetWifi) {
+        const int index = ui.wifi.selectedRow - 2;
+        if (index >= 0 && index < static_cast<int>(ui.wifi.networks.size())) {
+            const auto& network = ui.wifi.networks[static_cast<size_t>(index)];
+            const bool forgotten = KiddosServices::forgetWifiNetwork(
+                "/storage/roms/.kiddos/wifi_helper.py", network.path);
+            ui.wifi.listMessage = forgotten
+                ? "SAVED NETWORK FORGOTTEN" : "COULD NOT FORGET NETWORK";
+            updateWifiStatus(ui);
+            (void)loadWifiNetworks(ui, false);
+        } else {
+            ui.wifi.listMessage = "NETWORK IS NO LONGER AVAILABLE";
+        }
+        screen = Screen::WifiSettings;
     } else if (screen == Screen::WifiSettings) {
         if (ui.wifi.selectedRow == 0) {
             toggleWifiPower(ui);
@@ -394,7 +488,14 @@ void NavigationController::handleUp() {
     } else if (screen == Screen::ParentGameAssistance) {
         context_.parentCenter.moveAssistanceSelection(-1);
     } else if (screen == Screen::ParentAudio) {
-        context_.parentCenter.adjustAudioMaximum(1);
+        if (context_.parentCenter.deviceSettingSelection() == 0)
+            context_.parentCenter.adjustAudioMaximum(1);
+        else
+            context_.parentCenter.adjustBrightnessMaximum(1);
+    } else if (screen == Screen::ParentContentOrder) {
+        context_.parentCenter.moveOrderSelection(-1);
+    } else if (screen == Screen::ParentAppearance) {
+        context_.ui.themeSelection = (context_.ui.themeSelection + 7) % 8;
     } else if (screen == Screen::WifiSettings) {
         moveWifiSelection(ui, -1);
     } else if (screen == Screen::WifiPassword) {
@@ -435,7 +536,14 @@ void NavigationController::handleDown() {
     } else if (screen == Screen::ParentGameAssistance) {
         context_.parentCenter.moveAssistanceSelection(1);
     } else if (screen == Screen::ParentAudio) {
-        context_.parentCenter.adjustAudioMaximum(-1);
+        if (context_.parentCenter.deviceSettingSelection() == 0)
+            context_.parentCenter.adjustAudioMaximum(-1);
+        else
+            context_.parentCenter.adjustBrightnessMaximum(-1);
+    } else if (screen == Screen::ParentContentOrder) {
+        context_.parentCenter.moveOrderSelection(1);
+    } else if (screen == Screen::ParentAppearance) {
+        context_.ui.themeSelection = (context_.ui.themeSelection + 1) % 8;
     } else if (screen == Screen::WifiSettings) {
         moveWifiSelection(ui, 1);
     } else if (screen == Screen::WifiPassword) {
@@ -464,7 +572,13 @@ void NavigationController::handleLeft() {
     } else if (screen == Screen::ParentSlots) {
         context_.parentCenter.moveSlot(0, -1);
     } else if (screen == Screen::ParentLibrary) {
-        context_.parentCenter.moveApprovedItem(-1);
+        if (context_.parentCenter.librarySelection() == 2)
+            context_.parentCenter.cyclePlatformFilter(-1);
+        else if (context_.parentCenter.librarySelection() == 4)
+            context_.parentCenter.cycleBulkAction();
+    } else if (screen == Screen::ParentAudio) {
+        context_.parentCenter.setDeviceSettingSelection(
+            context_.parentCenter.deviceSettingSelection() - 1);
     } else if (screen == Screen::WifiPassword) {
         moveWifiKeyboard(ui, -1, 0);
     } else if (screen == Screen::PinEntry) {
@@ -491,7 +605,13 @@ void NavigationController::handleRight() {
     } else if (screen == Screen::ParentSlots) {
         context_.parentCenter.moveSlot(0, 1);
     } else if (screen == Screen::ParentLibrary) {
-        context_.parentCenter.moveApprovedItem(1);
+        if (context_.parentCenter.librarySelection() == 2)
+            context_.parentCenter.cyclePlatformFilter(1);
+        else if (context_.parentCenter.librarySelection() == 4)
+            context_.parentCenter.cycleBulkAction();
+    } else if (screen == Screen::ParentAudio) {
+        context_.parentCenter.setDeviceSettingSelection(
+            context_.parentCenter.deviceSettingSelection() + 1);
     } else if (screen == Screen::WifiPassword) {
         moveWifiKeyboard(ui, 1, 0);
     } else if (screen == Screen::PinEntry) {
@@ -648,9 +768,27 @@ void NavigationController::handleParentSettings() {
                 context_.musicPlayback.shuffleEnabled();
         return;
     }
+    if (context_.navigation.current() == Screen::WifiSettings) {
+        const int index = context_.ui.wifi.selectedRow - 2;
+        if (index >= 0 &&
+            index < static_cast<int>(context_.ui.wifi.networks.size()) &&
+            context_.ui.wifi.networks[static_cast<std::size_t>(index)].saved)
+            context_.navigation.show(Screen::ConfirmForgetWifi);
+        else {
+            context_.ui.wifi.listMessage = "SELECT A SAVED NETWORK TO FORGET";
+        }
+        return;
+    }
+    if (context_.navigation.current() == Screen::ParentGameAssistance) {
+        context_.parentCenter.moveAssistanceSelection(-6);
+        return;
+    }
     if (context_.navigation.current() != Screen::ParentLibrary)
         return;
-    if (context_.parentCenter.openGameProgress())
+    if (context_.parentCenter.librarySelection() == 3) {
+        if (context_.parentCenter.openOrderEditor())
+            context_.navigation.show(Screen::ParentContentOrder);
+    } else if (context_.parentCenter.openGameProgress())
         context_.navigation.show(Screen::ParentGameProgress);
 }
 

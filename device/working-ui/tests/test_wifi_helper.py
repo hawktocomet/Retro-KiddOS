@@ -5,6 +5,8 @@ import pathlib
 import sys
 import types
 import unittest
+import contextlib
+import io
 from unittest import mock
 
 
@@ -157,6 +159,48 @@ class WifiConnectionPolicyTests(unittest.TestCase):
         self.assertEqual(len(listed), 1)
         self.assertEqual(listed[0]["path"], expected_path)
         self.assertEqual(listed[0]["name"], "AZKABAN")
+        self.assertTrue(listed[0]["favorite"])
+
+    def test_ui_list_marks_saved_networks_without_losing_connection_fields(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            wifi_helper.print_ui_services([{
+                "path": "/net/connman/service/wifi_saved",
+                "name": "FAMILY WIFI",
+                "strength": 83,
+                "security": ["psk"],
+                "state": "online",
+                "favorite": True,
+            }])
+        self.assertEqual(output.getvalue().strip().split("\t"), [
+            "/net/connman/service/wifi_saved", "FAMILY WIFI", "83",
+            "secured", "online", "1",
+        ])
+
+    def test_forget_removes_only_valid_selected_connman_service(self):
+        service = mock.Mock()
+        bus = mock.Mock()
+        bus.get_object.return_value = object()
+        with mock.patch.object(
+            wifi_helper.dbus, "SystemBus", return_value=bus, create=True
+        ), mock.patch.object(
+            wifi_helper.dbus, "Interface", return_value=service, create=True
+        ):
+            wifi_helper.forget_service(
+                "/net/connman/service/wifi_selected"
+            )
+        service.Remove.assert_called_once_with()
+        bus.get_object.assert_called_once_with(
+            "net.connman", "/net/connman/service/wifi_selected"
+        )
+
+    def test_forget_rejects_non_wifi_or_malformed_object_paths(self):
+        for path in ("/net/connman/service/ethernet_home",
+                     "not-an-object-path",
+                     "/net/connman/service/wifi_bad\nInjected"):
+            with self.subTest(path=path):
+                with self.assertRaises(ValueError):
+                    wifi_helper.forget_service(path)
 
     def test_ap_authentication_timeout_is_not_labeled_bad_password(self):
         self.assertFalse(wifi_helper.is_authentication_error(

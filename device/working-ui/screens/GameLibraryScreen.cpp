@@ -21,9 +21,14 @@ void drawUI(UI& ui, int selected) {
     drawHomeCollectionHeader(ui);
     KiddosUI::drawArtworkGrid(r, ui.images, nullptr, pageStart,
         static_cast<int>(games.size()), selected, ui.homeSelectionFrame,
-        slide);
+        slide, ui.palette.panel,
+        {ui.palette.background.r, ui.palette.background.g,
+         ui.palette.background.b, 224},
+        ui.palette.accent, ui.palette.background);
     KiddosUI::drawArtworkGridCategoryIcons(r, ui.homeIcons[0], pageStart,
-        static_cast<int>(games.size()), slide);
+        static_cast<int>(games.size()), slide,
+        {ui.palette.background.r, ui.palette.background.g,
+         ui.palette.background.b, 220});
     drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }
@@ -41,8 +46,8 @@ static const char* platformName(const std::string& platform) {
 }
 
 void updateSelectedGameText(UI& ui, int selected) {
-    const SDL_Color white = {245, 248, 255, 255};
-    const SDL_Color muted = {155, 177, 215, 255};
+    const SDL_Color white = ui.palette.text;
+    const SDL_Color muted = ui.palette.muted;
 
     destroyText(ui.selectedTitle);
     destroyText(ui.selectedPlatform);
@@ -120,7 +125,7 @@ void refreshGameArtwork(UI& ui) {
 
 void drawSelectedGame(UI& ui, int selected, int action) {
     SDL_Renderer* r = ui.renderer;
-    drawSimplePanel(r);
+    drawSimplePanel(ui);
     drawText(r, ui.heading, 360, 78);
     drawText(r, ui.selectedTitle, 360, 133);
     drawBattery(ui);
@@ -148,11 +153,11 @@ void drawSelectedGame(UI& ui, int selected, int action) {
     };
 
     for (int i = 0; i < 2; ++i) {
-        SDL_SetRenderDrawColor(r, 28, 38, 68, 255);
+        SDL_SetRenderDrawColor(r, ui.palette.panel.r, ui.palette.panel.g, ui.palette.panel.b, 255);
         SDL_RenderFillRect(r, &items[i]);
 
         if (i == action) {
-            SDL_SetRenderDrawColor(r, 80, 190, 255, 255);
+            SDL_SetRenderDrawColor(r, ui.palette.accent.r, ui.palette.accent.g, ui.palette.accent.b, 255);
             for (int n = 0; n < 5; ++n) {
                 SDL_Rect outline = {
                     items[i].x - n, items[i].y - n,
@@ -171,7 +176,7 @@ void drawSelectedGame(UI& ui, int selected, int action) {
 
 void drawGameInfo(UI& ui) {
     SDL_Renderer* r = ui.renderer;
-    drawSimplePanel(r);
+    drawSimplePanel(ui);
     drawText(r, ui.heading, 360, 92);
     drawText(r, ui.selectedTitle, 360, 235);
     drawText(r, ui.selectedPlatform, 360, 295);
