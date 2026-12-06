@@ -9,9 +9,11 @@
 after these implementation commits.
 
 Phase 4.25 remains physically accepted: the owner reported that all nine
-acceptance checks passed and that everything works great. Phase 4.5 changes
-have not received physical acceptance. Automated tests, host-rendered previews,
-and builds are recorded separately from that acceptance.
+acceptance checks passed and that everything works great. The owner physically
+reviewed the original Phase 4.5 music build and confirmed track restart/resume,
+Track Selection appearance, volume, mute, and Home rocker behavior. The Phase
+4.5A corrections below await physical review. Automated checks and builds are
+recorded separately from physical acceptance.
 
 ## Music playback semantics
 
@@ -95,46 +97,92 @@ feature.
 
 ## Blue deployment
 
-Both the initial bounded SSH probe and the single final retry timed out.
-Deployment is blocked. No component was installed, no remote storage or
-service state was checked, and no device checksum or new device rollback copy
-is claimed. Existing device rollback artifacts were not touched. The accepted
-Phase 4.25 UI checksum is historical baseline evidence, not a current device
-read. The local ARM64 build script retained its prior build at
-`../Build-Workspace/build/arm64/kiddos-ui.pre-build-20261206-000506`.
+Blue became reachable during the continuation deployment. The established
+incremental deployment ran with `KIDDOS_PRESERVE_GAMBATTE_REMAP=1`: one UI file
+was installed and 26 unchanged files were skipped by SHA-256. The hardware
+service was unchanged and not deployed. Local and installed UI SHA-256 both
+equal `1b3c2d37eb624e675a3edc2f5ee7f64ba397f2d9cea139e8173d712b6bce31ec`.
 
-The hardware service has no Phase 4.5 code changes and is not part of this
-deployment. On reconnect, deploy the UI incrementally with
-`KIDDOS_PRESERVE_GAMBATTE_REMAP=1`, verify installed checksums and remap
-preservation, then check writable storage, KiddOS services, and stable Home.
+The Gambatte remap was not transferred and its SHA-256 remained
+`2d6261d1cbba3f4f01495879e72e115d22f19bc53b00bbd001f89ac7ca06d371`. The
+deployment retained the prior UI at
+`/storage/roms/.kiddos/kiddos-ui.pre-deploy-20261206-075804-113032`.
+Postflight found both `kiddos-ui.service` and `kiddos-hardware.service` active,
+the UI main process running with exit status 0, and `/storage` writable with
+4.0 GiB available. The deployer restarted the UI service without rebooting.
+The owner confirmed the original deployed Phase 4.5 behavior listed above.
+This Phase 4.5A correction build has not yet received physical acceptance.
+The test audio addition is described below; no existing media, saves,
+checkpoints, settings, Wi-Fi state, or controller mapping was changed.
+
+## Phase 4.5A correction package
+
+**Starting commit:** `2f3f18ac313ad723629841f5d8a4752a4e779a88`.
+**Implementation commit:** `9f943fb` (`Refine music controls and prevent accidental exit`).
+
+Now Playing uses separate reserved title and artist regions. The renderer scales
+each rendered texture to its own 720×720 bounds, and an empty title/metadata
+uses readable fallback text. The previous text footer and shuffle/repeat
+phrases are replaced with six conventional icons and physical button badges:
+X shuffle, L previous, A play/pause, R next, Y repeat, and START Track
+Selection. Enabled shuffle and repeat are highlighted. B is inert in Now
+Playing; B from Track Selection returns to Now Playing without changing the
+track. Home rocker hold and the legacy exit chord remain the deliberate exits.
+
+Passed focused host regressions: music transport/text layout,
+music browser controller, music playback controller, navigation controller,
+music artwork resolver, and music workflow. Geometry coverage includes short
+and long text metrics, tall-font metrics, empty text, separated title/artist
+regions, and control bounds. The five-track browser test reaches the
+incomplete final page, shows item five, verifies its current-track badge
+visibility, and returns to earlier tracks. The artwork resolver test confirms
+playlist-cover fallback when a track has no embedded artwork.
+
+The requested MP3 was downloaded to
+`../Build-Workspace/phase4.5a-test-playlist/`, validated with a full silent
+decode, and inspected as 44.1 kHz
+stereo MP3, 125.0743 seconds, title “Monkeys Spinning Monkeys”, artist “Kevin
+MacLeod”. It has no embedded artwork. SHA-256 is
+`a5bb345c23849ad0786aa0bc5157a9f2d4039660fe00282e55754d475f36dc14`. Its
+`ATTRIBUTION.txt` names the Incompetech source and CC BY 4.0 license. Neither
+the MP3 nor attribution file is in the source repository or release image.
+
+The final ARM64 build passed with SHA-256
+`915b33637165b323f2bd007d4b5784d3d826c0ff2ae6e88fc5c034269e2ca073`. The
+current attempt to deploy the UI and add the fifth test track
+has not reached Blue: two bounded SSH checks timed out before device state could
+be read or changed. Therefore this correction is not installed, the fifth track
+is not yet on Blue, and there is no new device rollback artifact to report.
+Retry deployment once Blue is reachable; use
+`KIDDOS_PRESERVE_GAMBATTE_REMAP=1`, retain the existing rollback, and add only
+`05 - Monkeys Spinning Monkeys.mp3` plus `ATTRIBUTION.txt` to the existing
+four-track `playlist 1` directory. Do not play audio during unattended work.
 
 ## Outstanding limits
 
-- Blue deployment and remote health remain unverified because SSH timed out.
+- Physical review of the Phase 4.5A controls, text fitting, and five-track
+  playlist remains pending with the owner.
 - Pocket Mode and physical power-switch behavior remain unverified and
   unimplemented.
-- Subjective music visual acceptance, actual media artwork/metadata, playback
-  on Blue, and checkpoint behavior on the device await the owner.
 - No unattended audio playback was performed.
 - No game, movie, TV, native save, resume checkpoint, parent setting, Wi-Fi,
   or controller-remap data was changed.
 
 ## Consolidated physical acceptance checklist
 
-- Start, pause, resume, and leave/reopen a playlist; confirm the session
-  resumes at its last track and position.
-- Select the currently checkpointed track and another track from Track
-  Selection; confirm each begins at zero and playback continues while
-  browsing.
-- Confirm L/R, natural progression, shuffle, repeat, and pause/resume start
-  or preserve positions as described above.
-- Review album artwork, long title/artist truncation, missing metadata, time
-  labels, progress, previous/next glyphs, shuffle/repeat states, current-track
-  badge, and selected row across the device's theme choices.
-- Confirm existing volume/mute controls, automatic dimming, Home exit, and the
-  normal power-switch behavior remain intact.
-- Treat Pocket Mode as pending; do not use it as an implemented feature in
-  this build.
+- Confirm B is inert in Now Playing; B from Track Selection returns to Now
+  Playing without changing the current track; Home hold and the legacy exit
+  chord remain the deliberate exits.
+- Confirm icon/button pairs: X shuffle, L previous, A play/pause, R next, Y
+  repeat, and START Track Selection. Check enabled/disabled shuffle and repeat.
+- Use the five-track test playlist: reach the fifth item, select it, return to
+  earlier tracks, and confirm current-track highlighting and playlist-cover
+  artwork fallback.
+- Review long title/artist names, missing metadata, text spacing, and the
+  artwork grid on the 720×720 display.
+- Existing Phase 4.5 checks for track restart/resume, volume, mute, and Home
+  rocker are already physically accepted and need not be repeated without a
+  new defect. Pocket Mode remains outside this review.
 
 ## Phase 5 handoff
 

@@ -46,8 +46,12 @@ owner reported that everything works great. The accepted baseline is commit
 Phase 4.5 focuses on music: track changes begin at zero while reopening a
 playlist resumes its single session checkpoint; pause/resume preserves the
 current position. Now Playing and Track Selection receive a music-specific
-artwork-first visual treatment. Music Pocket Mode remains deferred until the
-power-key event and actual backlight-off behavior can be verified on Blue.
+artwork-first visual treatment. B is inert in Now Playing, B in Track Selection
+returns to Now Playing, and only the Home rocker hold or legacy exit chord
+deliberately exits music. Control glyphs identify the physical button actions,
+and title/artist text has separate bounded regions. Music Pocket Mode remains
+deferred until the power-key event and actual backlight-off behavior can be
+verified on Blue.
 
 | Home category | Direct Play assignment |
 |---|---|

@@ -14,8 +14,10 @@ game or media item to its existing playback service. Games run through
 RetroArch; movies, TV, and music retain their existing MPV/ALSA paths.
 
 The application returns to KiddOS Home after a game, movie, or TV launch ends.
-Music runs only in Now Playing and is stopped when Home is reached. The
-hardware service continues to own volume, mute, brightness, and the Home hold.
+Music runs only in Now Playing and is stopped by the Home hold or the deliberate
+legacy exit chord. B is inert in Now Playing; in Track Selection it returns to
+Now Playing without changing the track. The hardware service continues to own
+volume, mute, brightness, and the Home hold.
 
 ## Main source responsibilities
 
@@ -159,10 +161,12 @@ defaults off and repeat-all defaults on.
 D-pad Left/Right do not control music; manual music seeking was removed. Movie
 and TV seek controls remain unchanged.
 
-The 4.5 music screen uses a larger framed cover, clearer title/metadata and
-time hierarchy, an informational progress bar, and three centered transport
-buttons with distinct previous/next glyphs. Track Selection keeps the accepted
-grid and adds an explicit current-track badge. Music Pocket Mode remains
+The 4.5A Now Playing screen reserves separate title and artist regions and fits
+rendered text inside each region. Its six control groups use conventional
+shuffle, previous, play/pause, next, repeat, and track-grid icons with physical
+button glyphs; active shuffle/repeat have highlighted states. Track Selection
+keeps the accepted grid and current-track badge, with an icon-and-B back hint.
+Music Pocket Mode remains
 deferred: device power-key short/long event behavior and writable `bl_power`
 semantics have not been confirmed against Blue, so the power key remains under
 the existing logind policy and no screen-off mode was deployed. Only existing
