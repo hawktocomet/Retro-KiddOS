@@ -13,7 +13,7 @@ earlier discussion as historical context; its older single-feature Home,
 Sega Master System, multiplayer, and approval details are not current release
 instructions.
 
-## Approved Phase 4 requirements — December 5, 2026
+## Phase 4 requirements and Phase 4.25 correction — December 5, 2026
 
 These approved requirements have a Phase 4 implementation deployed to Blue.
 The implementation, automated checks, deployment evidence, and owner physical
@@ -26,8 +26,9 @@ pending; deployment does not mean the device experience has been accepted.
 - Use spacious vertical settings navigation and make individual game settings
   explicit and discoverable.
 - Keep Direct Play / Choose & Play independent for each category.
-- Provide explicit parental content approval and alphabetical or manual
-  collection ordering.
+- Treat every valid installed item as available in Choose & Play; keep
+  collection ordering on the handheld and content curation in the future
+  Media Manager.
 - Save configuration automatically and confirm consequential actions.
 - Enforce maximum volume and maximum brightness in the hardware service.
 - Keep Wi-Fi management parent-only. Wi-Fi is off by default in the final
@@ -35,6 +36,18 @@ pending; deployment does not mean the device experience has been accepted.
 - Use a four-digit Parent PIN with recovery through a physical SD-card utility.
 - Provide read-only Device Information and fixed disabled Home tiles for
   unavailable categories.
+
+### Phase 4.25 — Parent Center simplification
+
+Physical Phase 4 review found that handheld content administration had become
+too complex. The governing principle is: curate on the computer, configure on
+the handheld, and play without complications. Remove handheld approval,
+hidden-content, bulk, platform-filter, and unnecessary sorting controls. Each
+category presents Home Mode plus Select Item in Direct Play or Arrange in
+Choose & Play. Games expose an artwork-based Game Settings list, Master Easy
+Mode, and validated system-style summary. Keep predictable controls: Up/Down
+selects vertical rows, Left/Right adjusts numeric values or explicit
+horizontal choices, A opens/confirms, and B backs out or cancels.
 
 ### Phase 4 — game visual styles
 
@@ -58,12 +71,22 @@ pending; deployment does not mean the device experience has been accepted.
 
 ### Phase 5 — desktop Media Manager
 
+- Maintain the complete computer-side master library and decide which valid
+  items are installed on each handheld. Installation must satisfy the existing
+  content, format, core, artwork, and path-validation contracts. Do not
+  synchronize handheld approval lists; valid installed content is available.
+- Preserve handheld category modes/order, Direct Play assignments, PIN,
+  restrictions, Wi-Fi preferences, themes, identity, native saves, and resume
+  checkpoints during content sync.
 - Associate individual track artwork during ingestion, extract embedded art,
   retrieve artwork from metadata when available, allow manual selection and
   replacement, and preview artwork before transfer.
 - Preserve offline playback from locally stored artwork.
 - Support Parent PIN reset through physical SD-card access.
 - Support device naming and theme selection during provisioning.
+- Follow the safe offline PIN-reset and `device-id.conf` /
+  `device-name.conf` contracts in
+  [SD Card Data Contract v1](SD-CARD-DATA-CONTRACT-v1.md).
 
 This document records product direction, architecture, historical decisions, and deferred ideas. Recording an idea here does not automatically make it an implementation commitment.
 

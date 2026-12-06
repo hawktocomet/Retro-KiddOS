@@ -1,6 +1,6 @@
 # Retro KiddOS SD Card Data Contract v1
 
-**Status:** Native, offline Parent Center contract; Phase 4 settings extension
+**Status:** Native, offline Parent Center contract; Phase 4.25 content settings
 **Original contract baseline:** `832790a1c8c5644e8b8bddc241f6536e32fb895e`
 
 This document defines how KiddOS discovers parent-prepared content on the SD card. The SD card is the source of truth for media files, artwork, and folder organization. KiddOS must not copy media into an internal catalog or require a network service to browse or assign it.
@@ -13,7 +13,7 @@ This document defines how KiddOS discovers parent-prepared content on the SD car
 - A discovered item must resolve to a regular file or directory inside the ROM root. Paths that resolve outside that root are rejected.
 - Only items meeting the category's artwork and content requirements appear in the Parent Center's assignable library.
 - Parent Center manages assignments, not files. Assigning, replacing, or unassigning an item must never delete or move SD-card content.
-- Each Home category independently uses Direct Play or Choose & Play. Direct Play has one featured item; Choose & Play has an ordered parent-approved collection.
+- Each Home category independently uses Direct Play or Choose & Play. Direct Play has one parent-selected installed item; Choose & Play has every valid installed item in parent-controlled order. Valid installed content has no handheld approval state.
 - Music playlists are assignable containers. TV seasons, not whole shows, are independently assignable. Tracks and individual episodes are not Home assignments.
 
 ## 2. Folder and artwork conventions
@@ -147,9 +147,9 @@ Example:
 Each Home category has its own mode:
 
 - **Direct Play:** one featured game, movie, playlist, or TV season launches immediately from Home.
-- **Choose & Play:** Home opens the ordered collection of approved items. Parents add, remove, and order entries in Parent Center. The child sees no file browser, search, sorting, or platform filters.
+- **Choose & Play:** Home opens every valid installed item in the ordered collection. Parents arrange order in Parent Center. Content is curated on the computer and installed on the handheld; no approval, hiding, filtering, or bulk content controls exist on the handheld.
 
-The parent can clear the Direct Play assignment or a Choose & Play collection. An item cannot be duplicated within one category's approved collection. TV assignments refer to a season directory; its artwork is resolved from the show folder. A season contains only that season's ordered episodes.
+The parent selects any valid installed item for Direct Play. The other items remain installed but are not shown by that category's Direct Play tile. Switching modes preserves both the Direct Play assignment and Choose & Play order. New valid installs append to an existing order. TV assignments refer to a season directory; its artwork is resolved from the show folder. A season contains only that season's ordered episodes.
 
 Items without required artwork or playable content are not eligible. A playlist must contain at least one supported audio track. A TV season must contain at least one supported episode file.
 
@@ -157,17 +157,16 @@ Items without required artwork or playable content are not eligible. A playlist 
 
 Legacy featured assignments remain in `/storage/.config/kiddos/slots.conf` using the `KIDDOS_SLOTS_V1` format. Direct Play reads the first slot for each category. Existing selections remain available after migration.
 
-Per-category modes, approved membership, and ordering are stored in `/storage/.config/kiddos/experience.conf`.
+Per-category modes and collection order are stored in `/storage/.config/kiddos/experience.conf`. Direct Play references remain in `slots.conf`.
 
-- `KIDDOS_EXPERIENCE_V1` stores category modes and ordered approved item references.
+- `KIDDOS_EXPERIENCE_V1` stores category modes and ordered collection references.
 - `KIDDOS_EXPERIENCE_V2` adds music shuffle and repeat options.
-- `KIDDOS_EXPERIENCE_V3` adds an independent approved/hidden content set and alphabetical/manual collection-order mode for each category.
+- `KIDDOS_EXPERIENCE_V3` adds the retired approved/hidden set and alphabetical/manual order mode. V3 remains a supported migration input only.
+- `KIDDOS_EXPERIENCE_V4` is the active format. In fixed category order (Games, Movies, Music, TV Shows), each record stores `D` or `C`, an item count, and that many quoted ROM-root-relative references in collection order. The final line retains music shuffle and repeat flags. V4 contains no approval state or order-mode flag.
 
-For each category, V3 stores a mode character (`D` Direct Play or `C` Choose & Play), an ordered collection count and quoted ROM-root-relative references, an approval count and quoted references, then an order character (`A` alphabetical or `M` manual). The final line retains the two music option flags. Direct Play assignment remains in `slots.conf`; assignments and approval state are preserved independently when playback mode changes. Catalog entries absent from the approval set are hidden from children.
+On V1/V2/V3 migration, KiddOS writes a retained `experience.conf.pre-v4` copy before replacing the old file. Existing ordered collection entries are retained where valid; V3 alphabetical mode preserves the previously displayed order. All remaining valid installed items are appended deterministically. V3 items previously hidden from children become available in Choose & Play. Direct Play assignments remain in `slots.conf` and are never selected or rewritten as a fallback when missing. For a new configuration without prior order, installed content starts alphabetically. On startup, removed items are pruned from collection order and newly installed items append; underlying media is never deleted. A malformed file or failed backup/write is not silently replaced or reported as success. V4 is saved through a temporary file and rename.
 
-When an existing V1/V2 file is opened, KiddOS migrates it to V3. Previously approved collection members remain approved and keep their prior order. Existing Direct Play assignments are added to the retained approval set so migration does not newly hide accepted content. The old collection order is retained as manual order; a new or empty collection defaults to alphabetical. First-time setup also migrates existing featured selections. A malformed file is not silently replaced. Configuration is saved through a temporary file and rename.
-
-Both assignment files store paths relative to the ROM root, not absolute mount paths. The reader validates references against the current catalog and ROM root before use. Missing or ineligible items are omitted; underlying files remain unchanged. Catalog inventory, media metadata, artwork, and media files are not copied into configuration.
+Both configuration files store paths relative to the ROM root, not absolute mount paths. The reader validates references against the current catalog and ROM root before use. Missing or ineligible items are omitted from presentation; Direct Play never falls back to an unrelated item. Catalog inventory, media metadata, artwork, and media files are not copied into configuration.
 
 ## 5. Game progress data
 
@@ -247,6 +246,39 @@ reset. The desktop utility is not part of Phase 4.
 Device identity and unique device naming are Phase 5 provisioning concerns.
 The future Media Manager may provision `theme.conf` by writing a valid
 configuration atomically; absent configuration must continue to mean Blue.
+
+### Desktop Media Manager content and device provisioning contract
+
+The Media Manager owns the complete computer-side master library and decides
+which valid media files and artwork are installed on a handheld. Installation
+copies content into the documented category folders and preserves supported
+format, core, artwork, and path-containment requirements. Every valid installed
+item is available in Choose & Play; the handheld has no approval list to
+synchronize. Media Manager updates must preserve `slots.conf`, category modes
+and order, game settings/progress, restrictions, Wi-Fi preferences, theme, PIN,
+device identity, and rollback files. Removing an item from the installed set
+may make it unavailable to the handheld, but must not delete a computer-side
+master or rewrite an unrelated setting.
+
+Phase 5 provisioning format proposals (reserved; Phase 4 does not read these
+files):
+
+- `/storage/.config/kiddos/device-id.conf`: header `KIDDOS_DEVICE_ID_V1`, then
+  one lowercase canonical UUID (36 ASCII characters). Generate once during
+  provisioning; ordinary library sync and device rename preserve it.
+- `/storage/.config/kiddos/device-name.conf`: header
+  `KIDDOS_DEVICE_NAME_V1`, then one quoted UTF-8 name. Accept 1–32 printable
+  Unicode characters with no control characters or line breaks. Rename writes
+  this file atomically and does not change the unique device ID. Until the
+  runtime reads this contract, Device Information uses the actual system
+  hostname and reports unavailable if it cannot be read.
+- Both files use mode `0600`, a same-directory temporary file, flush, and
+  atomic rename. Invalid existing identity data must be reported for repair;
+  never silently generate a replacement identity during an ordinary sync.
+- PIN recovery removes only `pin.hash` from the mounted Storage partition.
+  The next KiddOS initialization creates the default PIN. The Media Manager
+  must leave content, identity, modes, ordering, restrictions, Wi-Fi, saves,
+  and progress untouched.
 
 ## 8. Offline and implementation boundary
 

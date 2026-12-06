@@ -23,12 +23,12 @@ hardware service continues to own volume, mute, brightness, and the Home hold.
 |---|---|
 | `app/Application.cpp` | SDL lifecycle, input dispatch, controller coordination, hardware event handling, catalog refresh, player handoff, Home return |
 | `app/NavigationController.cpp` | Semantic screen input, category paging, Parent Center and playback navigation |
-| `app/ParentCenter.cpp` | Category modes, content approval/order, per-game progress and assistance controls, volume/brightness limits, themes, and parent library persistence |
-| `input/Input.hpp` | Physical joystick-button IDs to semantic actions; X's game-settings action is handled only in Parent Center, while X/Y have music actions in Now Playing |
+| `app/ParentCenter.cpp` | Category modes, Direct Play selection and collection ordering, per-game progress and assistance, volume/brightness limits, themes, and settings persistence |
+| `input/Input.hpp` | Physical joystick-button IDs to semantic actions; Parent Center submenu entry uses A, while X/Y retain their separate music actions in Now Playing |
 | `navigation/CollectionGrid.hpp` | Four-item collection pages, edge paging, clamping and incomplete-page behavior |
-| `services/LibraryData.cpp` | Safe SD catalog discovery, artwork eligibility, slot/experience configuration, V1/V2-to-V3 migration, TV season enumeration |
+| `services/LibraryData.cpp` | Safe SD catalog discovery, artwork eligibility, slot/experience configuration, V1/V2/V3-to-V4 migration, TV season enumeration |
 | `services/GamePlatform.hpp` | Seven supported platform groups, folder-authoritative extensions, preferred core candidates and Kid Mode profile selection |
-| `services/GameCatalog.cpp` | Loads the active Direct Play item or parent-approved game collection |
+| `services/GameCatalog.cpp` | Loads the active Direct Play item or every valid installed game in collection order |
 | `services/GameLauncher.cpp` | Runtime core selection, isolated RetroArch profile, controller exit handling, progress-state and ROM-matched assistance launch policy |
 | `services/GameProgressStore.cpp` | Stable per-ROM Resume/Fresh Start preferences, automatic-state fingerprints and targeted reset |
 | `services/GameAssistanceStore.cpp` | Exact-ROM cheat catalog resolution, parent-selected cheat persistence and isolated RetroArch game-specific cheat files |
@@ -38,7 +38,7 @@ hardware service continues to own volume, mute, brightness, and the Home hold.
 | `services/MusicWorkflow.cpp`, `services/MusicLauncher.cpp` | Track navigation, pause, per-playlist bookmarks/options, MPV IPC and natural completion |
 | `services/MusicArtworkResolver.cpp` | Explicit sidecars, supported embedded artwork extraction, cache identity and playlist fallback |
 | `app/MusicPlaybackController.cpp` | Now Playing UI state, metadata, progress refresh, artwork and playback controls |
-| `services/DeviceInfoService.cpp` | Read-only hostname, version, battery, storage, and eligible catalog counts |
+| `services/DeviceInfoService.cpp` | Read-only device name, version, battery, filesystem capacity, and installed catalog counts |
 | `services/WifiService.cpp`, `wifi_helper.py` | ConnMan network listing/connection/forget operations and Wi-Fi interface details |
 | `ui/ThemePalette.hpp` | Shared eight-theme palette used across existing screens |
 | `services/GameVisualStyleStore.cpp` | Validated per-system Original defaults and per-game Original/System Default overrides |
@@ -49,27 +49,32 @@ hardware service continues to own volume, mute, brightness, and the Home hold.
 
 Home remains four category tiles: Games, Movies, Music playlists, and TV
 seasons. Each category independently uses Direct Play or Choose & Play. Direct
-Play resolves the legacy featured item. Choose & Play resolves an ordered
-parent-approved collection and presents four items per page. Child navigation
-has no file browser, search, sort, or platform filters.
+Play resolves the legacy featured item. Choose & Play resolves every valid
+installed item in collection order and presents four items per page. Child
+navigation has no file browser, search, sort, or platform filters.
 
 `slots.conf` remains backward compatible and holds Direct Play references.
-`experience.conf` V3 stores, independently for each category, the Direct/Choose
-mode, Choose & Play order, approval state, and alphabetical/manual order mode;
-legacy music options still seed playlists that do not yet have player
-preferences. V1/V2 migration retains existing approved membership and order,
-and includes accepted Direct Play assignments. New catalog items are hidden
-until approved. The migration does not change the original slot file. Catalog
+`experience.conf` V4 stores, independently for each category, the Direct/Choose
+mode and collection order; legacy music options still seed playlists that do
+not yet have player preferences. V1/V2/V3 migration preserves prior ordering
+where possible, appends all other valid installed items deterministically, and
+leaves Direct Play assignments in `slots.conf`. Existing V1–V3 files receive a
+`.pre-v4` rollback copy before migration. New valid installs append to the
+existing collection order. There is no handheld approval state. Catalog
 refresh watches both files. See
 [SD Card Data Contract v1](SD-CARD-DATA-CONTRACT-v1.md) for exact folders and
 persistence rules.
 
 Parent Center is PIN-protected and organized into Content, Device, and
-Security & Information sections. Its child-facing Home remains a fixed four
-category grid. Empty categories stay in place and are non-selectable. Per-game
-settings are explicitly available from the Games library. Bulk content
-changes are limited to the current filter scope, and manual-order edits are
-saved when dropped.
+Security & Information sections. A category menu presents Home Mode and either
+Select Item or Arrange Collection. Artwork lists are shared by Direct Play
+selection, game settings, and collection arrangement. The child-facing Home
+remains a fixed four-category grid; empty categories stay in place and are
+non-selectable. A picks up and drops collection items; B restores an unfinished
+move. Vertical lists use Up/Down, numeric values and explicit horizontal
+choices use Left/Right, A enters/confirms, and B backs out. The Games section
+contains the master Easy Mode control and system-style summary; per-game
+settings remain explicit and preserve Phase 3 progress and assistance behavior.
 
 ## Device policies, security, and appearance
 
@@ -156,17 +161,18 @@ power-key interception and long-press behavior have not been validated.
 
 ## Parent and child boundaries
 
-Parent Center remains PIN-protected. X opens per-game settings only from the
-Parent Library; child-facing screens ignore it. Reset Resume Point uses a
-separate confirmation screen. RetroArch menus stay disabled during gameplay.
-The game settings page also controls the Easy Mode master switch and opens the
-per-game assistance manager. Parents filter the exact-match cheat list by
-Recommended, All, or Enabled and toggle choices. The global default is Off;
-turning it off retains each game's choices and writes all cheat enable flags as
-false for that launch. During launch, the frontend writes a game-specific
-RetroArch `.cht` file and enables `apply_cheats_after_load` only when Easy Mode
-and at least one selection are both enabled. The standard RetroArch menu and
-cheat hotkeys remain disabled in Kid Mode.
+Parent Center remains PIN-protected. Category and game-settings submenus are
+entered with A; there is no X-only game-settings shortcut. Reset Resume Point
+uses a separate confirmation screen. RetroArch menus stay disabled during
+gameplay. The Games menu controls master Easy Mode and opens the artwork-based
+game list; per-game settings open from that list. Parents filter the
+exact-match cheat list by Recommended, All, or Enabled using Left/Right and
+toggle choices with A. The global default is Off; turning it off retains each
+game's choices and writes all cheat enable flags as false for that launch.
+During launch, the frontend writes a game-specific RetroArch `.cht` file and
+enables `apply_cheats_after_load` only when Easy Mode and at least one selection
+are both enabled. The standard RetroArch menu and cheat hotkeys remain
+disabled in Kid Mode.
 
 Six installed raw GB/GBC ROMs match region-labelled No-Intro entries by MD5
 and have corresponding `.cht` files from the same pinned libretro-database
@@ -179,7 +185,7 @@ file. Runtime profile generation now removes those managed keys before writing
 one authoritative value for each. Host regressions verify both active and
 inactive config output; Blue gameplay after this fix still needs owner
 validation. This does not claim cheat support for cores other than Gambatte.
-The broader Parent Center redesign remains Phase 4 work.
+The Parent Center simplification is recorded in [Phase 4 Handoff](PHASE4-HANDOFF.md).
 
 ## Verification boundaries
 

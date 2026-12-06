@@ -9,7 +9,7 @@ This document is the current source of truth for the product experience and deve
 
 Retro KiddOS is a deliberately simple, family-oriented experience for FunnyPlaying Retro Pixel Pocket handhelds. The child-facing interface should require minimal reading, navigation, and adult assistance.
 
-Avoid recreating the complexity of EmulationStation. Prefer direct access, fixed defaults, clear artwork, and predictable controls.
+Avoid recreating the complexity of EmulationStation. **Curate on the computer. Configure on the handheld. Play without complications.** Prefer direct access, fixed defaults, clear artwork, and predictable controls.
 
 ## 2. Home screen evolution
 
@@ -20,22 +20,25 @@ The interface evolved through three stages:
 3. **Current design — four category tiles:** Home keeps Games, Movies, Music playlists, and TV seasons in a 2x2 grid. Each category can independently use Direct Play or Choose & Play.
 
 Direct Play uses the assigned item's artwork and launches it immediately.
-Choose & Play presents four items per page from the ordered parent-approved
-collection. The child has no file browser, search, sorting, or platform filters.
+Choose & Play presents every valid installed item, four items per page, using
+the parent-controlled collection order. Content is curated and installed from
+the future desktop Media Manager. The child has no file browser, search,
+sorting, or platform filters.
 
 Home is not a general-purpose media browser.
 
 ## 3. Parent Center
 
 Parent Center is PIN-protected and adult-facing, not part of child-facing
-navigation. The Phase 4 implementation provides grouped settings navigation,
-independent Direct Play/Choose & Play configuration, content approval and
-ordering, per-game progress/assistance/style settings, device restrictions,
-Wi-Fi management, theme selection, and read-only device information.
-Automated host/ARM64 checks and the December 5 incremental Blue deployment are
-recorded in [PHASE4-HANDOFF.md](PHASE4-HANDOFF.md). Owner physical acceptance
-remains pending; deployment and passive health checks do not mean the
-experience has been accepted.
+navigation. Phase 4.25 simplifies category settings to Home Mode plus either
+Select Item or Arrange Collection. Every valid installed item is available in
+Choose & Play; the handheld has no approval, hide, bulk, or platform-filter
+controls. Games also expose explicit Game Settings, Master Easy Mode, and
+supported system styles. Parent Center retains per-game progress/assistance,
+device restrictions, Wi-Fi, themes, and read-only Device Information.
+Automated checks and Blue deployment evidence are recorded in
+[PHASE4-HANDOFF.md](PHASE4-HANDOFF.md). Physical acceptance of this correction
+remains pending.
 
 | Home category | Direct Play assignment |
 |---|---|
@@ -44,10 +47,9 @@ experience has been accepted.
 | Music | One playlist |
 | TV | One show season |
 
-Choose & Play stores an ordered collection per category while preserving the
-legacy featured assignment for backward compatibility. Replacing an
-assignment or approval changes references only; it does not alter SD-card
-content.
+Choose & Play stores an ordered list per category while preserving the
+independent Direct Play assignment. Changing a presentation mode or order
+changes references only; it does not alter SD-card content.
 
 ## 4. TV show library contract
 
@@ -146,8 +148,8 @@ When reviewing changes, verify:
 - Each category independently supports Direct Play or Choose & Play.
 - Collections page in groups of four, do not wrap between first and last pages,
   and retain selection after playback.
-- Parent Center can set category modes, assign or clear Direct Play items, and
-  approve/order Choose & Play collections.
+- Parent Center can set category modes, assign Direct Play items, and arrange
+  Choose & Play collections; every valid installed item is included.
 - Per-game Resume/Fresh Start settings remain parent-only. Reset requires an
   explicit confirmation and preserves native save files.
 - TV season assignments launch only the selected season.
