@@ -5,6 +5,7 @@
 #include "../services/MusicCatalog.hpp"
 #include "../services/MusicLauncher.hpp"
 #include "../services/MusicWorkflow.hpp"
+#include "MusicTransportLayout.hpp"
 #include <algorithm>
 #include <string>
 
@@ -114,30 +115,31 @@ void drawNowPlaying(UI& ui) {
     drawText(r, ui.musicNowPlayingTimes, 360, 603);
 
     constexpr SDL_Color controlColor{230, 238, 255, 255};
-    constexpr int controlY = 649;
+    constexpr auto centers = KiddosUI::MusicTransportLayout::centersX;
+    constexpr int controlY = KiddosUI::MusicTransportLayout::centerY;
     drawText(r, ui.musicShuffleEnabled ? ui.musicShuffleOn
                                        : ui.musicShuffleOff, 166, 638);
     drawText(r, ui.musicRepeatEnabled ? ui.musicRepeatOn
                                       : ui.musicRepeatOff, 554, 638);
-    drawTransportTriangle(r, 292, controlY, false, controlColor);
+    drawTransportTriangle(r, centers[1], controlY, false, controlColor);
     SDL_SetRenderDrawColor(r, controlColor.r, controlColor.g,
                            controlColor.b, controlColor.a);
-    SDL_Rect previousBar{276, controlY - 11, 4, 22};
+    SDL_Rect previousBar{centers[0] - 2, controlY - 11, 4, 22};
     SDL_RenderFillRect(r, &previousBar);
     if (paused) {
-        drawTransportTriangle(r, 360, controlY, true, accent);
+        drawTransportTriangle(r, centers[2], controlY, true, accent);
     } else {
-        SDL_Rect pauseBarA{351, controlY - 11, 6, 22};
-        SDL_Rect pauseBarB{363, controlY - 11, 6, 22};
+        SDL_Rect pauseBarA{centers[2] - 9, controlY - 11, 6, 22};
+        SDL_Rect pauseBarB{centers[2] + 3, controlY - 11, 6, 22};
         SDL_SetRenderDrawColor(r, accent.r, accent.g, accent.b, accent.a);
         SDL_RenderFillRect(r, &pauseBarA);
         SDL_RenderFillRect(r, &pauseBarB);
     }
-    SDL_Rect nextBar{424, controlY - 11, 4, 22};
+    SDL_Rect nextBar{centers[4] - 2, controlY - 11, 4, 22};
     SDL_SetRenderDrawColor(r, controlColor.r, controlColor.g,
                            controlColor.b, controlColor.a);
     SDL_RenderFillRect(r, &nextBar);
-    drawTransportTriangle(r, 408, controlY, true, controlColor);
+    drawTransportTriangle(r, centers[3], controlY, true, controlColor);
     drawText(r, ui.musicNowPlayingFooter, 360, 685);
     drawHardwareNotice(ui);
     SDL_RenderPresent(r);
