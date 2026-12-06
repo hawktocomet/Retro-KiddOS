@@ -48,6 +48,10 @@ uses “Unknown artist,” and the controller refreshes artwork only on track
 changes. Track Selection retains the accepted artwork grid and adds a visible
 “NOW PLAYING” badge to the current track.
 
+The existing artwork contract is retained: track sidecar art is preferred,
+then supported embedded art, then playlist cover art. The resolver keeps its
+embedded extraction cache; no external artwork download was introduced.
+
 Shared music geometry assertions cover the 720×720 bottom layout. Host-rendered
 previews use synthetic geometric cover art and the existing Cabin fonts. The
 captures cover all eight shared theme palettes; Blue and Graphite Now Playing
