@@ -24,6 +24,12 @@ deploy_kiddos_incremental() (
         echo "ERROR: expected incremental or full deployment mode" >&2
         exit 2
     fi
+    local preserve_gambatte_remap="${KIDDOS_PRESERVE_GAMBATTE_REMAP:-0}"
+    if [[ "$preserve_gambatte_remap" != 0 &&
+          "$preserve_gambatte_remap" != 1 ]]; then
+        echo "ERROR: KIDDOS_PRESERVE_GAMBATTE_REMAP must be 0 or 1." >&2
+        exit 2
+    fi
 
     local script_dir project_root local_binary remote remote_dir work
     local deploy_id control_path remote_hash_output manifest
@@ -144,7 +150,11 @@ deploy_kiddos_incremental() (
     file_modes[cheat_license]=644
     transfer_for_id[cheat_license]=cheat_license
 
-    file_ids=(ui helper mpv gb gbc controller remap early_script early_unit cheat_0 cheat_1 cheat_2 cheat_3 cheat_4 cheat_5 cheat_notice cheat_license)
+    file_ids=(ui helper mpv gb gbc controller)
+    if [[ "$preserve_gambatte_remap" != 1 ]]; then
+        file_ids+=(remap)
+    fi
+    file_ids+=(early_script early_unit cheat_0 cheat_1 cheat_2 cheat_3 cheat_4 cheat_5 cheat_notice cheat_license)
     for id in "${file_ids[@]}"; do
         [[ -f "${local_paths[$id]}" ]] || {
             echo "ERROR: missing deployment input: ${local_paths[$id]}" >&2
@@ -282,6 +292,9 @@ REMOTE_HASHES
     echo "Mode: $mode"
     echo "Files to install: $changed_files"
     echo "Files skipped by SHA-256: $skipped_files"
+    if [[ "$preserve_gambatte_remap" == 1 ]]; then
+        echo "Gambatte remap: preserving device copy (${remote_hashes[remap]:-MISSING}); not transferring."
+    fi
     if (( changed_files == 0 )); then
         echo "No changes detected; KiddOS services were not restarted."
         echo "Transferred payload bytes: 0"
@@ -327,6 +340,8 @@ REMOTE_HASHES
         cat <<'REMOTE_INSTALL_HEADER'
 REMOTE_DIR=/tmp/kiddos-deploy-stage
 DEPLOY_ID="$1"
+PRESERVE_GAMBATTE_REMAP="$2"
+REMAP_BEFORE="$3"
 MANIFEST="$REMOTE_DIR/manifest-$DEPLOY_ID.tsv"
 REMOTE_INSTALL_HEADER
         printf "cat > '%s' <<'KIDDOS_DEPLOY_MANIFEST'\n" "$remote_dir/manifest-$deploy_id.tsv"
@@ -464,6 +479,21 @@ if ! systemctl is-active --quiet kiddos-ui.service; then
     exit 1
 fi
 
+if [ "$PRESERVE_GAMBATTE_REMAP" = 1 ]; then
+    REMAP_TARGET=/storage/.config/kiddos/retroarch/remaps/Gambatte/Gambatte.rmp
+    if [ -f "$REMAP_TARGET" ]; then
+        REMAP_AFTER=$(sha256sum "$REMAP_TARGET" | cut -d ' ' -f 1)
+    else
+        REMAP_AFTER=MISSING
+    fi
+    if [ "$REMAP_AFTER" != "$REMAP_BEFORE" ]; then
+        echo "ERROR: Gambatte remap changed during deployment (before=$REMAP_BEFORE after=$REMAP_AFTER)." >&2
+        rollback
+        exit 1
+    fi
+    echo "Verified unchanged Gambatte remap: $REMAP_AFTER"
+fi
+
 while IFS='|' read -r kind id target stage backup expected mode chunked transfer_id; do
     [ "$kind" = file ] || continue
     rm -f "$stage"
@@ -472,7 +502,8 @@ done < "$MANIFEST"
 rm -f "$MANIFEST"
 printf 'DEPLOYMENT SUCCESS\n'
 REMOTE_INSTALL_BODY
-    } | ssh_device sh -s -- "$deploy_id"
+    } | ssh_device sh -s -- "$deploy_id" "$preserve_gambatte_remap" \
+        "${remote_hashes[remap]:-MISSING}"
 
     echo ""
     echo "Incremental deployment succeeded."

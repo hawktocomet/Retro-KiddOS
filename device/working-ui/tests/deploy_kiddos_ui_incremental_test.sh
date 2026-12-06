@@ -107,3 +107,21 @@ grep -Fq 'Files skipped by SHA-256: 28' <<< "$output" || fail "no-op plan did no
 [[ ! -e "$tmp/systemctl.log" ]] || fail "no-op plan unexpectedly restarted a service"
 [[ "$(wc -l < "$tmp/ssh.log")" == 1 ]] || fail "checksum snapshot should use one SSH operation"
 echo "PASS: unchanged deployment uses one checksum SSH call and performs no transfer or restart"
+
+sed -E 's/^remap .*/remap device-specific-remap/' "$tmp/hashes" \
+    > "$tmp/hashes-preserved"
+rm -f "$tmp/ssh.log" "$tmp/scp.log"
+output="$(PATH="$tmp/mockbin:$PATH" \
+    MOCK_SSH_LOG="$tmp/ssh.log" \
+    MOCK_SCP_LOG="$tmp/scp.log" \
+    MOCK_HASHES="$tmp/hashes-preserved" \
+    KIDDOS_DEVICE=mock@device \
+    KIDDOS_UI_BINARY="$tmp/kiddos-ui" \
+    KIDDOS_PRESERVE_GAMBATTE_REMAP=1 \
+    bash "$deploy_helper" incremental)"
+printf '%s\n' "$output"
+grep -Fq 'Gambatte remap: preserving device copy (device-specific-remap); not transferring.' <<< "$output" || fail "preservation mode did not report the device remap"
+grep -Fq 'Files skipped by SHA-256: 27' <<< "$output" || fail "preservation mode did not exclude the device remap from source comparison"
+[[ ! -e "$tmp/scp.log" ]] || fail "preservation-mode no-op unexpectedly transferred files"
+[[ "$(wc -l < "$tmp/ssh.log")" == 1 ]] || fail "preservation-mode no-op should use only the initial checksum snapshot"
+echo "PASS: device-specific Gambatte remap remains untouched in preservation mode"
