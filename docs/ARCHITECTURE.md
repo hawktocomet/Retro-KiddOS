@@ -147,8 +147,15 @@ kept. Kid Mode enables RetroArch's SRAM overwrite guard.
 
 Now Playing is artwork-first, with per-track artwork, title and available
 artist/album information, progress/time, track count, shuffle/repeat state, and
-controller hints. The separate Track Selection screen reuses the shared 2×2
-Home artwork grid and allows playback to continue while browsing. Textures are
+controller hints. Track Selection uses a five-row vertical artwork list that
+follows the accepted Parent Center row geometry and scroll conventions. Each
+row shows title, artist, artwork, a selection highlight, and a separate play
+marker for the current track. Visible-row artwork and metadata are cached;
+missing track artwork falls back to playlist art, and missing artist metadata
+uses “Unknown artist.” Playback continues while browsing. The list opens with
+the current track selected; Up/Down navigates, A plays the selected track from
+zero, and B returns to Now Playing without changing tracks. D-pad Left/Right
+are inactive in this screen, while L/R remain previous/next. Textures are
 cached and progress is refreshed once per second. A playlist has one listening
 session checkpoint (`KIDDOS_MUSIC_STATE_V1`): the last active track path and
 position. Reopening a playlist may resume that pair; explicit selection,
@@ -163,9 +170,12 @@ and TV seek controls remain unchanged.
 
 The 4.5A Now Playing screen reserves separate title and artist regions and fits
 rendered text inside each region. Its six control groups use conventional
-shuffle, previous, play/pause, next, repeat, and track-grid icons with physical
-button glyphs; active shuffle/repeat have highlighted states. Track Selection
-keeps the accepted grid and current-track badge, with an icon-and-B back hint.
+shuffle, previous, play/pause, next, repeat, and track-selection icons with
+physical button glyphs; active shuffle/repeat have highlighted states. Shuffle
+and repeat use lightweight SDL paths based on Lucide geometry. Their ISC notice
+is deployed alongside the UI assets. The Track Selection screen uses a clipped,
+smoothly scrolling five-row list instead of grid pagination. B is inert in Now
+Playing and returns from Track Selection without changing the selected track.
 Music Pocket Mode remains
 deferred: device power-key short/long event behavior and writable `bl_power`
 semantics have not been confirmed against Blue, so the power key remains under

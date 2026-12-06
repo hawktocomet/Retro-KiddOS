@@ -3,17 +3,21 @@
 **Prepared:** December 6, 2026
 **Branch:** `release/christmas-2026`
 **Starting commit:** `7cdcd5f07b14d519ebfb556813e298798f270632`
-**Final implementation commit:** `73d8af8fa1b2061a194679d0b938709577d40cf7`
-**Implementation commits:** `9546ec5` (playback semantics), then `73d8af8`
-(music presentation and documentation). The final handoff update is committed
-after these implementation commits.
+**Final implementation commit:** `6b915df` (vertical music list and transport
+icons; this documentation closeout is a separate commit).
+**Implementation commits:** `9546ec5` (playback semantics), `73d8af8` (music
+presentation), `9f943fb` (Phase 4.5A controls), and `6b915df` (final music
+interface refinement).
 
 Phase 4.25 remains physically accepted: the owner reported that all nine
 acceptance checks passed and that everything works great. The owner physically
 reviewed the original Phase 4.5 music build and confirmed track restart/resume,
-Track Selection appearance, volume, mute, and Home rocker behavior. The Phase
-4.5A corrections below await physical review. Automated checks and builds are
-recorded separately from physical acceptance.
+Track Selection appearance, volume, mute, and Home rocker behavior. On
+December 6 the owner reviewed the following Phase 4.5A deployment and reported
+that existing music functionality remained intact and that B no longer exits
+Now Playing as intended. The final list and icon refinements in this handoff
+are deployed and await a separate physical review. Automated checks and builds
+are recorded separately from physical acceptance.
 
 ## Music playback semantics
 
@@ -111,9 +115,10 @@ Postflight found both `kiddos-ui.service` and `kiddos-hardware.service` active,
 the UI main process running with exit status 0, and `/storage` writable with
 4.0 GiB available. The deployer restarted the UI service without rebooting.
 The owner confirmed the original deployed Phase 4.5 behavior listed above.
-This Phase 4.5A correction build has not yet received physical acceptance.
-The test audio addition is described below; no existing media, saves,
-checkpoints, settings, Wi-Fi state, or controller mapping was changed.
+At the time of this deployment note, its physical acceptance was pending. The
+owner's subsequent review and the final list/icon refinement are recorded in
+the later sections below. No existing media, saves, checkpoints, settings,
+Wi-Fi state, or controller mapping was changed.
 
 ## Phase 4.5A correction package
 
@@ -133,10 +138,10 @@ Passed focused host regressions: music transport/text layout,
 music browser controller, music playback controller, navigation controller,
 music artwork resolver, and music workflow. Geometry coverage includes short
 and long text metrics, tall-font metrics, empty text, separated title/artist
-regions, and control bounds. The five-track browser test reaches the
-incomplete final page, shows item five, verifies its current-track badge
-visibility, and returns to earlier tracks. The artwork resolver test confirms
-playlist-cover fallback when a track has no embedded artwork.
+regions, and control bounds. At that time, the five-track browser test reached
+the grid's incomplete final page and verified its current-track badge. The
+artwork resolver test confirms playlist-cover fallback when a track has no
+embedded artwork. That grid has since been replaced by the vertical list below.
 
 The requested MP3 was downloaded to
 `../Build-Workspace/phase4.5a-test-playlist/`, validated with a full silent
@@ -167,8 +172,9 @@ physical review.
 
 ## Outstanding limits
 
-- Physical review of the Phase 4.5A controls, text fitting, and five-track
-  playlist remains pending with the owner.
+- The owner accepted the previous Phase 4.5A behavior, including B being inert
+  in Now Playing. Physical review of the vertical list and revised
+  shuffle/repeat icons remains pending.
 - Pocket Mode and physical power-switch behavior remain unverified and
   unimplemented.
 - No unattended audio playback was performed.
@@ -182,14 +188,109 @@ physical review.
   chord remain the deliberate exits.
 - Confirm icon/button pairs: X shuffle, L previous, A play/pause, R next, Y
   repeat, and START Track Selection. Check enabled/disabled shuffle and repeat.
-- Use the five-track test playlist: reach the fifth item, select it, return to
-  earlier tracks, and confirm current-track highlighting and playlist-cover
+- Use the five-track test playlist: reach the fifth row, select it, return to
+  earlier rows, and confirm the current-track marker and playlist-cover
   artwork fallback.
-- Review long title/artist names, missing metadata, text spacing, and the
-  artwork grid on the 720×720 display.
+- Review long title/artist names, missing metadata, row spacing, and list
+  scrolling on the 720×720 display.
 - Existing Phase 4.5 checks for track restart/resume, volume, mute, and Home
   rocker are already physically accepted and need not be repeated without a
   new defect. Pocket Mode remains outside this review.
+
+## Phase 4.5A final music interface refinement
+
+**Starting commit:** `f1e8d99674201a14771b2b957f7bf258d45a0a0d`.
+**Implementation commit:** `6b915df`.
+
+Track Selection is now a vertical five-row artwork list using the accepted
+Parent Center row geometry: 66 px thumbnails, 78 px row bodies, 86 px row
+spacing, and a clipped 130 ms eased scroll. A sixth cached row supports smooth
+transitions. The list opens at the active track, keeps the selected row visible,
+shows title and artist on separate lines, and marks the playing track with a
+distinct play-circle indicator. Visible row metadata and artwork are cached.
+Track tags are read lazily from ID3 and Vorbis comments. Missing artist text
+uses “Unknown artist”; missing track art continues through the established
+sidecar, embedded-art cache, and playlist-cover fallback. Long row labels are
+measured with the screen font and truncated at UTF-8 boundaries.
+
+Up/Down moves one row at a time; Left/Right does not navigate this vertical
+list. A starts the chosen track at zero and returns to Now Playing. B returns
+without changing the track, and playback continues in the background. The
+current track is selected when the list opens. Existing L/R shoulder controls,
+shuffle/repeat behavior, B-inert Now Playing behavior, Home rocker exit, and
+legacy exit chord are preserved. Grid pagination and its dedicated page-layout
+helper were removed from this screen.
+
+Shuffle and repeat now render Lucide-derived, conventional crossover and loop
+geometry through lightweight SDL drawing helpers. Button positions and X/Y
+mappings are unchanged; active toggles retain the accent fill and disabled
+toggles use muted ink. The Lucide ISC notice is included in source and installed
+beside the managed UI assets.
+
+720×720 host-rendered previews use the production list renderer and production
+shuffle/repeat icon helpers with representative five-track metadata, long
+labels, missing metadata, and the missing-art placeholder. They were visually
+inspected for row spacing, clipping, selection/current-track distinction,
+icon recognition, and toggle contrast. Artwork is synthetic; these are not
+Blue screenshots or physical acceptance:
+
+- [Track Selection list preview](../../Build-Workspace/build/phase45a-preview/phase45a-track-list.png)
+- [Now Playing icon preview](../../Build-Workspace/build/phase45a-preview/phase45a-transport-icons.png)
+
+Focused regressions passed: music browser and large-list navigation, music
+metadata parsing, track-list geometry/scroll/text fitting, transport layout,
+playback controller, navigation/B behavior, artwork fallback, music workflow,
+incremental deployment planning, and the existing artwork-grid layout tests.
+The host CMake build passed. The ARM64 build passed with SHA-256
+`903c759980e390d19679e56f02fbb63739fd62dc17ec56791a1034958e812b76`; the
+previous build remains at
+`../Build-Workspace/build/arm64/kiddos-ui.pre-build-20261206-091607`.
+
+Blue was reached using the persistent `kiddos-blue` SSH alias, which resolves
+to `root@192.168.0.89`. Incremental deployment used
+`KIDDOS_PRESERVE_GAMBATTE_REMAP=1`: the UI and ISC notice were installed, and
+26 managed files were SHA-skipped; 763,864 payload bytes were sent. Installed
+UI SHA-256 is `903c759980e390d19679e56f02fbb63739fd62dc17ec56791a1034958e812b76`,
+matching the ARM64 artifact. The installed Lucide license SHA-256 is
+`f0bdd1a4574499d7203b1f0c92709073ba9aea8d3767e5d0c29daf58e67485d1`. The
+owner’s five-track playlist and attribution remain present; no audio was
+played. The Gambatte remap SHA-256 remains
+`2d6261d1cbba3f4f01495879e72e115d22f19bc53b00bbd001f89ac7ca06d371`.
+Rollback copies are retained at:
+
+- `/storage/roms/.kiddos/kiddos-ui.pre-deploy-20261206-091748-118204`
+- `/storage/roms/.kiddos-ui-assets/lucide-icons-LICENSE.txt.pre-deploy-20261206-091748-118204`
+
+Postflight confirmed `kiddos-ui.service`, `kiddos-hardware.service`, and
+`connman.service` active; the UI main process is running with exit status 0.
+`/storage` is writable with 4.0 GiB available. The service starts the normal
+Home flow, but the display was not captured during deployment. Physical review
+is pending; automated evidence does not claim Home display, icon usability, or
+list interaction as physically accepted.
+
+No game, movie, TV, native save, resume checkpoint, parent setting, Wi-Fi
+preference, installed track, attribution, or controller-remap data was
+modified. Pocket Mode investigation and Phase 5 were not started.
+
+### Current physical acceptance checklist
+
+- From Now Playing, open Track Selection and confirm the current track is
+  selected while music continues.
+- Navigate to the fifth track and back through earlier rows. Confirm scrolling,
+  selected-row visibility, current-track marker, long/missing metadata, and
+  playlist-cover artwork fallback.
+- Select a different track with A and confirm it starts at zero and returns to
+  Now Playing. Press B in the list and confirm it returns without changing
+  tracks; press B in Now Playing and confirm it remains there.
+- Check X shuffle, L previous, A play/pause, R next, Y repeat, and START list
+  controls. Confirm enabled and disabled shuffle/repeat are visually distinct.
+- Confirm Home rocker hold and the legacy exit chord remain the deliberate
+  music exits. Previously accepted volume, mute, resume, and track restart
+  behavior need not be repeated absent a defect.
+
+Pocket Mode remains deferred and was not investigated. Do not begin Phase 4.5
+Pocket Mode work or Phase 5 until the product owner completes this review and
+authorizes the next phase.
 
 ## Phase 5 handoff
 
