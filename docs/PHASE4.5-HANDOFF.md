@@ -148,15 +148,22 @@ MacLeod”. It has no embedded artwork. SHA-256 is
 the MP3 nor attribution file is in the source repository or release image.
 
 The final ARM64 build passed with SHA-256
-`915b33637165b323f2bd007d4b5784d3d826c0ff2ae6e88fc5c034269e2ca073`. The
-current attempt to deploy the UI and add the fifth test track
-has not reached Blue: two bounded SSH checks timed out before device state could
-be read or changed. Therefore this correction is not installed, the fifth track
-is not yet on Blue, and there is no new device rollback artifact to report.
-Retry deployment once Blue is reachable; use
-`KIDDOS_PRESERVE_GAMBATTE_REMAP=1`, retain the existing rollback, and add only
-`05 - Monkeys Spinning Monkeys.mp3` plus `ATTRIBUTION.txt` to the existing
-four-track `playlist 1` directory. Do not play audio during unattended work.
+`915b33637165b323f2bd007d4b5784d3d826c0ff2ae6e88fc5c034269e2ca073`; it was
+reused without rebuilding. The persistent SSH alias `kiddos-blue` resolves to
+`root@192.168.0.89` and connected to Blue. The incremental deployment used
+`KIDDOS_PRESERVE_GAMBATTE_REMAP=1`: one UI file changed, 26 managed files were
+SHA-skipped, and the device remap remained unchanged. Installed UI SHA-256
+matches the build. Rollback is retained at
+`/storage/roms/.kiddos/kiddos-ui.pre-deploy-20261206-084017-115204`.
+
+The fifth track and its attribution file are installed in the existing
+`/storage/roms/music/playlist 1/` directory. Their installed hashes match the
+workstation files. The previous four tracks, playlist cover, and existing
+playlist attribution checksums are unchanged. No audio was played. After
+deployment `kiddos-ui.service`, `kiddos-hardware.service`, and ConnMan were
+active, the UI main process was alive, and `/storage` remained writable with
+4.0 GiB available. Visual Home and music behavior are now ready for owner
+physical review.
 
 ## Outstanding limits
 

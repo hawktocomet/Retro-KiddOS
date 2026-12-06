@@ -3,7 +3,7 @@
 ## Working scope
 
 - Work in this Christmas release worktree. Preserve the original development worktree, all existing changes, multiplayer research, recovery images, stock firmware inputs, and generated release candidates.
-- Blue is the only development device. Supply its connection target through the local `KIDDOS_DEVICE` environment variable; do not record device addresses or credentials in source. Leave Purple and Green untouched.
+- Blue is the only development device. Use the persistent SSH alias `kiddos-blue` (canonical endpoint `root@192.168.0.89`) through the local `KIDDOS_DEVICE` environment variable for device operations. If the alias is unavailable, use the same explicit endpoint. Leave Purple and Green untouched.
 - Do not build a full firmware image, reboot Blue, modify its kernel or wireless driver, change the network, or perform physical SD-card operations without separate authorization.
 - Prefer narrow product fixes and incremental component builds. Before deployment, record the current file/service state, retain rollback, verify SSH, then checksum the installed component and confirm core services and storage health afterward.
 - Keep unattended playback silent or hardware-muted. Do not report automated evidence as physical acceptance.
