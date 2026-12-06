@@ -15,11 +15,11 @@ instructions.
 
 ## Approved Phase 4 requirements — December 5, 2026
 
-These approved requirements have a Phase 4 implementation in the Christmas
-release worktree. The current implementation and automated verification are
-recorded in [PHASE4-HANDOFF.md](PHASE4-HANDOFF.md). Blue deployment and owner
-physical acceptance remain pending; implementation does not mean the device
-has accepted the change.
+These approved requirements have a Phase 4 implementation deployed to Blue.
+The implementation, automated checks, deployment evidence, and owner physical
+acceptance checklist are recorded in
+[PHASE4-HANDOFF.md](PHASE4-HANDOFF.md). Owner physical acceptance remains
+pending; deployment does not mean the device experience has been accepted.
 
 ### Phase 4 — Parent Center
 

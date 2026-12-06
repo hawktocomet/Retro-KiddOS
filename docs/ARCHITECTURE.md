@@ -96,9 +96,9 @@ specific. Device Information reads live system and eligible-catalog data and
 has no maintenance controls.
 
 The four-digit PIN remains a SHA-512 crypt hash in
-`/storage/.config/kiddos/parent-pin/pin.hash`. It locks on Home return and
-after five idle minutes. Five incorrect attempts trigger a five-second delay.
-Phase 5 recovery is offline and file-specific: remove only `pin.hash` from the
+`/storage/.config/kiddos/pin.hash`. It locks on Home return and after five
+idle minutes. Five incorrect attempts trigger a five-second delay. Phase 5
+recovery is offline and file-specific: remove only this `pin.hash` from the
 mounted SD card; initialization restores the default PIN. The desktop tool
 must preserve all other configuration and owner data.
 
@@ -107,9 +107,9 @@ System Default only. Candidate filters remain unavailable until actual device
 capabilities, representative ROM behavior, and speed are validated. This is a
 deliberate device-validation boundary, not a general shader interface.
 
-Phase 4 implementation and verification state, including the Blue deployment
-blocker, is maintained in [Phase 4 Handoff](PHASE4-HANDOFF.md). Automated
-evidence is not physical acceptance.
+Phase 4 implementation, automated verification, Blue deployment, and the
+owner acceptance checklist are maintained in [Phase 4 Handoff](PHASE4-HANDOFF.md).
+Automated and passive device evidence are not physical acceptance.
 
 TV season directories are independent catalog items. Episodes sort naturally
 within their season; the existing playback engine keeps per-season resume and

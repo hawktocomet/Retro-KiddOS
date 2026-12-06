@@ -31,11 +31,11 @@ Parent Center is PIN-protected and adult-facing, not part of child-facing
 navigation. The Phase 4 implementation provides grouped settings navigation,
 independent Direct Play/Choose & Play configuration, content approval and
 ordering, per-game progress/assistance/style settings, device restrictions,
-Wi-Fi management, theme selection, and read-only device information. Automated
-host and ARM64 verification is recorded in
-[PHASE4-HANDOFF.md](PHASE4-HANDOFF.md). Blue deployment and owner physical
-acceptance remain pending; this implementation status does not claim those
-gates have passed.
+Wi-Fi management, theme selection, and read-only device information.
+Automated host/ARM64 checks and the December 5 incremental Blue deployment are
+recorded in [PHASE4-HANDOFF.md](PHASE4-HANDOFF.md). Owner physical acceptance
+remains pending; deployment and passive health checks do not mean the
+experience has been accepted.
 
 | Home category | Direct Play assignment |
 |---|---|

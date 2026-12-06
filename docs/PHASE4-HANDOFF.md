@@ -4,13 +4,13 @@
 **Worktree:** `KiddOS-release-christmas-2026`
 **Branch:** `release/christmas-2026`
 **Starting commit:** `8d59c1638efd84e492c8ba982714dc272ac09ff3`
-**Implementation status:** implemented and host/ARM64 checked; deployment and
-physical acceptance are pending.
+**Implementation status:** implemented, host/ARM64 checked, and deployed on
+Blue; owner physical acceptance is pending.
 
 This handoff records the Phase 4 implementation and its evidence. Automated
-tests do not establish handheld acceptance. Blue could not be reached during
-this session, so no Phase 4 component was installed and no fresh device health
-or storage state is claimed.
+tests and passive device checks do not establish handheld acceptance. Blue was
+updated incrementally on December 5, 2026; the physical screen and parent
+workflows still need the owner's consolidated review.
 
 ## Work packages
 
@@ -53,10 +53,10 @@ next launch. The accepted Phase 3 checkpoint resolver and reset implementation
 remain in use.
 
 No shader effect beyond Original is exposed. Every system default is Original;
-the per-game choices are Use System Default and Original. The device's
-installed RetroArch filters and their performance could not be inspected or
-tested while Blue was unreachable. LCD/CRT/soft-pixel candidates remain
-unavailable until capability and performance checks on the handheld.
+the per-game choices are Use System Default and Original. Installed
+RetroArch filters and performance were not tested during deployment.
+LCD/CRT/soft-pixel candidates remain unavailable until capability and
+performance checks on representative games.
 
 ### Sound, display, and Wi-Fi
 
@@ -152,14 +152,15 @@ A host contrast regression checks the palette text treatment.
   `snes`, `genesis`, `ngp`, `ngpc`, and `arcade`, and optional
   `game "<ROM-root-relative path>" "default|original"` rows. Unsupported
   effects are not accepted by the parser.
-- PIN: `/storage/.config/kiddos/parent-pin/pin.hash` contains one OpenSSL
-  SHA-512 crypt (`$6$`) hash line, salted, mode `0600`; its directory is mode
-  `0700`. It never contains a plaintext PIN. The first-use default is `1234`.
-  For Phase 5 offline reset, with the SD card mounted on the desktop, remove
-  only `parent-pin/pin.hash`; next initialization creates the default PIN.
-  Preserve all other files and directories. Do not clear the KiddOS config,
-  content, restrictions, identity, or progress. The desktop Media Manager is
-  not part of Phase 4.
+- PIN: `/storage/.config/kiddos/pin.hash` contains one OpenSSL SHA-512 crypt
+  (`$6$`) hash line, salted, mode `0600`. The KiddOS configuration directory
+  is mode `0700`. The file never contains a plaintext PIN. The first-use
+  default is `1234`. For Phase 5 offline reset, with the SD card mounted on the
+  desktop, remove only `/storage/.config/kiddos/pin.hash` (the corresponding
+  path on the mounted Storage partition). Next initialization creates the
+  default PIN. Preserve every other configuration file and directory. Do not
+  clear KiddOS configuration, content, restrictions, identity, or progress.
+  The desktop Media Manager is not part of Phase 4.
 - Theme provisioning contract: write a valid `theme.conf` atomically before
   first boot; an absent file keeps Blue. Device name and unique identity
   provisioning remain Phase 5 work.
@@ -198,7 +199,7 @@ ARM64 artifacts and rollback copies are local in the external
   artifact retained at
   `build/arm64/hardware-service/retropixel-server.pre-phase4-20261205`.
 
-These are build checksums only, not installed-device checksums.
+The deployed UI and hardware checksums match these ARM64 builds.
 
 Implementation commits on `release/christmas-2026`:
 
@@ -208,45 +209,114 @@ Implementation commits on `release/christmas-2026`:
 
 ## Blue deployment and physical acceptance
 
-SSH to Blue using the locally configured `KIDDOS_DEVICE` timed out on
-connection. The UI and hardware service were not
-deployed. No fresh service, ConnMan/SSH, storage, recent-error, installed
-checksum, or controller-remap check could be made. Historical Phase 3 health,
-capacity, and remap values in the earlier handoffs are not fresh Phase 4
-verification. The device was not rebooted, Wi-Fi was not disabled, and no
-physical content or settings were changed.
+### Blue preflight and deployment
 
-Deployment remains an outstanding gate. When Blue is reachable, the next
-operator must first capture current files/services and storage, retain
-rollback, verify SSH, deploy incrementally with checksums, confirm the
-installed controller remap is unchanged (use
-`KIDDOS_PRESERVE_GAMBATTE_REMAP=1` with the incremental deployer), then check
-the UI/hardware services, ConnMan, SSH, storage writability/capacity, and
-recent storage errors. Leave Blue at normal KiddOS Home. Do not reboot it.
+The deployment started from clean worktree commit
+`a00633ae8914720116762c3513741a16fcee9631`. Preflight confirmed `/storage` had
+4.0 GiB free, `/storage/roms` had 20.0 GiB free, and the writable `/tmp`
+staging filesystem had about 460 MiB free. The UI, hardware service, ConnMan,
+and SSH were active. ConnMan reported online; Wi-Fi was powered and connected.
+`wifi-enabled.conf` was absent, so startup policy leaves Blue's radio state
+unchanged. No game or media process was running.
 
-The owner should then evaluate the combined experience in one independent
-session:
+The existing experience configuration was V2 (SHA-256
+`5bd2a79771c8bbdce155e2f1b2b206aa9deb18afd2deaece9eed5a1f901f66a3`). A
+verified copy was retained at
+`/storage/.config/kiddos/experience.conf.pre-phase4-a00633a-20261205` before
+the UI started. The UI migrated it to V3; `slots.conf` remained unchanged.
+The PIN hash, audio settings, brightness setting, game progress metadata,
+automatic checkpoint, and controller configuration were checksummed before
+and after deployment. Audio remained at volume 30%, maximum 40%, unmuted;
+brightness remained at 10%. No tighter brightness limit was present.
+The migrated V3 experience checksum is
+`e9540f9b2c6582df557ac97ff24ca5a577114012694c4a981fb6bc2657dd00b7`;
+unchanged `slots.conf`, `audio.conf`, `brightness.conf`, and `pin.hash` have
+SHA-256 values `e719231e127c447a9084baebee344b5a8ef107117afd81302b5fba59f044eea5`,
+`b54257de0b627797217c735e8c38d3cef1f9f2592b493dda9e822c3e41dc3615`,
+`387a1a2fb807f3b82c59dc8faf5495b317a06f3fd8e7b5624f01596c6feecdc6`, and
+`bdc259b513d78b2f82b71ca70b50a2460479aa435e8624f49ca9a9f39e68387d`,
+respectively.
 
-- Parent Center menu, PIN entry/change/lock, and visible A/B navigation.
-- Direct Play and Choose & Play for all four categories; approval filters,
-  bulk scope, manual order, new-content visibility, and empty Home tiles.
-- Game Resume, Fresh Start, confirmed reset and checkpoint recreation, Easy
-  Mode/cheat selection, and Original visual styles.
-- Volume/brightness caps, mute, rocker controls, and persistence after a
-  later normal power cycle (only if independently authorized).
-- Wi-Fi status/scan/connect/forget and offline child playback; do not disable
-  Blue Wi-Fi during unattended checks.
-- All eight themes across representative screens, plus Device Information.
+The hardware service was transferred in 24 KiB chunks using the existing
+deployment script's `send` command, verified before install, atomically
+replaced, and restarted. Installed SHA-256 is
+`c504e8cd87cf94cf9bffe39ac1f36e8db1d4ed621f3961a111378d51b6e3e73a`. Its
+previous executable is retained at
+`/storage/.config/kiddos/retropixel-server.pre-deploy-phase4-a00633a-20261205`
+(previous SHA-256
+`b68e3e7293c7dacda9dc562a0c73dc708453c137a5dfa52358738f292f8795e2`).
 
-Record owner feedback as physical acceptance only after it is supplied. No
-Phase 4 feature is physically accepted yet.
+The UI incremental deployment used
+`KIDDOS_PRESERVE_GAMBATTE_REMAP=1`. It installed three changed files (UI,
+Wi-Fi helper, and early-start script), transferred 803,891 bytes in 34 chunks,
+and skipped 24 unchanged files. Installed UI SHA-256 is
+`f0d2234705df6103669d2ec7ae0e2690ee2fca9f4c3b04093794ee819515091e`.
+Installed Wi-Fi helper SHA-256 is
+`445999df314313e235db4ea2067096c3203ad3784224794c17f067bebf4b1001`; the
+early-start script SHA-256 is
+`5e97d5f786b0d447fee84bce740411b261269481e8287a6a642430218408f348`. The
+previous UI is retained at
+`/storage/roms/.kiddos/kiddos-ui.pre-deploy-20261205-215917-94407` (previous
+SHA-256
+`d78923c76153a9c92574f3df17f62c1d85731c6cef6ece35c46cdda34aaa05d0`).
+Wi-Fi helper and early-start-script rollback copies remain alongside their
+installed files with the same deployment suffix.
+
+The device-specific Gambatte remap remained SHA-256
+`2d6261d1cbba3f4f01495879e72e115d22f19bc53b00bbd001f89ac7ca06d371`; the
+deployer verified it unchanged. GB/GBC profiles and the active/runtime
+controller profile also matched their pre-deploy hashes. The known automatic
+checkpoint remained SHA-256
+`8d6c0c9ffd5dd9e153ec8ee2562a521a67a0d12b94e26b0c6fe9382e6b435cfa`;
+six native/automatic save files totaling 196,386 bytes remained present.
+
+Post-deployment, the UI and hardware service, ConnMan, and SSH were active.
+The two KiddOS units reported `NRestarts=0` (the service restarts were the
+intentional deployment actions). The UI PID stayed constant across a
+12-second stability window; its startup log showed all catalogs and artwork loaded.
+ConnMan remained online with Wi-Fi powered and connected. `/storage` and
+`/storage/roms` were writable with 4.0 GiB and 20.0 GiB free, respectively.
+No priority errors were found in the last ten minutes. The boot ID was
+unchanged, so Blue was not rebooted. No game or media playback was started.
+Blue is running KiddOS after startup; a visual screen inspection was not
+performed, so normal Home appearance and interaction remain for owner review.
+
+### Consolidated owner physical acceptance checklist
+
+Please evaluate the deployed experience in one independent session and return
+consolidated feedback. Automated evidence above is not physical acceptance.
+
+- Parent Center: PIN entry, incorrect-PIN feedback and retry delay, visible
+  A/B navigation, PIN change, Home-return lock, and inactivity lock.
+- Content: Direct Play and Choose & Play for Games, Movies, Music Playlists,
+  and TV Shows; approval filters and platform filter; bulk-operation scope;
+  manual ordering and cancel; new imports hidden until approved; empty fixed
+  Home tiles visibly disabled.
+- Games: Resume, Fresh Start, confirmed Reset Resume Point and checkpoint
+  recreation; Easy Mode master/individual assistance behavior; Original style
+  defaults and per-game override reset.
+- Sound & Display: maximum volume and brightness, immediate clamp when lowered,
+  no automatic increase when raised, mute, rocker controls, and persistence
+  through a later normal power cycle if independently authorized.
+- Wi-Fi: status, available/saved networks, signal/IP/MAC information where
+  available, credential entry, confirmation before forgetting, and offline
+  child content. Do not turn off Blue Wi-Fi during this review.
+- Appearance and information: all eight themes across representative screens,
+  artwork unchanged, readable contrast, and actual Device Information values.
+- Phase 3 smoke check: fixed Home/collection layouts and transitions, game
+  controller behavior, music track selection/shuffle/repeat, movie/TV controls
+  and episode progression, volume/mute/brightness/Home controls, and legacy
+  START+SELECT exit behavior.
+
+Record features as physically accepted only after owner feedback is supplied.
+No Phase 4 feature is physically accepted yet.
 
 ## Limitations and carried release gates
 
-- The new screens and input paths are automated-tested and compile at ARM64,
-  but have not been inspected on Blue at 720×720. Visual clipping, actual
-  theme readability, device-specific ConnMan metadata, service enforcement,
-  and persistence need physical review.
+- The new screens and input paths are deployed and compile at ARM64, but have
+  not been inspected by the owner at 720×720. Visual clipping, actual theme
+  readability, device-specific ConnMan metadata, restriction behavior, and
+  setting persistence need physical review.
 - Shader capabilities, representative ROMs, and performance are unverified;
   only Original is available. Candidate styles remain deferred until
   validated.

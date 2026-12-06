@@ -228,16 +228,16 @@ is Original; unsupported or unvalidated effects are rejected.
 
 ### PIN and offline recovery
 
-The PIN hash is stored at
-`/storage/.config/kiddos/parent-pin/pin.hash`. It is one OpenSSL SHA-512 crypt
-line beginning `$6$`, containing a random salt and hash, with mode `0600`; the
-directory mode is `0700`. Plaintext PINs are never written. First initialization
-creates the default PIN `1234` only when the hash file is absent; a malformed
-existing hash fails closed.
+The PIN hash is stored at `/storage/.config/kiddos/pin.hash`. It is one
+OpenSSL SHA-512 crypt line beginning `$6$`, containing a random salt and hash,
+with mode `0600`; the KiddOS configuration directory mode is `0700`. Plaintext
+PINs are never written. First initialization creates the default PIN `1234`
+only when the hash file is absent; a malformed existing hash fails closed.
 
 Phase 5 desktop recovery is an offline, physical-SD-card operation. With the
 volume mounted on the desktop, the Media Manager may remove only
-`parent-pin/pin.hash`. On next initialization KiddOS creates the default PIN,
+`/storage/.config/kiddos/pin.hash` (the same path relative to the mounted
+Storage partition). On next initialization KiddOS creates the default PIN,
 which the parent can then change through authenticated Parent Center. Recovery
 must preserve all other settings, saved Wi-Fi credentials, content and
 artwork, device identity, game assistance, native saves, and automatic resume
