@@ -134,7 +134,7 @@ if spec == "autostart":
         ('amixer -c 0 cset numid=3 "178,178"\n',
          "# KiddOS hardware service applies the persisted startup audio policy.\n", 1),
         ('  /usr/bin/odroidgoa_utils.sh vol $(get_ee_setting "audio.volume")\n',
-         "  # KiddOS hardware service owns the shared audio mixer policy.\n", 1),
+         "  : # KiddOS hardware service owns the shared audio mixer policy.\n", 1),
         (' /usr/bin/odroidgoa_utils.sh vol $(get_ee_setting "audio.volume")\n',
          " # KiddOS hardware service owns the shared audio mixer policy.\n", 1),
     ]
@@ -349,6 +349,8 @@ rm -rf "$ROOTFS/usr/share/webui"
 # Copy-only modifications to the extracted stock SYSTEM filesystem.
 copy_stock_edit "$ROOTFS/usr/bin/autostart.sh" autostart
 copy_stock_edit "$ROOTFS/usr/bin/startservices.sh" startservices
+bash -n "$ROOTFS/usr/bin/autostart.sh"
+bash -n "$ROOTFS/usr/bin/startservices.sh"
 copy_stock_edit "$ROOTFS/usr/config/retroarch/retroarch.cfg" retroarch
 copy_stock_edit \
     "$ROOTFS/etc/retroarch-joypad-autoconfig/GO-Super Gamepad_SDL.cfg" joypad

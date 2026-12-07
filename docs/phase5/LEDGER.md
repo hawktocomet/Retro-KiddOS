@@ -64,3 +64,9 @@
 
 - Full WSL build passed at builder commit 7211d3d. The 2,197,815,296-byte raw and 1,942,078,163-byte gzip artifacts, manifest, checksums, and audit logs are copied to build/factory-release/20261207 and both artifact hashes were reverified after copying. Gzip expansion matched the raw hash. The raw image fits with 5,750,390,784 bytes to spare.
 - Windows preflight passed against the actual image and authorized disk 4, and rejected a wrong reader/FAT volume binding without opening a raw device. Aligned write/flush/read-back passed on a disposable regular NTFS file. The session lacks elevation, so no physical write or read-back took place. Owner has the exact elevated command in FACTORY-IMAGE.md, followed by the clean media-free first-boot gate.
+
+## Factory physical boot failure
+
+- Flash and complete image-sized read-back matched a6cef828. Owner observed persistent splash and no Home. Windows reidentified the same disposable USB card; post-boot p2 grew to 1,056,965,120 bytes and p3 GAMES exFAT appeared at byte 3,238,002,688. Both on-card accepted binaries, the kernel and Linux DTB hash-match. First-boot partitioning and media seeding ran.
+- Read-only FAT file capture completed. GAMES copy retained 815 readable files and Windows returned ERROR 1392 for 193 entries. Do not run repair. Full raw capture and STORAGE logs require an administrator token.
+- Extracted stock and factory startup scripts. Bash syntax passes for stock autostart and fails on factory line 253: removing the volume command left a comment-only if body. Corrected that body with a shell no-op and added syntax gates for the transformed startup scripts. This is a confirmed startup defect; physical logs are still needed to establish the full failure sequence.

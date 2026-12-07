@@ -1,6 +1,49 @@
 # Personal Christmas factory image integration
 
-## Validated December 7 candidate
+## December 7 physical boot failure
+
+The owner flashed the original factory candidate and verified all 2,197,815,296 bytes against its SHA-256. Blue displayed a static boot logo and never reached KiddOS Home. Blue's original working card was preserved. The disposable card was returned to Windows and received no diagnostic writes.
+
+Read-only inspection found the original FAT32 boot partition, expanded Linux STORAGE at byte 2,164,260,864 with length 1,056,965,120, and a new GAMES exFAT partition at byte 3,238,002,688 with length 4,710,203,392. Both accepted binaries were present in GAMES and hash-matched. The kernel and accepted Linux DTB also hash-matched. Linux reached partition expansion and media seeding, so a stalled splash alone cannot be used to place the failure in the bootloader.
+
+The readable boot and GAMES files, hashes, partition report and copy logs are saved in build/factory-diagnostics/20261207-postboot. FAT capture copied all 16 files. GAMES capture retained 815 files and Windows reported ERROR 1392 for 193 entries. That observation is distinct from the full boot diagnosis. Keep the card out of the handheld and leave filesystem repair disabled while recovering evidence.
+
+The original factory image introduced a reproducible Bash syntax failure. The builder replaced the sole command inside a stock audio-policy conditional with a comment. The actual extracted factory autostart script failed bash -n at line 253, while the stock script passed. The error precedes the vendor frontend selection and its start lock. The correction keeps a shell no-op in the branch and checks both transformed startup scripts before packaging SYSTEM. The exact reason the independent early KiddOS service failed to present Home and the origin of the exFAT read errors still need on-card evidence.
+
+### Read-only evidence capture
+
+The current Windows token cannot open the raw disk. In a fresh **Administrator PowerShell**, run the following to capture the entire failed-boot card onto the workstation. It checks the reader fingerprint, post-boot geometry, capacity, USB and system flags, opens the device with read access, and records a SHA-256 receipt after verifying the saved file.
+
+```powershell
+Set-Location 'C:\Users\Hawk\source\Retro-KiddOS'
+& .\tools\release-image\capture-test-card-windows.ps1 `
+    -OutputDirectory '.\build\factory-diagnostics\20261207-postboot' `
+    -ReaderIdentitySha256 (Get-Content '.\build\factory-diagnostics\20261207-postboot\card-reader.sha256')
+```
+
+Leave the card untouched after capture. The next analysis checks the persisted seed and early-launch logs from STORAGE on the copy.
+
+### Corrected test candidate
+
+The rebuilt image is in build/factory-release/20261207-bootfix. Both image checksums passed after export, and the startup scripts extracted from the rebuilt SYSTEM passed Bash syntax checks. The raw image remains 2,197,815,296 bytes. Its SHA-256 is 504573a511848d60280ebd07a8959b8e957d98eec50d7f52f967d520332851dc.
+
+After the read-only capture and targeted log review, use a fresh **Administrator PowerShell**. The recovery writer verifies the saved whole-card image against its receipt, matches the expanded card and locks both mounted volumes before writing.
+
+```powershell
+Set-Location 'C:\Users\Hawk\source\Retro-KiddOS'
+$evidence = '.\build\factory-diagnostics\20261207-postboot'
+$flash = @{
+    Image = '.\build\factory-release\20261207-bootfix\kiddos-christmas-2026.img'
+    ImageSha256 = '504573a511848d60280ebd07a8959b8e957d98eec50d7f52f967d520332851dc'
+    DiskIdentitySha256 = (Get-Content "$evidence\postboot-card-binding.sha256")
+    RecoveryEvidence = $evidence
+}
+& .\tools\release-image\flash-test-card-windows.ps1 @flash
+```
+
+After PASS and flash-readback.json, safely eject the card and perform only the clean first-boot test.
+
+## Original December 7 candidate and flash history
 
 The WSL build completed using the exact accepted binaries, DTB, wireless module and pinned stock image. The 2,197,815,296-byte raw image fits the 7,948,206,080-byte disposable card with 5,750,390,784 bytes to spare. FAT32, ext4, MBR geometry, pre-partition boot bytes, boot files, protected SquashFS modes, embedded payload hashes, seed inventory and gzip round-trip verification passed. The seed inventory contains factory defaults and accepted runtime assets. The empty STORAGE partition retains only the first-boot resize marker and lost+found.
 
@@ -11,7 +54,7 @@ Artifacts are in build/factory-release/20261207, including the raw and gzip imag
 | kiddos-christmas-2026.img | a6cef82801b1a0412a4f0541ec86d84507c102f5ee9597a2f031cb9771b3847f |
 | kiddos-christmas-2026.img.gz | ba9031f6c68640a451f7d834d5dd20c7d829241268cef521b0e507f1d773c228 |
 
-The Windows session is unelevated. Read-only preflight matched the actual image and disposable card, then rejected a deliberately wrong binding before opening a raw handle. Aligned unbuffered write, flush and read-back passed on a regular NTFS fixture. Physical raw I/O remains untested. The disposable card has received no writes. Keep it in the same reader and run this from a fresh **Administrator PowerShell**:
+Read-only preflight initially matched the image and disposable card, and rejected a deliberately wrong binding before opening a raw handle. The owner subsequently used the command below for the first flash. The command is retained as a record of that attempt.
 
 ```powershell
 Set-Location 'C:\Users\Hawk\source\Retro-KiddOS'
@@ -21,7 +64,7 @@ Set-Location 'C:\Users\Hawk\source\Retro-KiddOS'
     -DiskIdentitySha256 (Get-Content '.\build\factory-inputs\card-binding.sha256')
 ```
 
-After the writer prints PASS and creates flash-readback.json, safely eject and proceed only to the clean first-boot gate below. Physical flash, read-back and boot have yet to be performed.
+The original flash and read-back passed. This image failed the clean first-boot gate.
 
 ## December 7 initial preflight
 
