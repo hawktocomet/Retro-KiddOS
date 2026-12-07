@@ -476,7 +476,7 @@ MTOOLS_SKIP_CHECK=1 mcopy -i "${IMAGE}@@${SYSTEM_OFFSET_BYTES}" "$NEW_SYSTEM" ::
 system_md5=$(md5sum "$NEW_SYSTEM" | awk '{print $1}')
 printf '%s  target/SYSTEM\n' "$system_md5" > "$BUILD/SYSTEM.MD5"
 touch -d "@$SOURCE_DATE_EPOCH" "$BUILD/SYSTEM.MD5"
-MTOOLS_SKIP_CHECK=1 mcopy -o -i "${IMAGE}@@${SYSTEM_OFFSET_BYTES}" "$BUILD/SYSTEM.MD5" ::SYSTEM.MD5
+MTOOLS_SKIP_CHECK=1 mcopy -o -i "${IMAGE}@@${SYSTEM_OFFSET_BYTES}" "$BUILD/SYSTEM.MD5" ::SYSTEM.md5
 rm -f -- "$NEW_SYSTEM"
 
 expected_dtb_sha="$STOCK_LINUX_DTB_SHA256"
@@ -519,8 +519,8 @@ cat "$OUT/filesystem-validation.txt"
 } > "$OUT/image-content-audit.txt"
 cat "$OUT/image-content-audit.txt"
 for directory in ::/ ::/extlinux/; do
-    MTOOLS_SKIP_CHECK=1 mdir -a -b -i "${IMAGE}@@${SYSTEM_OFFSET_BYTES}" "$directory" | LC_ALL=C sort > "$BUILD/final-fat.list"
-    MTOOLS_SKIP_CHECK=1 mdir -a -b -i "${STOCK_IMAGE}@@${SYSTEM_OFFSET_BYTES}" "$directory" | LC_ALL=C sort > "$BUILD/stock-fat.list"
+    MTOOLS_SKIP_CHECK=1 mdir -a -b -i "${IMAGE}@@${SYSTEM_OFFSET_BYTES}" "$directory" | LC_ALL=C sort -f | LC_ALL=C tr '[:lower:]' '[:upper:]' > "$BUILD/final-fat.list"
+    MTOOLS_SKIP_CHECK=1 mdir -a -b -i "${STOCK_IMAGE}@@${SYSTEM_OFFSET_BYTES}" "$directory" | LC_ALL=C sort -f | LC_ALL=C tr '[:lower:]' '[:upper:]' > "$BUILD/stock-fat.list"
     cmp "$BUILD/final-fat.list" "$BUILD/stock-fat.list"
 done
 
