@@ -84,6 +84,7 @@ def inspect_rom(library, item_id, confirmed=None):
             status = "review"
     library.execute("""UPDATE item SET platform=?, fingerprint=?, output_hash=?, status=?,detail=?
                        WHERE id=?""", (platform, fingerprint, fingerprint, status, message, item_id))
+    return checked if status == "candidate" else None
 
 
 def build_export(library, device):

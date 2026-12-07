@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 from time import monotonic
 from urllib.error import HTTPError
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode, urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
 from xml.etree import ElementTree
@@ -14,6 +14,14 @@ from .artwork import store_image
 
 YEAR = re.compile(r"^(.+?)[ ._-]*\s*[\[(]?((?:18|19|20)\d{2})[\])]?\s*$")
 POSTER = re.compile(r"/[A-Za-z0-9_-]{1,120}\.(jpg|png)\Z")
+REGION = re.compile(r"\((?:USA|Europe|Japan|World|Canada|Australia|Asia|Korea|Brazil)(?:, [A-Za-z]+)*\)")
+LIBRETRO_SYSTEMS = {
+    "gb": "Nintendo - Game Boy", "gbc": "Nintendo - Game Boy Color",
+    "gba": "Nintendo - Game Boy Advance", "nes": "Nintendo - Nintendo Entertainment System",
+    "snes": "Nintendo - Super Nintendo Entertainment System",
+    "genesis": "Sega - Mega Drive - Genesis", "ngp": "SNK - Neo Geo Pocket",
+    "ngpc": "SNK - Neo Geo Pocket Color",
+}
 
 
 def local_title(path):
@@ -37,10 +45,15 @@ def normalize(title):
 
 
 def matching_poster(results, query, year, kind):
+    if not isinstance(results, list):
+        return None
     title_key, date_key = ("title", "release_date") if kind == "movie" else ("name", "first_air_date")
-    hits = [entry for entry in results if normalize(entry.get(title_key) or "") == normalize(query)
+    hits = [entry for entry in results if isinstance(entry, dict)
+            and isinstance(entry.get(title_key), str) and isinstance(entry.get(date_key), str)
+            and normalize(entry[title_key]) == normalize(query)
             and (entry.get(date_key) or "")[:4] == year]
-    if len(hits) != 1 or not POSTER.fullmatch(hits[0].get("poster_path") or ""):
+    if (len(hits) != 1 or not isinstance(hits[0].get("poster_path"), str)
+        or not POSTER.fullmatch(hits[0]["poster_path"])):
         return None
     return hits[0]["poster_path"]
 
@@ -48,6 +61,37 @@ def matching_poster(results, query, year, kind):
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
+
+
+class ArchiveRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        parsed = urlparse(newurl)
+        host = parsed.hostname or ""
+        if (parsed.scheme != "https" or parsed.username is not None or parsed.port not in (None, 443)
+            or not (host == "archive.org" or host.endswith(".archive.org"))):
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def release_cover_url(tags):
+    from uuid import UUID
+
+    for key, value in tags.items():
+        if key.replace("_", " ").casefold() in {"musicbrainz albumid", "musicbrainz album id",
+                                                "musicbrainz release id"}:
+            try:
+                return f"https://coverartarchive.org/release/{UUID(value)}/front-500"
+            except (ValueError, TypeError, AttributeError):
+                continue
+    return None
+
+
+def boxart_url(platform, title):
+    system = LIBRETRO_SYSTEMS.get(platform)
+    if not system or len(title) > 150 or not REGION.search(title):
+        return None
+    filename = re.sub(r'[&*/:`<>?\\|]', "_", title) + ".png"
+    return f"https://thumbnails.libretro.com/{quote(system, safe='')}/Named_Boxarts/{quote(filename, safe='')}"
 
 
 class MoviePosters:
@@ -88,7 +132,7 @@ class MoviePosters:
         parameters = urlencode({"query": query, key: year, "include_adult": "false"})
         result = json.loads(self.read(f"https://api.themoviedb.org/3/search/{kind}?{parameters}",
                                       1024**2, self.token))
-        if result.get("total_pages", 0) != 1:
+        if not isinstance(result, dict) or result.get("total_pages", 0) != 1:
             return False
         poster = matching_poster(result.get("results", []), query, year, kind)
         if not poster:
@@ -98,5 +142,39 @@ class MoviePosters:
             temporary.write_bytes(self.read("https://image.tmdb.org/t/p/w500" + poster, 8 * 1024**2))
             store_image(library, item_id, temporary, "TMDB")
             return True
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+class PublicArtwork:
+    def __init__(self):
+        self.enabled = os.environ.get("KIDDOS_PUBLIC_ART") == "1"
+        self.direct = build_opener(NoRedirect())
+        self.archive = build_opener(ArchiveRedirect())
+        self.retry_at = 0
+
+    def fill(self, library, item_id, url, provider):
+        if not self.enabled or not url or library.item(item_id)["artwork"] or monotonic() < self.retry_at:
+            return False
+        opener = self.archive if provider == "Cover Art Archive" else self.direct
+        try:
+            request = Request(url, headers={"User-Agent": "KiddOS-Media-Manager/0.1"})
+            with opener.open(request, timeout=8) as response:
+                data = response.read(8 * 1024**2 + 1)
+        except HTTPError as error:
+            if error.code == 429:
+                self.retry_at = monotonic() + 60
+            return False
+        except (OSError, ValueError):
+            return False
+        if not data or len(data) > 8 * 1024**2:
+            return False
+        temporary = library.temp / f"public-art-{uuid4().hex}.img"
+        try:
+            temporary.write_bytes(data)
+            store_image(library, item_id, temporary, provider)
+            return True
+        except (OSError, ValueError):
+            return False
         finally:
             temporary.unlink(missing_ok=True)

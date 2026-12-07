@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from .artwork import store_image
 from .library import digest
+from .metadata import PublicArtwork, release_cover_url
 
 PROFILE = "candidate-avc-main31-640-aac-v1"
 MP4 = {".mp4", ".m4v"}
@@ -122,6 +123,7 @@ class Processor:
         bundled = bundle / "ffmpeg.exe"
         candidate = ffmpeg or (bundled if bundled.is_file() else shutil.which("ffmpeg"))
         self.ffmpeg = Path(candidate).resolve() if candidate else None
+        self.public_art = PublicArtwork()
 
     def run(self, program, args, timeout):
         if not self.ffmpeg:
@@ -156,6 +158,7 @@ class Processor:
                      and stream.get("codec_name") in {"mjpeg", "png"}
                      and 0 < stream.get("width", 0) * stream.get("height", 0) <= 40_000_000)
         if not cover:
+            self.public_art.fill(library, item_id, release_cover_url(tags), "Cover Art Archive")
             return
         temporary = library.temp / f"embedded-{uuid4().hex}.png"
         try:

@@ -2,7 +2,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from kiddos_manager.metadata import local_title, matching_poster
+from kiddos_manager.metadata import boxart_url, local_title, matching_poster, release_cover_url
 
 
 class MetadataTests(unittest.TestCase):
@@ -22,3 +22,12 @@ class MetadataTests(unittest.TestCase):
         self.assertEqual(matching_poster([match, other], "a.title", "1990", "movie"), "/valid.jpg")
         self.assertIsNone(matching_poster([match, match], "A Title", "1990", "movie"))
         self.assertIsNone(matching_poster([dict(match, poster_path="/../unsafe.jpg")], "A Title", "1990", "movie"))
+
+    def test_public_art_requires_structured_identity(self):
+        self.assertIn("/Named_Boxarts/", boxart_url("gb", "Test Game (USA)"))
+        self.assertIsNone(boxart_url("gb", "Test Game"))
+        self.assertIsNone(boxart_url("arcade", "Test Game (USA)"))
+        identifier = "6ede6845-f00f-46e5-9d71-cface56537cb"
+        self.assertEqual(release_cover_url({"MUSICBRAINZ_ALBUMID": identifier}),
+                         f"https://coverartarchive.org/release/{identifier}/front-500")
+        self.assertIsNone(release_cover_url({"musicbrainz album id": "../asset"}))

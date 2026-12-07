@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 from .artwork import find_sidecar, store_image
 from .catalog import build_export, episode_number, inspect_rom
 from .library import DEVICES, PLATFORMS, Library
-from .metadata import MoviePosters, local_title
+from .metadata import MoviePosters, boxart_url, local_title
 from .prepare import Processor
 from .sync import SyncEngine
 from .volumes import validate_library_root, windows_volumes
@@ -458,7 +458,9 @@ class MainWindow(QMainWindow):
                         except (OSError, ValueError) as error:
                             self.library.log("Artwork", f"{path.name}: {error}")
                     if kind == "game":
-                        inspect_rom(self.library, item)
+                        platform = inspect_rom(self.library, item)
+                        self.processor.public_art.fill(self.library, item, boxart_url(platform, path.stem),
+                                                       "Libretro thumbnails")
                     else:
                         self.prepare_item(item)
                         if kind == "movie":
