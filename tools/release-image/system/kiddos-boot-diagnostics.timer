@@ -1,0 +1,14 @@
+[Unit]
+Description=Monitor KiddOS startup failures for a bounded first-boot window
+DefaultDependencies=no
+After=local-fs.target
+Before=sysinit.target
+
+[Timer]
+OnBootSec=12s
+OnUnitActiveSec=20s
+AccuracySec=3s
+Unit=kiddos-boot-diagnostics-snapshot.service
+
+[Install]
+WantedBy=sysinit.target

@@ -50,7 +50,7 @@ tools/release-image/build.sh /path/to/build-workspace/christmas-image
 The output directory must not already exist. It contains `kiddos-christmas-2026.img`
 and `kiddos-christmas-2026.img.gz`, `manifest.txt`, `SHA256SUMS`, build logs,
 the simulated initialized-runtime validation, and partition, filesystem and
-content audits. The raw image ends at the second
+content audits, plus bounded boot-diagnostics validation. The raw image ends at the second
 partition after verifying that the stock tail is zero. Use the raw checksum for
 read-back after flashing. The builder verifies the gzip stream against it.
 
@@ -102,10 +102,17 @@ are incomplete.
 
 The image retains the stock first-boot resize marker and partition geometry.
 Stock resize creates the GAMES partition and reboots before KiddOS seeding can
-start. Stock `userconfig` uses staged rsync updates and publishes
+start. The factory drop-in makes systemd wait for the stock resize process to
+finish and sets a volatile startup gate before it runs; KiddOS provisioning,
+hardware, Wi-Fi policy, identity, and wireless health remain suppressed for
+that boot if resize races its forced reboot request. `/run` clears at the next
+boot, and ordinary boots never start provisioning just to clear the gate. Stock
+`userconfig` uses staged rsync updates and publishes
 `/storage/.configured` only after all checked work succeeds. The multi-user
-KiddOS seed service explicitly requires that service and waits for the resize
-marker to disappear and GAMES to mount.
+KiddOS seed service explicitly requires that service and is ordered after stock
+resize and GAMES mounting. The resize unit is waited through script completion;
+an `After=` edge alone would not wait for the stock unit's original `Type=idle`
+process to finish.
 
 The seed service applies a build-generated runtime inventory. It atomically
 replaces missing or checksum-invalid release-owned files, repairs invalid

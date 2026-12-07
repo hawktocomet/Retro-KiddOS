@@ -1,11 +1,14 @@
 [Unit]
 Description=Start KiddOS early without delaying stock boot
 Requires=kiddos-hardware.service
+ConditionPathExists=!/run/kiddos-resize-in-progress
 After=local-fs.target kiddos-hardware.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/systemd-run --quiet --no-block --unit=kiddos-early-waiter --service-type=exec --setenv=HOME=/storage /bin/sh /storage/.config/kiddos-early-start.sh
+ExecStartPre=-/usr/libexec/kiddos-boot-diagnostics event early-service phase=starting
+ExecStart=/usr/bin/systemd-run --quiet --no-block --unit=kiddos-early-waiter --service-type=exec --setenv=HOME=/storage /usr/libexec/kiddos-boot-diagnostics run early-launcher -- /bin/sh /storage/.config/kiddos-early-start.sh
+ExecStartPost=-/usr/libexec/kiddos-boot-diagnostics event early-service phase=waiter-requested
 
 [Install]
 WantedBy=multi-user.target

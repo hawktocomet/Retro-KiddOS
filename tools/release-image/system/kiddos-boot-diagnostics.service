@@ -1,0 +1,15 @@
+[Unit]
+Description=Record bounded KiddOS factory boot diagnostics
+DefaultDependencies=no
+RequiresMountsFor=/storage
+After=local-fs.target storage.mount
+Before=sysinit.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/kiddos-boot-diagnostics begin
+TimeoutStartSec=15s
+RemainAfterExit=yes
+
+[Install]
+WantedBy=sysinit.target

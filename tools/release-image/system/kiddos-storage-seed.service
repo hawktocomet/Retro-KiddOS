@@ -2,7 +2,8 @@
 Description=Verify and seed KiddOS runtime files after stock first-boot initialization
 RequiresMountsFor=/storage
 Requires=userconfig.service
-After=local-fs.target storage.mount userconfig.service
+ConditionPathExists=!/run/kiddos-resize-in-progress
+After=local-fs.target storage.mount userconfig.service fs-resize.service
 Before=kiddos-hardware.service kiddos-early.service
 
 [Service]

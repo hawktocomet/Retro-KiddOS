@@ -432,20 +432,32 @@ def seed() -> int:
     helper = Path(os.environ.get("KIDDOS_SEED_GAMEPAD_HELPER", "/usr/libexec/kiddos-seed-gamepad-profile"))
     log_path = storage / ".config/kiddos/release-seed.log"
     marker = storage / ".config/kiddos/release-seed-complete"
+    diagnostics = os.environ.get("KIDDOS_BOOT_DIAGNOSTICS", "/usr/libexec/kiddos-boot-diagnostics")
+
+    def event(message: str) -> None:
+        try:
+            subprocess.run([diagnostics, "event", message], check=False,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=3, env=os.environ.copy())
+        except (OSError, subprocess.SubprocessError):
+            pass
 
     def log(message: str) -> None:
         with log_path.open("a", encoding="utf-8") as output:
             output.write(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} {message}\n")
+        event("storage-seed " + message)
 
     attempts = int(os.environ.get("KIDDOS_SEED_WAIT_ATTEMPTS", "1800"))
     delay = float(os.environ.get("KIDDOS_SEED_WAIT_SECONDS", "1"))
     games = storage / "roms"
+    event("storage-seed waiting-for-resize-completion-and-games-mount")
     for _ in range(attempts):
         if not (storage / ".please_resize_me").exists() and is_games_mounted(games):
             break
         time.sleep(delay)
     else:
         print("timed out waiting for stock storage resize and GAMES mount", file=sys.stderr)
+        event("storage-seed failed=resize-or-games-mount-timeout")
         return 1
 
     # Do not create /storage/.config before the vendor resize helper runs; it
@@ -469,6 +481,7 @@ def seed() -> int:
         }
         entries = inventory["files"]
         if complete(storage, marker, entries, inventory_hash):
+            event("storage-seed runtime-inventory=already-verified")
             return 0
         try:
             marker.unlink()

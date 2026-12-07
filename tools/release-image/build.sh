@@ -159,6 +159,18 @@ elif spec == "joypad":
         ('input_toggle_fast_forward_btn = "7"',
          'input_toggle_fast_forward_btn = "nul"', 1),
     ]
+elif spec == "early-launcher":
+    replacements = [
+        ('LOG=/storage/.config/kiddos-boot.log\nexec >>"$LOG" 2>&1\n',
+         'DIAGNOSTICS=/usr/libexec/kiddos-boot-diagnostics\n'
+         'LOG=/storage/.config/kiddos-boot.log\n'
+         '"$DIAGNOSTICS" prepare-early-log "$LOG" >/dev/null 2>&1 || true\n'
+         'exec >>"$LOG" 2>&1\n'
+         'finish_log() { "$DIAGNOSTICS" prepare-early-log "$LOG" >/dev/null 2>&1 || true; }\n'
+         'trap finish_log EXIT\n', 1),
+        ('    --setenv=HOME=/storage "$KIDDOS"; then\n',
+         '    --setenv=HOME=/storage /usr/libexec/kiddos-boot-diagnostics run kiddos-ui -- "$KIDDOS"; then\n', 1),
+    ]
 else:
     raise SystemExit("unknown stock edit")
 
@@ -310,6 +322,8 @@ cp -a "$ROOT/device/working-ui/cheat-data/." \
     "$PAYLOAD/storage/roms/.kiddos/cheat-data/"
 install -m 0755 "$ROOT/firmware/boot/kiddos-early-start.sh" \
     "$PAYLOAD/storage/.config/kiddos-early-start.sh"
+copy_stock_edit "$PAYLOAD/storage/.config/kiddos-early-start.sh" early-launcher
+sh -n "$PAYLOAD/storage/.config/kiddos-early-start.sh"
 cat > "$PAYLOAD/storage/.config/kiddos/audio.conf" <<'EOF'
 version=1
 volume=25
@@ -345,6 +359,7 @@ for unit in rpp-wireless-select.service rpp-wireless-consume.service \
     install -m 0644 "$SCRIPT_DIR/systemd/$unit" "$STAGE/usr/share/kiddos-release/systemd/$unit"
 done
 install -m 0755 "$SCRIPT_DIR/system/kiddos-storage-seed.py" "$STAGE/usr/libexec/kiddos-storage-seed.py"
+install -m 0755 "$SCRIPT_DIR/system/kiddos-boot-diagnostics.py" "$STAGE/usr/libexec/kiddos-boot-diagnostics"
 install -m 0755 "$SCRIPT_DIR/system/kiddos-firstboot-identity.sh" "$STAGE/usr/libexec/kiddos-firstboot-identity"
 install -m 0755 "$SCRIPT_DIR/system/seed-gamepad-profile.sh" "$STAGE/usr/libexec/kiddos-seed-gamepad-profile"
 install -m 0755 "$SCRIPT_DIR/system/kiddos-wifi-policy.sh" "$STAGE/usr/libexec/kiddos-wifi-policy"
@@ -354,6 +369,13 @@ install -m 0644 "$SCRIPT_DIR/system/kiddos-hardware.service" "$STAGE/usr/lib/sys
 install -m 0644 "$SCRIPT_DIR/system/kiddos-early.service" "$STAGE/usr/lib/systemd/system/kiddos-early.service"
 install -m 0644 "$SCRIPT_DIR/system/kiddos-firstboot-identity.service" "$STAGE/usr/lib/systemd/system/kiddos-firstboot-identity.service"
 install -m 0644 "$SCRIPT_DIR/system/kiddos-wifi-policy.service" "$STAGE/usr/lib/systemd/system/kiddos-wifi-policy.service"
+install -m 0644 "$SCRIPT_DIR/system/kiddos-boot-diagnostics.service" "$STAGE/usr/lib/systemd/system/kiddos-boot-diagnostics.service"
+install -m 0644 "$SCRIPT_DIR/system/kiddos-boot-diagnostics-snapshot.service" "$STAGE/usr/lib/systemd/system/kiddos-boot-diagnostics-snapshot.service"
+install -m 0644 "$SCRIPT_DIR/system/kiddos-boot-diagnostics.timer" "$STAGE/usr/lib/systemd/system/kiddos-boot-diagnostics.timer"
+install -D -m 0644 "$SCRIPT_DIR/system/fs-resize-firstboot.conf" \
+    "$STAGE/usr/lib/systemd/system/fs-resize.service.d/10-kiddos-firstboot-completion.conf"
+install -D -m 0644 "$SCRIPT_DIR/system/userconfig-diagnostics.conf" \
+    "$STAGE/usr/lib/systemd/system/userconfig.service.d/10-kiddos-firstboot-diagnostics.conf"
 for unit in rpp-wireless-select.service rpp-wireless-consume.service \
     rpp-wireless-health.service rpp-wireless-health.timer \
     rpp-wireless-clean-shutdown.service; do
@@ -366,6 +388,7 @@ install -m 0644 "$STAGE/usr/share/kiddos-release/systemd/10-rpp-wireless-guard.c
 mkdir -p "$ROOTFS/usr/share/kiddos-release" "$ROOTFS/usr/libexec" \
     "$ROOTFS/usr/lib/systemd/system/multi-user.target.wants" \
     "$ROOTFS/usr/lib/systemd/system/sysinit.target.wants" \
+    "$ROOTFS/usr/lib/systemd/system/timers.target.wants" \
     "$ROOTFS/usr/lib/systemd/system/kernel-overlays.service.requires" \
     "$ROOTFS/usr/lib/systemd/system/kernel-overlays.service.d" \
     "$ROOTFS/etc/systemd/system"
@@ -379,6 +402,10 @@ for unit in kiddos-storage-seed.service kiddos-hardware.service kiddos-early.ser
     rpp-wireless-clean-shutdown.service; do
     ln -sfn "../$unit" "$ROOTFS/usr/lib/systemd/system/multi-user.target.wants/$unit"
 done
+ln -sfn ../kiddos-boot-diagnostics.service \
+    "$ROOTFS/usr/lib/systemd/system/sysinit.target.wants/kiddos-boot-diagnostics.service"
+ln -sfn ../kiddos-boot-diagnostics.timer \
+    "$ROOTFS/usr/lib/systemd/system/sysinit.target.wants/kiddos-boot-diagnostics.timer"
 ln -sfn ../rpp-wireless-consume.service \
     "$ROOTFS/usr/lib/systemd/system/sysinit.target.wants/rpp-wireless-consume.service"
 ln -sfn ../rpp-wireless-select.service \
@@ -457,11 +484,14 @@ for script in "$ROOTFS/usr/libexec/kiddos-firstboot-identity" \
     sh -n "$script"
 done
 sh -n "$ROOTFS/usr/bin/userconfig-setup"
+sh -n "$ROOT/firmware/boot/kiddos-early-start.sh"
 
 # Use the real seeded executables during static unit verification. Remove the
 # temporary copies before packing SYSTEM, leaving first boot to seed STORAGE.
 python3 "$SCRIPT_DIR/tests/factory-provisioning-test.py" "$ROOTFS" "$BUILD/verify-seed" \
     | tee "$OUT/initialized-runtime-validation.txt"
+python3 "$SCRIPT_DIR/tests/factory-boot-diagnostics-test.py" "$ROOTFS" "$BUILD/verify-diagnostics" \
+    | tee "$OUT/diagnostics-validation.txt"
 mkdir -p "$ROOTFS/storage/roms/.kiddos" "$ROOTFS/storage/.config"
 install -m 0755 "$BUILD/verify-seed/storage/roms/.kiddos/retropixel-server" "$ROOTFS/storage/roms/.kiddos/"
 install -m 0755 "$BUILD/verify-seed/storage/.config/kiddos-early-start.sh" "$ROOTFS/storage/.config/"
@@ -473,6 +503,9 @@ systemd-analyze verify --root="$ROOTFS" \
     "$ROOTFS/usr/lib/systemd/system/kiddos-early.service" \
     "$ROOTFS/usr/lib/systemd/system/kiddos-firstboot-identity.service" \
     "$ROOTFS/usr/lib/systemd/system/kiddos-wifi-policy.service" \
+    "$ROOTFS/usr/lib/systemd/system/kiddos-boot-diagnostics.service" \
+    "$ROOTFS/usr/lib/systemd/system/kiddos-boot-diagnostics-snapshot.service" \
+    "$ROOTFS/usr/lib/systemd/system/kiddos-boot-diagnostics.timer" \
     "$ROOTFS/usr/lib/systemd/system/userconfig.service" \
     "$ROOTFS/usr/lib/systemd/system/fs-resize.service" \
     "$ROOTFS/usr/lib/systemd/system/fs-resize.target" \
@@ -588,16 +621,30 @@ unsquashfs -s "$BUILD/SYSTEM.final.squashfs"
     -d "$BUILD/final-root" "$BUILD/SYSTEM.final.squashfs" \
     usr/share/kiddos-release/payload usr/share/kiddos-release/wireless \
     usr/libexec/kiddos-storage-seed.py usr/libexec/kiddos-seed-gamepad-profile \
+    usr/libexec/kiddos-boot-diagnostics \
     usr/bin/userconfig-setup \
     usr/bin/autostart.sh usr/bin/startservices.sh \
     usr/lib/systemd/system/kiddos-storage-seed.service \
     usr/lib/systemd/system/kiddos-hardware.service \
     usr/lib/systemd/system/kiddos-early.service \
+    usr/lib/systemd/system/kiddos-firstboot-identity.service \
+    usr/lib/systemd/system/kiddos-wifi-policy.service \
+    usr/lib/systemd/system/kiddos-boot-diagnostics.service \
+    usr/lib/systemd/system/kiddos-boot-diagnostics-snapshot.service \
+    usr/lib/systemd/system/kiddos-boot-diagnostics.timer \
+    usr/lib/systemd/system/fs-resize.service.d/10-kiddos-firstboot-completion.conf \
+    usr/lib/systemd/system/userconfig.service \
+    usr/lib/systemd/system/userconfig.service.d/10-kiddos-firstboot-diagnostics.conf \
+    usr/bin/touch usr/bin/busybox \
+    usr/lib/systemd/system/sysinit.target.wants/kiddos-boot-diagnostics.service \
+    usr/lib/systemd/system/sysinit.target.wants/kiddos-boot-diagnostics.timer \
     usr/lib/systemd/system/rpp-wireless-health.service
 cat "$OUT/unsquashfs-final.time"
 FINAL_ROOT="$BUILD/final-root"
 python3 "$SCRIPT_DIR/tests/factory-provisioning-test.py" --verify-packaged "$FINAL_ROOT" \
     | tee -a "$OUT/initialized-runtime-validation.txt"
+python3 "$SCRIPT_DIR/tests/factory-boot-diagnostics-test.py" --verify-packaged "$FINAL_ROOT" \
+    | tee -a "$OUT/diagnostics-validation.txt"
 [[ -x "$FINAL_ROOT/usr/share/kiddos-release/payload/storage/roms/.kiddos/kiddos-ui" ]]
 [[ -x "$FINAL_ROOT/usr/share/kiddos-release/payload/storage/roms/.kiddos/retropixel-server" ]]
 cmp "$UI_BINARY" "$FINAL_ROOT/usr/share/kiddos-release/payload/storage/roms/.kiddos/kiddos-ui"
@@ -670,13 +717,15 @@ font_sha=$(hash_file "$FINAL_ROOT/usr/share/kiddos-release/payload/storage/.conf
         "$(stat -c '%s' "$FINAL_ROOT/usr/share/kiddos-release/payload/storage/.config/emulationstation/themes/rp-pocket/art/fonts/Cabin-Bold.ttf")" "$font_sha"
     printf 'squashfs_tools=%s\nsource_date_epoch=%s\n' "$SQUASHFS_VERSION" "$SOURCE_DATE_EPOCH"
     printf 'partition_table_and_filesystems=validated\nimage_structure=validated\ndevice_bootability=not_tested\n'
-    printf 'stock_webui=excluded\nfirstboot_storage_seed=post-resize-manifest-verified-atomic-retry\n'
+    printf 'stock_webui=excluded\nfirstboot_storage_seed=after-stock-resize-completion-stock-userconfig-manifest-verified-atomic-retry\n'
     printf 'stock_userconfig=delay-updates-failure-checked-marker\n'
     printf 'initialized_runtime_validation=simulated-production-seeder-and-inventory-verified\n'
     if [[ -n "$RELEASE_LINUX_DTB" ]]; then
         printf 'small_card_storage_end=3GiB-for-7-to-under-8GiB-media\n'
     fi
     printf 'firstboot_wireless=stock-driver-on-initial-resize-boot; aircrack-armed-for-following-boot\n'
+    printf 'firstboot_reboot=stock-resize-request-only; oneshot-completion-and-volatile-kiddos-startup-gate; no-extra-post-provision-reboot\n'
+    printf 'persistent_diagnostics=credential-filtered-rotating-768KiB-plus-bounded-early-launcher-log\n'
     printf 'user_media_or_wifi_credentials_injected=false\n'
 } > "$OUT/manifest.txt"
 printf '%s  %s\n%s  %s\n' "$output_sha" "$(basename "$IMAGE")" \

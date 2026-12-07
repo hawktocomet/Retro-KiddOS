@@ -1,0 +1,10 @@
+[Unit]
+Description=Capture changed KiddOS systemd boot state
+DefaultDependencies=no
+Requires=kiddos-boot-diagnostics.service
+After=local-fs.target kiddos-boot-diagnostics.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/kiddos-boot-diagnostics snapshot
+TimeoutStartSec=30s

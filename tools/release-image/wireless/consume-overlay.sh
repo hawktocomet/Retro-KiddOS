@@ -7,8 +7,12 @@ STATE=/storage/.config/rpp-wireless-persist
 SELECTOR=/storage/.cache/kernel-overlays/rpp-wireless-persist.conf
 BOOT_ID=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown)
 LOG="$STATE/logs/state-machine.log"
+DIAGNOSTICS=${KIDDOS_BOOT_DIAGNOSTICS:-/usr/libexec/kiddos-boot-diagnostics}
 MODULES="/var/lib/modules/$(uname -r)"
-log() { printf '%s boot=%s %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$BOOT_ID" "$*" >> "$LOG"; }
+log() {
+    printf '%s boot=%s %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$BOOT_ID" "$*" >> "$LOG"
+    "$DIAGNOSTICS" event "wireless-overlay $*" >/dev/null 2>&1 || true
+}
 
 # The first stock resize boot has no KiddOS state and uses the base module.
 [ -d "$STATE" ] || exit 0

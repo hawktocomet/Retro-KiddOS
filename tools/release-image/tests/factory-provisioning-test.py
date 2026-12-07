@@ -61,6 +61,8 @@ def mountpoint_stub(work: Path) -> Path:
 
 
 def run_seed(root: Path, work: Path, storage: Path, tries: int = 1) -> subprocess.CompletedProcess:
+    boot_id = work / "test-boot-id"
+    boot_id.write_text("factory-test-boot\n", encoding="ascii")
     env = os.environ.copy()
     env.update({
         "KIDDOS_SEED_STORAGE": str(storage),
@@ -70,6 +72,12 @@ def run_seed(root: Path, work: Path, storage: Path, tries: int = 1) -> subproces
         "KIDDOS_MOUNTPOINT": str(mountpoint_stub(work)),
         "KIDDOS_SEED_WAIT_ATTEMPTS": str(tries),
         "KIDDOS_SEED_WAIT_SECONDS": "0",
+        "KIDDOS_BOOT_DIAGNOSTICS": str(root / "usr/libexec/kiddos-boot-diagnostics"),
+        "KIDDOS_DIAGNOSTICS_STORAGE": str(storage),
+        "KIDDOS_DIAGNOSTICS_DIR": str(storage / ".kiddos-diagnostics"),
+        "KIDDOS_DIAGNOSTICS_RUNTIME_DIR": str(work / "diagnostic-run"),
+        "KIDDOS_DIAGNOSTICS_BOOT_ID": str(boot_id),
+        "KIDDOS_DIAGNOSTICS_REQUIRE_MOUNT": "0",
     })
     return subprocess.run([sys.executable, str(root / SEED)], env=env,
                           text=True, capture_output=True, check=False)
@@ -114,8 +122,16 @@ def assert_service_order(root: Path) -> None:
     early = unit("kiddos-early.service")
     health = unit("rpp-wireless-health.service")
     require("Requires=userconfig.service" in seed and
-            "After=local-fs.target storage.mount userconfig.service" in seed,
-            "runtime seeding is not ordered after stock userconfig")
+            "After=local-fs.target storage.mount userconfig.service fs-resize.service" in seed,
+            "runtime seeding is not ordered after stock userconfig and resize completion")
+    resize_gate = root / "usr/lib/systemd/system/fs-resize.service.d/10-kiddos-firstboot-completion.conf"
+    require(resize_gate.is_file(), "stock resize completion drop-in is missing")
+    resize = resize_gate.read_text()
+    require("Type=oneshot" in resize and "TimeoutStartSec=infinity" in resize and
+            "ExecStartPre=/usr/bin/touch /run/kiddos-resize-in-progress" in resize,
+            "stock resize is not a waited, explicitly gated first-boot transaction")
+    require((root / "usr/bin/touch").is_file(),
+            "stock resize gate depends on a missing touch executable")
     require("Before=kiddos-hardware.service kiddos-early.service" in seed,
             "runtime seeding is not ordered before KiddOS startup")
     require("Requires=kiddos-storage-seed.service" in hardware and
@@ -123,9 +139,79 @@ def assert_service_order(root: Path) -> None:
             "hardware service can start without completed seeding")
     require("Requires=kiddos-hardware.service" in early,
             "early launcher can start without hardware service")
+    require("kiddos-boot-diagnostics run early-launcher" in early,
+            "early launcher execution is not captured persistently")
+    require("kiddos-boot-diagnostics run hardware-service" in hardware,
+            "hardware-service output is not captured persistently")
+    require("systemctl reboot" not in (root / SEED).read_text(),
+            "runtime seeding added a reboot loop outside the stock resize transition")
+    require("Requires=fs-resize.service" not in seed,
+            "ordinary cold boots would be forced through the stock resize reboot unit")
     require("Requires=kiddos-storage-seed.service" in health and
             "After=kiddos-storage-seed.service" in health,
             "wireless health is not ordered after provisioning")
+    gated_units = (
+        "kiddos-storage-seed.service", "kiddos-hardware.service", "kiddos-early.service",
+        "kiddos-firstboot-identity.service", "kiddos-wifi-policy.service",
+        "rpp-wireless-health.service",
+    )
+    for name in gated_units:
+        require("ConditionPathExists=!/run/kiddos-resize-in-progress" in unit(name),
+                f"{name} can start during the stock resize/reboot transaction")
+    diagnostics = unit("kiddos-boot-diagnostics.service")
+    snapshot = unit("kiddos-boot-diagnostics-snapshot.service")
+    timer = unit("kiddos-boot-diagnostics.timer")
+    require("Before=sysinit.target" in diagnostics and
+            "WantedBy=sysinit.target" in diagnostics,
+            "persistent diagnostics do not begin during early system initialization")
+    require("Requires=kiddos-boot-diagnostics.service" in snapshot and
+            "OnUnitActiveSec=20s" in timer and "Before=sysinit.target" in timer and
+            "WantedBy=sysinit.target" in timer,
+            "bounded systemd failure and pending-job capture is not enabled")
+
+
+def resize_gate_transition_test(root: Path, work: Path) -> None:
+    """Exercise the production volatile gate across failed request and new boot."""
+    gate_path = Path("/run/kiddos-resize-in-progress")
+    gated_units = (
+        "kiddos-storage-seed.service", "kiddos-hardware.service", "kiddos-early.service",
+        "kiddos-firstboot-identity.service", "kiddos-wifi-policy.service",
+        "rpp-wireless-health.service",
+    )
+
+    def all_allowed(run_dir: Path) -> bool:
+        marker = run_dir / gate_path.name
+        for name in gated_units:
+            text = (root / "usr/lib/systemd/system" / name).read_text()
+            condition = next(line.split("=", 1)[1] for line in text.splitlines()
+                             if line.startswith("ConditionPathExists="))
+            require(condition == f"!{gate_path}", f"unexpected resize condition in {name}")
+            if marker.exists():
+                return False
+        return True
+
+    first_run = work / "resize-boot-run"
+    first_run.mkdir()
+    require(all_allowed(first_run), "fresh boot gate should be open before stock resize starts")
+
+    # Execute the production touch operation with the host-native utility;
+    # the packaged /usr/bin/touch is an ARM BusyBox binary on this host.
+    marker = first_run / gate_path.name
+    touch = Path(os.environ.get("KIDDOS_RESIZE_GATE_TOUCH", "/usr/bin/touch"))
+    result = subprocess.run([str(touch), str(marker)], check=False)
+    require(result.returncode == 0 and marker.exists(), "stock resize could not publish its volatile gate")
+    require(not all_allowed(first_run), "KiddOS startup was not held behind the resize transition")
+
+    # A failed reboot request leaves this boot gated; it cannot fall through to
+    # partial runtime seeding, Wi-Fi policy or the UI.
+    failed_request = subprocess.run([sys.executable, "-c", "raise SystemExit(1)"], check=False)
+    require(failed_request.returncode != 0 and not all_allowed(first_run),
+            "failed stock reboot request allowed KiddOS startup in the resize boot")
+
+    # /run is recreated for the next boot, so the gate cannot trigger a loop.
+    next_run = work / "ordinary-cold-boot-run"
+    next_run.mkdir()
+    require(all_allowed(next_run), "volatile resize gate persisted into the next ordinary boot")
 
 
 def stock_userconfig_test(root: Path, work: Path) -> None:
@@ -297,6 +383,7 @@ def wireless_health_test(root: Path, work: Path) -> None:
 
 def runtime_test(root: Path, work: Path) -> None:
     verify_packaged(root)
+    resize_gate_transition_test(root, work)
     storage = work / "storage"
     (storage / "roms").mkdir(parents=True)
     result = run_seed(root, work, storage)
@@ -380,6 +467,15 @@ def runtime_test(root: Path, work: Path) -> None:
     recovered = run_seed(root, work, storage)
     require(recovered.returncode == 0 and marker.is_file(),
             f"interrupted provisioning did not recover: {recovered.stderr}")
+    ordinary_boot = run_seed(root, work, storage)
+    require(ordinary_boot.returncode == 0 and
+            "runtime-inventory=already-verified" in
+            (storage / ".kiddos-diagnostics/factory-boot.log").read_text(),
+            "subsequent ordinary boot did not record the already-verified runtime state")
+    diagnostic_log = storage / ".kiddos-diagnostics/factory-boot.log"
+    require(diagnostic_log.is_file() and
+            "runtime inventory verified and completion marker published" in diagnostic_log.read_text(),
+            "production provisioning completion was not retained in persistent diagnostics")
     blocked_storage = work / "resize-blocked-storage"
     (blocked_storage / "roms").mkdir(parents=True)
     (blocked_storage / ".please_resize_me").touch()

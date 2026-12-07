@@ -24,8 +24,12 @@ WIFI_GRACE_SEC=${RPP_WIFI_GRACE_SEC:-1200}
 WIFI_STABLE_SEC=120
 WIFI_FAIL_CHECKS=6
 CORE_FAIL_CHECKS=3
+DIAGNOSTICS=${KIDDOS_BOOT_DIAGNOSTICS:-/usr/libexec/kiddos-boot-diagnostics}
 
-log() { printf '%s boot=%s %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$BOOT_ID" "$*" >> "$LOG"; }
+log() {
+    printf '%s boot=%s %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$BOOT_ID" "$*" >> "$LOG"
+    "$DIAGNOSTICS" event "wireless-health $*" >/dev/null 2>&1 || true
+}
 wifi_online() {
     "$CONNMANCTL" services 2>/dev/null | /bin/grep -Eq '^[*]AO.*wifi_'
 }
@@ -56,6 +60,7 @@ inventory_sha=$(sha256sum "$INVENTORY" 2>/dev/null | cut -d ' ' -f 1)
 expected_seed_marker=$(printf 'seed-version=2\npayload-inventory-sha256=%s\n' "$inventory_sha")
 actual_seed_marker=$(cat "$STORAGE_ROOT/.config/kiddos/release-seed-complete" 2>/dev/null || true)
 if [ -z "$inventory_sha" ] || [ "$actual_seed_marker" != "$expected_seed_marker" ]; then
+    "$DIAGNOSTICS" event wireless-health=deferred reason=release-seed-incomplete >/dev/null 2>&1 || true
     printf '%s boot=%s health=deferred reason=release-seed-incomplete\n' \
         "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$BOOT_ID" >> "$DEFER_LOG"
     exit 0

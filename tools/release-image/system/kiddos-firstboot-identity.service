@@ -1,6 +1,7 @@
 [Unit]
 Description=Create a unique KiddOS hostname after the stock machine ID
 Requires=kiddos-storage-seed.service
+ConditionPathExists=!/run/kiddos-resize-in-progress
 After=kiddos-storage-seed.service systemd-machine-id-commit.service
 Before=sshd.service
 

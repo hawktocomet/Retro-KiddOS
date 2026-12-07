@@ -8,6 +8,13 @@ STORAGE_ROOT=${KIDDOS_USERCONFIG_STORAGE:-/storage}
 CONFIGURED=${KIDDOS_USERCONFIG_MARKER:-$STORAGE_ROOT/.configured}
 RSYNC=${KIDDOS_RSYNC:-rsync}
 SYNC=${KIDDOS_SYNC:-sync}
+DIAGNOSTICS=${KIDDOS_BOOT_DIAGNOSTICS:-/usr/libexec/kiddos-boot-diagnostics}
+
+diagnostic() {
+	"$DIAGNOSTICS" event "stock-userconfig $*" >/dev/null 2>&1 || true
+}
+
+diagnostic phase=started
 
 if [ -e "$CONFIGURED" ] &&
    [ "$(cat "$CONFIGURED" 2>/dev/null || true)" != 'stock-userconfig-v1' ]; then
@@ -57,4 +64,7 @@ if [ ! -e "$CONFIGURED" ]; then
     mv -f -- "$marker_tmp" "$CONFIGURED"
     "$SYNC"
     trap - EXIT HUP INT TERM
+    diagnostic phase=completed result=initialized
+else
+    diagnostic phase=completed result=already-initialized
 fi
