@@ -36,3 +36,6 @@
 
 - 5D pushed at 12d6120.
 - 5E simulated sync and desktop integration: 23 Python tests passed, including interrupted staging, publish boundaries, duplicate and incorrect destinations, source corruption, reparse paths, long paths, ownership and 4,295,032,832-byte NTFS transfer (14.21 s including independent read-back hash). The eight existing handheld host suites passed. Read-only GAMES inventory found the expected volume. Replaced the exFAT-incompatible FileAttributeTagInfo call after observing WinError 87; read-only handle and marker lookup passed with GetFileInformationByHandle. Physical writes, eject, boot and playback remain pending.
+
+- 5E pushed at 96aa441.
+- 5F factory-image software preparation: opt-in checksum-pinned Linux DTB in an eventual disposable output image, unchanged stock kernel, and accepted seed-asset guard. WSL Bash syntax and six image resource-safety tests passed. Full build, read-back, physical boot, aspect change and physical playback remain outside overnight execution.

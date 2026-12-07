@@ -37,3 +37,16 @@ Windows API references for [media notifications](https://learn.microsoft.com/en-
 | 5E | Identity, plan, confirmed and verified transfer on simulated volumes first. Test empty and repeated sync, conflicts, duplicate identities, wrong card, insufficient capacity, interrupted versions, unrelated saves, Unicode/case/length constraints and corruption. Validate real exFAT, large files, hotplug and safe ejection with owner-authorized media. |
 | 5F | Owner validates full movie and TV playback, representative audio and game cores including FBNeo, artwork, refresh, preferences, transfer and thermal/performance. Close final profile with measured samples. Any aspect-ratio runtime change has separate authorization and physical acceptance. |
 | 5G | Pinned Windows x64 package from clean build, licensing and dependency materials, clean Windows install/start/import/sync regression and owner-facing docs. |
+
+## Personal Christmas acceptance
+
+The December 25, 2026 critical path is the personal Windows package, a clean
+flashable image using the accepted handheld baseline, designated-card
+qualification, full playback and control validation, individually registered
+and personalized Blue, Purple and Green handsets, and owner-approved backups
+and rollback instructions. Manual metadata and artwork keep provisioning
+available while credentialed and advanced matching remain unqualified.
+Image build and physical work are separately authorized. The personal
+package preserves included notices. Public redistribution clearance,
+source-offer preparation, upstream rebuilds undertaken solely for
+redistribution and public release infrastructure are stretch work.

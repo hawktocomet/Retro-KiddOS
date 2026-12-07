@@ -3,7 +3,8 @@
 `build.sh` turns a checksum-pinned FunnyPlaying Retro Pixel Pocket V1.1.3
 image into a flashable KiddOS image. It copies the stock image first, then
 replaces only the SquashFS `SYSTEM` file in the disposable copy. The stock
-input, recovery image and deployed devices are never written.
+input, recovery image and deployed devices are never written. The personal
+Christmas candidate can also use the accepted Linux DTB as described below.
 
 The builder installs the maintained ARM64 frontend, hardware service, Wi-Fi
 helper, UI assets, Gambatte core, RetroArch profiles, ALSA/mpv settings,
@@ -49,6 +50,14 @@ tools/release-image/build.sh /path/to/build-workspace/christmas-image
 The output directory must not already exist. It contains `kiddos-christmas-2026.img`,
 `manifest.txt`, `SHA256SUMS`, build logs, and disposable inspection files. The
 image remains uncompressed so the checksum identifies the exact flash input.
+
+For the owner-approved Christmas build, set `KIDDOS_ACCEPTED_LINUX_DTB` to
+the retained Phase 4.5 Linux DTB. The builder verifies the exact accepted
+checksum before build and from the resulting image, retains the stock kernel,
+and checks the seed artwork and cheat-data trees against the accepted source
+snapshot. The default without that variable retains the stock Linux DTB.
+See the [Christmas factory preparation notes](../../docs/phase5/FACTORY-IMAGE.md)
+for artifact retrieval and the remaining image review.
 
 The builder uses one marked, per-run scratch directory under
 `$KIDDOS_IMAGE_SCRATCH_ROOT` (default:

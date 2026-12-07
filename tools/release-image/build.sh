@@ -6,12 +6,16 @@ ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
 WORKSPACE="${KIDDOS_BUILD_WORKSPACE:-$ROOT/../Build-Workspace}"
 STOCK_IMAGE="${KIDDOS_STOCK_IMAGE:-}"
 AIRCRACK_MODULE="${KIDDOS_AIRCRACK_MODULE:-}"
+RELEASE_LINUX_DTB="${KIDDOS_ACCEPTED_LINUX_DTB:-}"
 OUTPUT_ARG="${1:?usage: $0 OUTPUT_DIRECTORY}"
 
 readonly STOCK_SHA256="5239be9be3de5fe0cb41451de4ae478acb574f2e9e96420b3e956127e5504acd"
 readonly AIRCRACK_SHA256="2c151d52a9cf120653cdd04e58cacaa497f5ce0c12cda22714771f4948d136cf"
 readonly AIRCRACK_SRCVERSION="533BB7E5866E52F63B9ACCB"
 readonly AIRCRACK_VERSION="v5.3.9_28540.20180627"
+readonly STOCK_LINUX_DTB_SHA256="cd12a289f64051f2b9f4b6654404fad4513252eea500553b8d5bc771f7d9d5f4"
+readonly ACCEPTED_LINUX_DTB_SHA256="72a9e2edb56ddf5f1fb9d96c67278597683b1a5944fbdfa9462f0c3cfd1bd782"
+readonly LINUX_DTB_NAME="rk3326-rppocket_v6_0-linux.dtb"
 readonly KERNEL_RELEASE="4.4.189"
 readonly SQUASHFS_VERSION="4.7.5"
 readonly SYSTEM_OFFSET_BYTES=16777216
@@ -30,6 +34,24 @@ done
 [[ -n "$STOCK_IMAGE" && -f "$STOCK_IMAGE" && -r "$STOCK_IMAGE" ]] || { echo 'set KIDDOS_STOCK_IMAGE to the pinned V1.1.3 stock image' >&2; exit 2; }
 [[ -n "$AIRCRACK_MODULE" && -f "$AIRCRACK_MODULE" && -r "$AIRCRACK_MODULE" ]] || { echo 'set KIDDOS_AIRCRACK_MODULE to the validated Aircrack module input' >&2; exit 2; }
 [[ -x /usr/bin/time ]] || { echo 'missing required tool: /usr/bin/time' >&2; exit 2; }
+if [[ -n "$RELEASE_LINUX_DTB" ]]; then
+    [[ -f "$RELEASE_LINUX_DTB" && -r "$RELEASE_LINUX_DTB" ]] || {
+        echo 'accepted Linux DTB is missing or unreadable' >&2
+        exit 2
+    }
+    [[ "$(sha256sum -- "$RELEASE_LINUX_DTB" | awk '{print $1}')" == "$ACCEPTED_LINUX_DTB_SHA256" ]] || {
+        echo 'accepted Linux DTB checksum mismatch' >&2
+        exit 2
+    }
+    # The seed includes these directories wholesale. Prevent a personal or
+    # generated file in either tree from entering a personal factory image.
+    packaged_assets=(device/working-ui/assets device/working-ui/cheat-data)
+    git -C "$ROOT" diff --quiet d7dd7001cfb22c61d16e412bbd3bafd27647a933 -- "${packaged_assets[@]}"
+    [[ -z "$(git -C "$ROOT" ls-files --others -- "${packaged_assets[@]}")" ]] || {
+        echo 'unexpected untracked factory seed assets' >&2
+        exit 2
+    }
+fi
 OUTPUT_BASE="$(basename -- "$OUTPUT_ARG")"
 [[ "$OUTPUT_BASE" != . && "$OUTPUT_BASE" != / ]] || { echo 'invalid output directory' >&2; exit 2; }
 mkdir -p "$(dirname -- "$OUTPUT_ARG")" "$WORKSPACE"
@@ -423,6 +445,16 @@ touch -d "@$SOURCE_DATE_EPOCH" "$BUILD/SYSTEM.MD5"
 MTOOLS_SKIP_CHECK=1 mcopy -o -i "${IMAGE}@@${SYSTEM_OFFSET_BYTES}" "$BUILD/SYSTEM.MD5" ::SYSTEM.MD5
 rm -f -- "$NEW_SYSTEM"
 
+expected_dtb_sha="$STOCK_LINUX_DTB_SHA256"
+if [[ -n "$RELEASE_LINUX_DTB" ]]; then
+    # Apply the exact owner-accepted artifact only to the disposable image.
+    install -m 0644 "$RELEASE_LINUX_DTB" "$BUILD/$LINUX_DTB_NAME"
+    [[ "$(hash_file "$BUILD/$LINUX_DTB_NAME")" == "$ACCEPTED_LINUX_DTB_SHA256" ]]
+    touch -d "@$SOURCE_DATE_EPOCH" "$BUILD/$LINUX_DTB_NAME"
+    MTOOLS_SKIP_CHECK=1 mcopy -o -i "${IMAGE}@@${SYSTEM_OFFSET_BYTES}" "$BUILD/$LINUX_DTB_NAME" "::$LINUX_DTB_NAME"
+    expected_dtb_sha="$ACCEPTED_LINUX_DTB_SHA256"
+fi
+
 # Normalize the stock FAT volume label and deterministic root-entry timestamps
 # directly inside the disposable output image's first partition.
 P2_RAW="$BUILD/output-p2.ext4"
@@ -465,11 +497,11 @@ unsquashfs -ll "$BUILD/SYSTEM.final.squashfs" usr/lib/dbus/dbus-daemon-launch-he
 rm -f -- "$BUILD/SYSTEM.final.squashfs"
 
 MTOOLS_SKIP_CHECK=1 mcopy -i "${IMAGE}@@${SYSTEM_OFFSET_BYTES}" ::KERNEL "$BUILD/KERNEL"
-MTOOLS_SKIP_CHECK=1 mcopy -i "${IMAGE}@@${SYSTEM_OFFSET_BYTES}" ::rk3326-rppocket_v6_0-linux.dtb "$BUILD/RPPOCKET.dtb"
+MTOOLS_SKIP_CHECK=1 mcopy -i "${IMAGE}@@${SYSTEM_OFFSET_BYTES}" "::$LINUX_DTB_NAME" "$BUILD/RPPOCKET.dtb"
 kernel_sha=$(hash_file "$BUILD/KERNEL")
 dtb_sha=$(hash_file "$BUILD/RPPOCKET.dtb")
 [[ "$kernel_sha" == 3d93a7e8a2bd3e5b5a378ec8e0fcb841a85e9af1f95f62307bf41dc6629329be ]]
-[[ "$dtb_sha" == cd12a289f64051f2b9f4b6654404fad4513252eea500553b8d5bc771f7d9d5f4 ]]
+[[ "$dtb_sha" == "$expected_dtb_sha" ]]
 
 output_sha=$(hash_file "$IMAGE")
 git_commit=$(git -C "$ROOT" rev-parse HEAD)
