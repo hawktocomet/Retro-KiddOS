@@ -42,3 +42,6 @@
 
 - Factory preparation pushed at a03f123. Blue metadata-only SSH timed out. The exact deployed MPV, FBNeo DAT/revision and RetroArch save-path evidence are still needed from Arch or a later passive capture.
 - 5G personal package verified. Initial package checks uncovered a PowerShell native pipeline early-exit and a quoted Python argument issue; both were corrected. The final build started and completed a bundled FFmpeg/FFprobe preparation job; notices and executable SHA-256 retained. Final suite: 24 tests passed, including >4 GiB transfer in 13.97 s on simulated NTFS. Live providers and clean-machine packaging acceptance remain pending.
+
+- 5G pushed at 8c29834. Final executable: build/phase5g/package-20261206-225459/dist/KiddOS Media Manager/KiddOS Media Manager.exe.
+- Overnight software checkpoint delivered. Remaining Christmas gates and consolidated acceptance procedure are in OVERNIGHT-HANDOFF.md. Next owner authorization: Arch factory build and designated physical test card.
