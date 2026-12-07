@@ -8,7 +8,9 @@ Read-only inspection found the original FAT32 boot partition, expanded Linux STO
 
 The readable boot and GAMES files, hashes, partition report and copy logs are saved in build/factory-diagnostics/20261207-postboot. FAT capture copied all 16 files. GAMES capture retained 815 files and Windows reported ERROR 1392 for 193 entries. That observation is distinct from the full boot diagnosis. Keep the card out of the handheld and leave filesystem repair disabled while recovering evidence.
 
-The original factory image introduced a reproducible Bash syntax failure. The builder replaced the sole command inside a stock audio-policy conditional with a comment. The actual extracted factory autostart script failed bash -n at line 253, while the stock script passed. The error precedes the vendor frontend selection and its start lock. The correction keeps a shell no-op in the branch and checks both transformed startup scripts before packaging SYSTEM. The exact reason the independent early KiddOS service failed to present Home and the origin of the exFAT read errors still need on-card evidence.
+The original factory image introduced a Bash syntax failure. The builder replaced the sole command inside a stock audio-policy conditional with a comment. The extracted factory autostart failed bash -n at line 253, before vendor frontend selection. The correction retains a shell no-op in the branch and checks both transformed scripts before packaging SYSTEM.
+
+The verified 7,948,206,080-byte card capture exposed the direct KiddOS blocker. STORAGE contained two seed start messages, no seed completion marker, and no early-launch log. The partial seed had copied the wireless helper scripts and stopped before copying the overlay. The seeder required a wireless payload directory under storage even though the builder packages it at the payload root. The corrected seeder copies the actual directory, allowing the completion marker and dependent services to proceed.
 
 ### Read-only evidence capture
 

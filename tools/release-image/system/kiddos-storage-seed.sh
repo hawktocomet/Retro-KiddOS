@@ -86,6 +86,8 @@ copy_tree_missing "$WIRELESS" /storage/.config/rpp-wireless-persist
 copy_tree_missing "$PAYLOAD/rpp-wireless-persist" \
     /storage/.config/rpp-wireless-persist
 
+install_missing "$PAYLOAD/storage/.config/kiddos-early-start.sh" \
+    /storage/.config/kiddos-early-start.sh 0755
 install_missing "$PAYLOAD/audio.conf" /storage/.config/kiddos/audio.conf 0600
 install_missing "$PAYLOAD/rpp-wireless-persist/aircrack.sha256" \
     /storage/.config/rpp-wireless-persist/aircrack.sha256 0600

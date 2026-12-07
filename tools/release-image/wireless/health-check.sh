@@ -19,7 +19,7 @@ CORE_FAIL_CHECKS=3
 
 log() { printf '%s boot=%s %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$BOOT_ID" "$*" >> "$LOG"; }
 wifi_online() {
-    /usr/bin/connmanctl services 2>/dev/null | /bin/grep -Eq '^\\*AO.*wifi_'
+    /usr/bin/connmanctl services 2>/dev/null | /bin/grep -Eq '^[*]AO.*wifi_'
 }
 atomic_write() {
     target=$1

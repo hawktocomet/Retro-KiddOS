@@ -56,8 +56,7 @@ if [[ -n "$RELEASE_LINUX_DTB" ]]; then
         echo 'accepted Linux DTB checksum mismatch' >&2
         exit 2
     }
-    # The seed includes these directories wholesale. Prevent a personal or
-    # generated file in either tree from entering a personal factory image.
+    # Verify the factory seed asset and cheat data inputs against the baseline.
     packaged_assets=(device/working-ui/assets device/working-ui/cheat-data)
     git -C "$ROOT" diff --quiet d7dd7001cfb22c61d16e412bbd3bafd27647a933 -- device firmware || {
         echo 'handheld source or assets differ from the accepted baseline' >&2
@@ -262,10 +261,16 @@ install -m 0644 "$ROOT/device/working-ui/retroarch-profiles/GO-Super Gamepad.cfg
     "$PAYLOAD/storage/joypads/GO-Super Gamepad.cfg"
 install -m 0644 "$ROOT/device/working-ui/retroarch-profiles/Gambatte.rmp" \
     "$PAYLOAD/storage/.config/kiddos/retroarch/remaps/Gambatte/Gambatte.rmp"
-cp -a "$ROOT/device/working-ui/assets/." "$PAYLOAD/storage/roms/.kiddos-ui-assets/"
+ASSETS="$ROOT/device/working-ui/assets"
+FLAT_ASSETS="$PAYLOAD/storage/roms/.kiddos-ui-assets"
+install -m 0644 "$ASSETS/cc0-icons/"{games,movies,music,tv-shows}.png "$FLAT_ASSETS/"
+install -m 0644 "$ASSETS/branding/retro-kiddos-emblem.png" "$FLAT_ASSETS/"
+install -m 0644 "$ASSETS/tabler-icons/"{settings.png,lock.png,arrows-move.png,circle-letter-a.png,LICENSE} \
+    "$FLAT_ASSETS/"
+install -m 0644 "$ASSETS/lucide-icons/LICENSE" "$FLAT_ASSETS/lucide-icons-LICENSE.txt"
 cp -a "$ROOT/device/working-ui/cheat-data/." \
     "$PAYLOAD/storage/roms/.kiddos/cheat-data/"
-install -m 0644 "$ROOT/firmware/boot/kiddos-early-start.sh" \
+install -m 0755 "$ROOT/firmware/boot/kiddos-early-start.sh" \
     "$PAYLOAD/storage/.config/kiddos-early-start.sh"
 cat > "$PAYLOAD/audio.conf" <<'EOF'
 version=1
@@ -410,13 +415,12 @@ for script in "$ROOTFS/usr/libexec/kiddos-storage-seed" \
     sh -n "$script"
 done
 
-# Runtime payloads live on the media partition, so provide executable placeholders
-# only during static verification. They are removed before the SquashFS is built.
+# Use the real seeded executables during static unit verification. Remove the
+# temporary copies before packing SYSTEM, leaving first boot to seed STORAGE.
+bash "$SCRIPT_DIR/tests/factory-seed-test.sh" "$ROOTFS" "$BUILD/verify-seed"
 mkdir -p "$ROOTFS/storage/roms/.kiddos" "$ROOTFS/storage/.config"
-printf '#!/bin/sh\nexit 0\n' > "$ROOTFS/storage/roms/.kiddos/retropixel-server"
-printf '#!/bin/sh\nexit 0\n' > "$ROOTFS/storage/.config/kiddos-early-start.sh"
-chmod 0755 "$ROOTFS/storage/roms/.kiddos/retropixel-server" \
-    "$ROOTFS/storage/.config/kiddos-early-start.sh"
+install -m 0755 "$BUILD/verify-seed/storage/roms/.kiddos/retropixel-server" "$ROOTFS/storage/roms/.kiddos/"
+install -m 0755 "$BUILD/verify-seed/storage/.config/kiddos-early-start.sh" "$ROOTFS/storage/.config/"
 
 # Validate local unit syntax against this modified SYSTEM without starting units.
 systemd-analyze verify --root="$ROOTFS" \
@@ -535,9 +539,13 @@ unsquashfs -s "$BUILD/SYSTEM.final.squashfs"
     -o "$OUT/unsquashfs-final.time" \
     unsquashfs -mem 1G -processors 2 -no-progress \
     -d "$BUILD/final-root" "$BUILD/SYSTEM.final.squashfs" \
-    usr/share/kiddos-release/payload
+    usr/share/kiddos-release/payload usr/share/kiddos-release/wireless \
+    usr/libexec/kiddos-storage-seed usr/libexec/kiddos-seed-gamepad-profile \
+    usr/bin/autostart.sh usr/bin/startservices.sh \
+    usr/lib/systemd/system/rpp-wireless-health.service
 cat "$OUT/unsquashfs-final.time"
 FINAL_ROOT="$BUILD/final-root"
+bash "$SCRIPT_DIR/tests/factory-seed-test.sh" "$FINAL_ROOT" "$BUILD/verify-final-seed"
 [[ -x "$FINAL_ROOT/usr/share/kiddos-release/payload/storage/roms/.kiddos/kiddos-ui" ]]
 [[ -x "$FINAL_ROOT/usr/share/kiddos-release/payload/storage/roms/.kiddos/retropixel-server" ]]
 cmp "$UI_BINARY" "$FINAL_ROOT/usr/share/kiddos-release/payload/storage/roms/.kiddos/kiddos-ui"
