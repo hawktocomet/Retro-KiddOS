@@ -546,8 +546,8 @@ unsquashfs -ll "$BUILD/SYSTEM.final.squashfs" > "$BUILD/SYSTEM.final.list"
 unsquashfs -l "$BUILD/SYSTEM.final.squashfs" usr/share/kiddos-release/payload > "$OUT/seed-payload-inventory.txt"
 ! rg -q '(^|/)usr/lib/systemd/system/webui\.service$|(^|/)usr/share/webui(/|$)' \
     "$BUILD/SYSTEM.final.list"
-unsquashfs -ll "$BUILD/SYSTEM.final.squashfs" usr/cache/shadow | grep -Eq '^-{10} root/root +[0-9]+ .*usr/cache/shadow$'
-unsquashfs -ll "$BUILD/SYSTEM.final.squashfs" usr/lib/dbus/dbus-daemon-launch-helper | grep -Eq '^-rwsr-x--- root/dbus +[0-9]+ .*usr/lib/dbus/dbus-daemon-launch-helper$'
+unsquashfs -lln "$BUILD/SYSTEM.final.squashfs" usr/cache/shadow | grep -Eq '^-{10} 0/0 +[0-9]+ .*usr/cache/shadow$'
+unsquashfs -lln "$BUILD/SYSTEM.final.squashfs" usr/lib/dbus/dbus-daemon-launch-helper | grep -Eq '^-rwsr-x--- 0/81 +[0-9]+ .*usr/lib/dbus/dbus-daemon-launch-helper$'
 [[ "$(md5sum "$BUILD/SYSTEM.final.squashfs" | awk '{print $1}')" == "$system_md5" ]]
 [[ "$(MTOOLS_SKIP_CHECK=1 mtype -i "${IMAGE}@@${SYSTEM_OFFSET_BYTES}" ::SYSTEM.MD5)" == "$system_md5  target/SYSTEM" ]]
 [[ "$(hash_file "$STOCK_IMAGE")" == "$STOCK_SHA256" ]]

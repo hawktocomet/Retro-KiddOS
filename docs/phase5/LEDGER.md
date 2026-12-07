@@ -59,3 +59,5 @@
 
 - First full WSL run reached complete FAT/ext4 checks. The boot filename audit rejected a case-only SYSTEM.md5 spelling difference. Preserved the vendor name on write and applied case-insensitive FAT inventory comparison. The replacement build retains the failed run logs separately.
 - Added a Windows writer with a unique reader and FAT volume binding, last-moment target revalidation, volume locking, and unbuffered SHA-256 read-back. Privileged I/O remains unperformed pending an administrator token.
+
+- The second WSL build passed payload extraction and exposed a host-specific D-Bus group-name check. The same SquashFS showed the required mode 4750 and numeric owner 0:81. Changed the check to numeric IDs and verified the stored SYSTEM checksum, stock boot files, kernel and accepted DTB directly from the second image before the final rerun.
