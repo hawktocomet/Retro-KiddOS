@@ -1,5 +1,58 @@
 # Personal Christmas factory image integration
 
+## December 7 provisioning repair candidate
+
+The prior image passed construction and byte-for-byte flash readback but did
+not reach KiddOS Home. After a manual repair of the disposable card, KiddOS
+booted successfully. This establishes a provisioning defect in that candidate;
+the exact cause of the 560 truncated stock files remains unproven. Interrupted
+writes, forced power-offs, initialization sequencing, and the stock
+`userconfig-setup` marker behavior remain distinct hypotheses. No SD hardware
+fault is established.
+
+The repair is committed on `factory/christmas-final` as `436dc6e`
+(`Repair factory first-boot provisioning`). It hardens stock config copying,
+then runs an inventory-bound, atomic KiddOS seed only after resize, GAMES
+mount, and stock userconfig completion. It validates mandatory runtime
+content, repairs missing/zero/partial release-owned files, preserves valid
+user settings and intentionally empty unrelated files, and publishes the
+completion marker only after verification. The factory defaults are a valid
+media-free 16-slot catalog, empty V5 experience config, and Wi-Fi disabled.
+Wireless health defers while provisioning is incomplete.
+
+The native Arch build completed at
+`build/factory-release/20261207-provisioning-repair/`:
+
+| Artifact | Size | SHA-256 |
+| --- | ---: | --- |
+| `kiddos-christmas-2026.img` | 2,197,815,296 bytes | `4c0b640426c929f9199ce9a5a1094045180b3dd5a5ff72968d1e6101ddf93be1` |
+| `kiddos-christmas-2026.img.gz` | 1,942,090,290 bytes | `aee8764f45d5f364e301ffcc773b8e9c41fe35816fafcacccaf7816cca2198fc` |
+
+`SHA256SUMS` verified. The manifest records the stock kernel and accepted
+DTB/UI/hardware hashes, a 46-file runtime inventory, the 240,312-byte
+Cabin-Bold font hash, no injected user media or Wi-Fi credentials, and
+`device_bootability=not_tested`. FAT32, fresh ext4 STORAGE, MBR geometry,
+SquashFS and packaged inventory checks passed. The production seeder and
+patched stock initializer passed the simulated initialized-runtime tests;
+these results do not constitute a physical boot or first-boot resize test.
+The new image has not been flashed. Retain it and all prior evidence.
+
+The current guarded Linux flash command, for a later owner-controlled test of
+the verified disposable card only, is:
+
+```sh
+python3 tools/release-image/flash-test-card-linux.py \
+  build/factory-release/20261207-provisioning-repair/kiddos-christmas-2026.img \
+  4c0b640426c929f9199ce9a5a1094045180b3dd5a5ff72968d1e6101ddf93be1 \
+  /dev/disk/by-id/usb-VERIFIED_DISPOSABLE_READER VERIFIED_READER_SERIAL
+```
+
+The reader path and serial are identity placeholders and must be replaced only
+after independently checking the designated disposable card. Never target
+Blue, Purple, Green, or a production card. Physical boot, resize, normal cold
+boot, display/control, default offline Wi-Fi, and gameplay acceptance remain
+pending.
+
 ## December 7 physical boot failure
 
 The owner flashed the original factory candidate and verified all 2,197,815,296 bytes against its SHA-256. Blue displayed a static boot logo and never reached KiddOS Home. Blue's original working card was preserved. The disposable card was returned to Windows and received no diagnostic writes.
