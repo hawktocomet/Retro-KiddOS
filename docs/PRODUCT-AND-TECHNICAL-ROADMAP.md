@@ -16,10 +16,10 @@ instructions.
 ## Factory integration checkpoint — December 7, 2026
 
 The Windows Media Manager at 0509c26 is accepted for physical integration.
-Factory development verified the stock input and the smaller first-boot
-layout for the designated 8 GB disposable card. Construction remains gated
-on the exact accepted payload, DTB and wireless module. The Christmas path
-continues through factory build, verified flash, first boot, media acceptance,
+The validated factory candidate uses the exact accepted payload, DTB and
+wireless module, and fits the designated 8 GB disposable card. Windows
+administrator elevation is the remaining gate to verified flashing. The
+Christmas path continues through clean first boot, media acceptance,
 three-device provisioning, and backups. [Factory integration handoff](phase5/FACTORY-IMAGE.md)
 
 ## Phase 4 requirements and Phase 4.25 correction — December 5, 2026

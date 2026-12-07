@@ -1,12 +1,35 @@
 # Personal Christmas factory image integration
 
-## December 7 status
+## Validated December 7 candidate
+
+The WSL build completed using the exact accepted binaries, DTB, wireless module and pinned stock image. The 2,197,815,296-byte raw image fits the 7,948,206,080-byte disposable card with 5,750,390,784 bytes to spare. FAT32, ext4, MBR geometry, pre-partition boot bytes, boot files, protected SquashFS modes, embedded payload hashes, seed inventory and gzip round-trip verification passed. The seed inventory contains factory defaults and accepted runtime assets. The empty STORAGE partition retains only the first-boot resize marker and lost+found.
+
+Artifacts are in build/factory-release/20261207, including the raw and gzip images, SHA256SUMS, manifest.txt, filesystem-validation.txt, image-content-audit.txt, seed-payload-inventory.txt and the build log. The manifest identifies source commit 7211d3d and the exact accepted component hashes. The two earlier output directories are failed builds. The final run resolved FAT filename case handling and validated SquashFS ownership by numeric ID.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| kiddos-christmas-2026.img | a6cef82801b1a0412a4f0541ec86d84507c102f5ee9597a2f031cb9771b3847f |
+| kiddos-christmas-2026.img.gz | ba9031f6c68640a451f7d834d5dd20c7d829241268cef521b0e507f1d773c228 |
+
+The Windows session is unelevated. Read-only preflight matched the actual image and disposable card, then rejected a deliberately wrong binding before opening a raw handle. Aligned unbuffered write, flush and read-back passed on a regular NTFS fixture. Physical raw I/O remains untested. The disposable card has received no writes. Keep it in the same reader and run this from a fresh **Administrator PowerShell**:
+
+```powershell
+Set-Location 'C:\Users\Hawk\source\Retro-KiddOS'
+& .\tools\release-image\flash-test-card-windows.ps1 `
+    -Image '.\build\factory-release\20261207\kiddos-christmas-2026.img' `
+    -ImageSha256 'a6cef82801b1a0412a4f0541ec86d84507c102f5ee9597a2f031cb9771b3847f' `
+    -DiskIdentitySha256 (Get-Content '.\build\factory-inputs\card-binding.sha256')
+```
+
+After the writer prints PASS and creates flash-readback.json, safely eject and proceed only to the clean first-boot gate below. Physical flash, read-back and boot have yet to be performed.
+
+## December 7 initial preflight
 
 The Media Manager candidate at 0509c26 is accepted for physical integration. The owner authorized factory-image work and raw flashing of one specific disposable USB SD card with 7,948,206,080 bytes. Windows identified exactly one matching healthy Generic- SD/MMC disk. It was disk 4, with one FAT32 volume and no visible content besides System Volume Information. Windows reported writable, non-boot and non-system. The current agent process lacks a Windows administrator token. The card stayed untouched.
 
 The stock V1.1.3 image was retrieved from the vendor and matches the pinned SHA-256 5239be9be3de5fe0cb41451de4ae478acb574f2e9e96420b3e956127e5504acd. The input is retained in ignored build/factory-inputs/stock-v113.img. [Vendor firmware repository](https://github.com/FRetroPixel/RETRO-PIXEL---POCKET)
 
-**Factory construction is blocked by unavailable pinned inputs.** The accepted UI, hardware service, Linux DTB and Aircrack overlay were unavailable in the Windows and WSL workspaces. A bounded read-only Blue SSH request timed out. Use the retained Arch artifacts or have the exact files copied into the local ignored factory-inputs directory. No output in the stock validation area is a KiddOS release image.
+The initial build stopped while the four pinned inputs were still on Arch. A bounded read-only Blue SSH request timed out. The owner then transferred the retained files to build/factory-inputs and the resumed build rehashed them independently. The earlier stock validation directory contains reference fixtures.
 
 | Required private input | SHA-256 |
 | --- | --- |
@@ -47,7 +70,9 @@ Verify SHA256SUMS in the output directory. Review the partition, filesystem, boo
 
 Keep the disposable card in Windows while obtaining the inputs. Moving a card is unnecessary for construction. Before any flash, compare the exact capacity, reader instance, USB connection, writable status and non-boot/non-system flags with the captured Windows inventory. Verify the single initial FAT32 partition and take all other removable cards out of the writer's selection. Stop if the target cannot be matched unambiguously. Matching the drive letter or disk number alone is insufficient.
 
-An elevated Windows writer with verification is an option. Use the validated raw image and arrange exact-prefix SHA-256 read-back before any handheld boot. Windows may write to a newly mounted FAT volume, so do read-back before reopening the volume in Explorer. The Linux route avoids relying on Windows automount behavior. If using Arch, safely remove the **same disposable card** from Windows, move it in the identified USB reader, and compare the device's USB identifier and serial with the inventory and the card in hand. Use lsblk with NAME,SERIAL,MODEL,TRAN,RM,RO,SIZE,LOG-SEC,PTTYPE,FSTYPE,MOUNTPOINTS and udevadm info to inspect. Unmount only the verified disposable FAT32 volume if it automounted. Then run the guarded raw writer using the verified USB by-id path and serial from that inspection.
+The guarded Windows writer requires an elevated PowerShell. It matches the reader, FAT volume serial, partition offset and blank initial FAT32 layout, checks both raw handles, and locks the mounted volume before dismounting or writing. It flushes the write and verifies the entire image using unbuffered read-back before recording flash-readback.json. Close Explorer windows using the card before invoking it. [Windows device handles](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew) · [Volume locking](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-fsctl_lock_volume) · [Unbuffered I/O](https://learn.microsoft.com/en-us/windows/win32/fileio/file-buffering)
+
+The Linux route remains available. If using Arch, safely remove the **same disposable card** from Windows, move it in the identified USB reader, and compare the device's USB identifier and serial with the inventory and the card in hand. Use lsblk with NAME,SERIAL,MODEL,TRAN,RM,RO,SIZE,LOG-SEC,PTTYPE,FSTYPE,MOUNTPOINTS and udevadm info to inspect. Unmount only the verified disposable FAT32 volume if it automounted. Then run the guarded raw writer using the verified USB by-id path and serial from that inspection.
 
 ```sh
 sudo python3 tools/release-image/flash-test-card-linux.py \
@@ -58,6 +83,8 @@ sudo python3 tools/release-image/flash-test-card-linux.py \
 The writer requires an exclusive raw-device handle, revalidates the device identity and exact capacity before writing, and compares the image-length read-back hash after flushing and invalidating the block cache. Stop on any mismatch and preserve the logs. Leave the original production cards undisturbed. Physical raw writing and read-back remain pending.
 
 ## First-boot and Media Manager acceptance
+
+The immediate owner gate is the clean boot in step 1. Media Manager registration, synchronization and playback are subsequent gates.
 
 1. With the designated test handheld powered off, set its original card aside intact and use only the flashed disposable card. Connect reliable power. Let the resize and automatic reboot finish without interrupting power. Expect normal KiddOS Home with empty entertainment categories. Verify the device identity is generated locally, Wi-Fi defaults off, and normal cold boot succeeds. On return to Windows expect the RETROPIXEL FAT32, Linux STORAGE and GAMES exFAT layout. The Media Manager operates only on GAMES.
 2. Open the accepted portable Windows package with a new disposable library. Import synthetic or explicitly authorized game, movie, music and season fixtures and artwork. Register the disposable GAMES volume once to the intended logical device. Review the plan, confirm the small first sync, verify it completes, and use Windows safe removal. Boot the test handheld normally and evaluate artwork, discovery, ordering and launch behavior.

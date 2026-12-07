@@ -61,3 +61,6 @@
 - Added a Windows writer with a unique reader and FAT volume binding, last-moment target revalidation, volume locking, and unbuffered SHA-256 read-back. Privileged I/O remains unperformed pending an administrator token.
 
 - The second WSL build passed payload extraction and exposed a host-specific D-Bus group-name check. The same SquashFS showed the required mode 4750 and numeric owner 0:81. Changed the check to numeric IDs and verified the stored SYSTEM checksum, stock boot files, kernel and accepted DTB directly from the second image before the final rerun.
+
+- Full WSL build passed at builder commit 7211d3d. The 2,197,815,296-byte raw and 1,942,078,163-byte gzip artifacts, manifest, checksums, and audit logs are copied to build/factory-release/20261207 and both artifact hashes were reverified after copying. Gzip expansion matched the raw hash. The raw image fits with 5,750,390,784 bytes to spare.
+- Windows preflight passed against the actual image and authorized disk 4, and rejected a wrong reader/FAT volume binding without opening a raw device. Aligned write/flush/read-back passed on a disposable regular NTFS file. The session lacks elevation, so no physical write or read-back took place. Owner has the exact elevated command in FACTORY-IMAGE.md, followed by the clean media-free first-boot gate.
