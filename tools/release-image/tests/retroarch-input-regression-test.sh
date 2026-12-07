@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../../.." && pwd)"
 PROFILE="$ROOT/device/working-ui/retroarch-profiles/GO-Super Gamepad.cfg"
 REMAP="$ROOT/device/working-ui/retroarch-profiles/Gambatte.rmp"
-SEEDER="$ROOT/tools/release-image/system/kiddos-storage-seed.sh"
+SEEDER="$ROOT/tools/release-image/system/kiddos-storage-seed.py"
 BUILDER="$ROOT/tools/release-image/build.sh"
 
 for key in input_r2_btn input_toggle_fast_forward_btn; do

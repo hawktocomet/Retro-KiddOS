@@ -49,7 +49,8 @@ tools/release-image/build.sh /path/to/build-workspace/christmas-image
 
 The output directory must not already exist. It contains `kiddos-christmas-2026.img`
 and `kiddos-christmas-2026.img.gz`, `manifest.txt`, `SHA256SUMS`, build logs,
-and partition, filesystem and content audits. The raw image ends at the second
+the simulated initialized-runtime validation, and partition, filesystem and
+content audits. The raw image ends at the second
 partition after verifying that the stock tail is zero. Use the raw checksum for
 read-back after flashing. The builder verifies the gzip stream against it.
 
@@ -99,11 +100,22 @@ are incomplete.
 
 ## First boot and storage
 
-The image retains the stock first-boot resize marker. Stock storage resize
-creates the GAMES partition and reboots. The KiddOS seed service waits for that
-partition mount, then copies only missing payload files. A completion marker is
-written last, so an interrupted seed can resume; later boots exit without
-touching user content. No media or Wi-Fi credentials are included.
+The image retains the stock first-boot resize marker and partition geometry.
+Stock resize creates the GAMES partition and reboots before KiddOS seeding can
+start. Stock `userconfig` uses staged rsync updates and publishes
+`/storage/.configured` only after all checked work succeeds. The multi-user
+KiddOS seed service explicitly requires that service and waits for the resize
+marker to disappear and GAMES to mount.
+
+The seed service applies a build-generated runtime inventory. It atomically
+replaces missing or checksum-invalid release-owned files, repairs invalid
+catalog/preferences with clean defaults, and preserves valid parent settings
+and existing user data. It verifies every mandatory target before atomically
+publishing a versioned marker bound to the packaged inventory hash. Startup
+services require this successful seed. Wireless health also waits for the
+verified marker, so provisioning delays are not treated as driver failures.
+Factory Wi-Fi starts disabled. The image includes no media or Wi-Fi
+credentials. See [the provisioning repair record](PROVISIONING-REPAIR.md).
 The accepted-DTB route adjusts only the stock first-boot geometry for cards
 with at least 7 GiB and less than 8 GiB. STORAGE ends at 3 GiB and GAMES uses the
 remainder after a 16 MiB gap. Other card sizes retain the stock resize policy.
@@ -121,7 +133,8 @@ development device.
 ## Validation boundary
 
 The builder verifies partition geometry, FAT32, ext4, embedded SquashFS,
-payload hashes, service syntax, protected file modes, expected kernel/DTB
+payload and initialized-runtime hashes, provisioning recovery, service syntax,
+protected file modes, expected kernel/DTB
 hashes, WebUI absence, and unchanged stock-input checksum. This verifies image
 structure only. No output has been flashed or boot-tested on a physical card.
 

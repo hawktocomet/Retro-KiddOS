@@ -239,7 +239,8 @@ mkdir -p "$PAYLOAD/storage/roms/.kiddos" \
     "$PAYLOAD/storage/.config/retroarch" \
     "$PAYLOAD/rpp-wireless-persist/overlays/aircrack/lib/modules/$KERNEL_RELEASE/kernel/drivers/net/wireless/rockchip_wlan/rtl8188eu" \
     "$WIRELESS" "$STAGE/usr/share/kiddos-release/systemd" \
-    "$STAGE/usr/libexec" "$STAGE/usr/lib/systemd/system/kernel-overlays.service.d"
+    "$STAGE/usr/bin" "$STAGE/usr/libexec" \
+    "$STAGE/usr/lib/systemd/system/kernel-overlays.service.d"
 
 install -m 0755 "$UI_BINARY" "$PAYLOAD/storage/roms/.kiddos/kiddos-ui"
 install -m 0755 "$HARDWARE_BINARY" "$PAYLOAD/storage/roms/.kiddos/retropixel-server"
@@ -251,6 +252,43 @@ install -m 0644 "$ROOT/device/working-ui/alsa-output.conf" \
     "$PAYLOAD/storage/.config/kiddos/alsa-output.conf"
 printf 'wifi-enabled=0\n' > "$PAYLOAD/storage/.config/kiddos/wifi-enabled.conf"
 chmod 0600 "$PAYLOAD/storage/.config/kiddos/wifi-enabled.conf"
+cat > "$PAYLOAD/storage/.config/kiddos/slots.conf" <<'EOF'
+KIDDOS_SLOTS_V1
+""
+""
+""
+""
+""
+""
+""
+""
+""
+""
+""
+""
+""
+""
+""
+""
+EOF
+cat > "$PAYLOAD/storage/.config/kiddos/experience.conf" <<'EOF'
+KIDDOS_EXPERIENCE_V5
+D 0
+D 0
+D 0
+D 0
+0
+EOF
+chmod 0600 "$PAYLOAD/storage/.config/kiddos/slots.conf" \
+    "$PAYLOAD/storage/.config/kiddos/experience.conf"
+FONT_SOURCE="$ROOTFS/usr/config/emulationstation/themes/rp-pocket/art/fonts/Cabin-Bold.ttf"
+FONT_TARGET="$PAYLOAD/storage/.config/emulationstation/themes/rp-pocket/art/fonts/Cabin-Bold.ttf"
+[[ -f "$FONT_SOURCE" && "$(stat -c '%s' "$FONT_SOURCE")" == 240312 ]] || {
+    echo 'stock Cabin-Bold.ttf is missing or has an unexpected size' >&2
+    exit 5
+}
+mkdir -p "$(dirname "$FONT_TARGET")"
+install -m 0644 "$FONT_SOURCE" "$FONT_TARGET"
 install -m 0644 "$ROOT/device/working-ui/retroarch-profiles/gb.cfg" \
     "$PAYLOAD/storage/.config/kiddos/retroarch/gb.cfg"
 install -m 0644 "$ROOT/device/working-ui/retroarch-profiles/gbc.cfg" \
@@ -272,13 +310,13 @@ cp -a "$ROOT/device/working-ui/cheat-data/." \
     "$PAYLOAD/storage/roms/.kiddos/cheat-data/"
 install -m 0755 "$ROOT/firmware/boot/kiddos-early-start.sh" \
     "$PAYLOAD/storage/.config/kiddos-early-start.sh"
-cat > "$PAYLOAD/audio.conf" <<'EOF'
+cat > "$PAYLOAD/storage/.config/kiddos/audio.conf" <<'EOF'
 version=1
 volume=25
 maximum=40
 muted=false
 EOF
-chmod 0600 "$PAYLOAD/audio.conf"
+chmod 0600 "$PAYLOAD/storage/.config/kiddos/audio.conf"
 
 install -m 0644 "$AIRCRACK_MODULE" \
     "$PAYLOAD/rpp-wireless-persist/overlays/aircrack/lib/modules/$KERNEL_RELEASE/kernel/drivers/net/wireless/rockchip_wlan/rtl8188eu/8188eu.ko"
@@ -306,10 +344,11 @@ for unit in rpp-wireless-select.service rpp-wireless-consume.service \
     rpp-wireless-clean-shutdown.service 10-rpp-wireless-guard.conf; do
     install -m 0644 "$SCRIPT_DIR/systemd/$unit" "$STAGE/usr/share/kiddos-release/systemd/$unit"
 done
-install -m 0755 "$SCRIPT_DIR/system/kiddos-storage-seed.sh" "$STAGE/usr/libexec/kiddos-storage-seed"
+install -m 0755 "$SCRIPT_DIR/system/kiddos-storage-seed.py" "$STAGE/usr/libexec/kiddos-storage-seed.py"
 install -m 0755 "$SCRIPT_DIR/system/kiddos-firstboot-identity.sh" "$STAGE/usr/libexec/kiddos-firstboot-identity"
 install -m 0755 "$SCRIPT_DIR/system/seed-gamepad-profile.sh" "$STAGE/usr/libexec/kiddos-seed-gamepad-profile"
 install -m 0755 "$SCRIPT_DIR/system/kiddos-wifi-policy.sh" "$STAGE/usr/libexec/kiddos-wifi-policy"
+install -m 0755 "$SCRIPT_DIR/system/userconfig-setup.sh" "$STAGE/usr/bin/userconfig-setup"
 install -m 0644 "$SCRIPT_DIR/system/kiddos-storage-seed.service" "$STAGE/usr/lib/systemd/system/kiddos-storage-seed.service"
 install -m 0644 "$SCRIPT_DIR/system/kiddos-hardware.service" "$STAGE/usr/lib/systemd/system/kiddos-hardware.service"
 install -m 0644 "$SCRIPT_DIR/system/kiddos-early.service" "$STAGE/usr/lib/systemd/system/kiddos-early.service"
@@ -333,6 +372,7 @@ mkdir -p "$ROOTFS/usr/share/kiddos-release" "$ROOTFS/usr/libexec" \
 cp -a "$STAGE/usr/share/kiddos-release/." "$ROOTFS/usr/share/kiddos-release/"
 cp -a "$STAGE/usr/libexec/." "$ROOTFS/usr/libexec/"
 cp -a "$STAGE/usr/lib/systemd/system/." "$ROOTFS/usr/lib/systemd/system/"
+cp -a "$STAGE/usr/bin/userconfig-setup" "$ROOTFS/usr/bin/userconfig-setup"
 
 for unit in kiddos-storage-seed.service kiddos-hardware.service kiddos-early.service \
     kiddos-firstboot-identity.service kiddos-wifi-policy.service rpp-wireless-health.timer \
@@ -406,18 +446,22 @@ rg -q 'name "KiddOS Output Guard"' \
 install -m 0644 "$ROOTFS/usr/lib/libretro/gambatte_libretro.so" \
     "$PAYLOAD/storage/cores/gambatte_libretro.so"
 
+python3 "$SCRIPT_DIR/system/kiddos-storage-seed.py" inventory \
+    --payload "$PAYLOAD" --wireless "$WIRELESS"
+
 cp -a "$STAGE/." "$ROOTFS/"
-for script in "$ROOTFS/usr/libexec/kiddos-storage-seed" \
-    "$ROOTFS/usr/libexec/kiddos-firstboot-identity" \
+for script in "$ROOTFS/usr/libexec/kiddos-firstboot-identity" \
     "$ROOTFS/usr/libexec/kiddos-wifi-policy" \
     "$ROOTFS/usr/libexec/kiddos-seed-gamepad-profile" \
     "$ROOTFS/usr/share/kiddos-release/wireless/"*.sh; do
     sh -n "$script"
 done
+sh -n "$ROOTFS/usr/bin/userconfig-setup"
 
 # Use the real seeded executables during static unit verification. Remove the
 # temporary copies before packing SYSTEM, leaving first boot to seed STORAGE.
-bash "$SCRIPT_DIR/tests/factory-seed-test.sh" "$ROOTFS" "$BUILD/verify-seed"
+python3 "$SCRIPT_DIR/tests/factory-provisioning-test.py" "$ROOTFS" "$BUILD/verify-seed" \
+    | tee "$OUT/initialized-runtime-validation.txt"
 mkdir -p "$ROOTFS/storage/roms/.kiddos" "$ROOTFS/storage/.config"
 install -m 0755 "$BUILD/verify-seed/storage/roms/.kiddos/retropixel-server" "$ROOTFS/storage/roms/.kiddos/"
 install -m 0755 "$BUILD/verify-seed/storage/.config/kiddos-early-start.sh" "$ROOTFS/storage/.config/"
@@ -429,6 +473,9 @@ systemd-analyze verify --root="$ROOTFS" \
     "$ROOTFS/usr/lib/systemd/system/kiddos-early.service" \
     "$ROOTFS/usr/lib/systemd/system/kiddos-firstboot-identity.service" \
     "$ROOTFS/usr/lib/systemd/system/kiddos-wifi-policy.service" \
+    "$ROOTFS/usr/lib/systemd/system/userconfig.service" \
+    "$ROOTFS/usr/lib/systemd/system/fs-resize.service" \
+    "$ROOTFS/usr/lib/systemd/system/fs-resize.target" \
     "$ROOTFS/usr/lib/systemd/system/rpp-wireless-select.service" \
     "$ROOTFS/usr/lib/systemd/system/rpp-wireless-consume.service" \
     "$ROOTFS/usr/lib/systemd/system/rpp-wireless-health.service" \
@@ -540,12 +587,17 @@ unsquashfs -s "$BUILD/SYSTEM.final.squashfs"
     unsquashfs -mem 1G -processors 2 -no-progress \
     -d "$BUILD/final-root" "$BUILD/SYSTEM.final.squashfs" \
     usr/share/kiddos-release/payload usr/share/kiddos-release/wireless \
-    usr/libexec/kiddos-storage-seed usr/libexec/kiddos-seed-gamepad-profile \
+    usr/libexec/kiddos-storage-seed.py usr/libexec/kiddos-seed-gamepad-profile \
+    usr/bin/userconfig-setup \
     usr/bin/autostart.sh usr/bin/startservices.sh \
+    usr/lib/systemd/system/kiddos-storage-seed.service \
+    usr/lib/systemd/system/kiddos-hardware.service \
+    usr/lib/systemd/system/kiddos-early.service \
     usr/lib/systemd/system/rpp-wireless-health.service
 cat "$OUT/unsquashfs-final.time"
 FINAL_ROOT="$BUILD/final-root"
-bash "$SCRIPT_DIR/tests/factory-seed-test.sh" "$FINAL_ROOT" "$BUILD/verify-final-seed"
+python3 "$SCRIPT_DIR/tests/factory-provisioning-test.py" --verify-packaged "$FINAL_ROOT" \
+    | tee -a "$OUT/initialized-runtime-validation.txt"
 [[ -x "$FINAL_ROOT/usr/share/kiddos-release/payload/storage/roms/.kiddos/kiddos-ui" ]]
 [[ -x "$FINAL_ROOT/usr/share/kiddos-release/payload/storage/roms/.kiddos/retropixel-server" ]]
 cmp "$UI_BINARY" "$FINAL_ROOT/usr/share/kiddos-release/payload/storage/roms/.kiddos/kiddos-ui"
@@ -590,6 +642,10 @@ source_sha=$(find "$ROOT/device/working-ui" "$ROOT/device/hardware-service" \
     -type f ! -path "$ROOT/device/hardware-service/build/*" \
     ! -path '*/__pycache__/*' ! -name '*.pyc' -print0 \
     | sort -z | xargs -0 sha256sum | sha256sum | awk '{print $1}')
+inventory_file="$FINAL_ROOT/usr/share/kiddos-release/payload/runtime-inventory.json"
+inventory_sha=$(hash_file "$inventory_file")
+inventory_count=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["files"]))' "$inventory_file")
+font_sha=$(hash_file "$FINAL_ROOT/usr/share/kiddos-release/payload/storage/.config/emulationstation/themes/rp-pocket/art/fonts/Cabin-Bold.ttf")
 {
     printf 'product=KiddOS Christmas 2026\n'
     printf 'image=%s\n' "$(basename "$IMAGE")"
@@ -609,9 +665,14 @@ source_sha=$(find "$ROOT/device/working-ui" "$ROOT/device/hardware-service" \
         "$(hash_file "$UI_BINARY")" "$(hash_file "$HARDWARE_BINARY")" \
         "$(hash_file "$FINAL_ROOT/usr/share/kiddos-release/payload/storage/cores/gambatte_libretro.so")"
     printf 'payload_origin=%s\n' "$payload_origin"
+    printf 'runtime_inventory_sha256=%s\nruntime_inventory_file_count=%s\n' "$inventory_sha" "$inventory_count"
+    printf 'factory_font_size=%s\nfactory_font_sha256=%s\n' \
+        "$(stat -c '%s' "$FINAL_ROOT/usr/share/kiddos-release/payload/storage/.config/emulationstation/themes/rp-pocket/art/fonts/Cabin-Bold.ttf")" "$font_sha"
     printf 'squashfs_tools=%s\nsource_date_epoch=%s\n' "$SQUASHFS_VERSION" "$SOURCE_DATE_EPOCH"
     printf 'partition_table_and_filesystems=validated\nimage_structure=validated\ndevice_bootability=not_tested\n'
-    printf 'stock_webui=excluded\nfirstboot_storage_seed=resize-aware-idempotent-missing-only\n'
+    printf 'stock_webui=excluded\nfirstboot_storage_seed=post-resize-manifest-verified-atomic-retry\n'
+    printf 'stock_userconfig=delay-updates-failure-checked-marker\n'
+    printf 'initialized_runtime_validation=simulated-production-seeder-and-inventory-verified\n'
     if [[ -n "$RELEASE_LINUX_DTB" ]]; then
         printf 'small_card_storage_end=3GiB-for-7-to-under-8GiB-media\n'
     fi

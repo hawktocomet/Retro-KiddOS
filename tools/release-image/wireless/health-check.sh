@@ -3,15 +3,23 @@
 
 set -u
 
-STATE=/storage/.config/rpp-wireless-persist
+STORAGE_ROOT=${KIDDOS_HEALTH_STORAGE_ROOT:-/storage}
+STATE="$STORAGE_ROOT/.config/rpp-wireless-persist"
 LOG="$STATE/logs/state-machine.log"
-BOOT_ID=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown)
-STOCK_SHA=ff7eb47aeb6d909c1d5131a038438e3513bcf109b054f830fd95ee513cc1bc04
-STOCK_SRC=CD7C1E43289D320AB2DDD45
-STOCK_VERSION=v5.2.2.3_24783.20171030
-AIRCRACK_SHA=2c151d52a9cf120653cdd04e58cacaa497f5ce0c12cda22714771f4948d136cf
-AIRCRACK_SRC=533BB7E5866E52F63B9ACCB
-AIRCRACK_VERSION=v5.3.9_28540.20180627
+PROC_ROOT=${KIDDOS_HEALTH_PROC_ROOT:-/proc}
+SYS_ROOT=${KIDDOS_HEALTH_SYS_ROOT:-/sys}
+MODULE_ROOT=${KIDDOS_HEALTH_MODULE_ROOT:-/lib/modules}
+SYSTEMCTL=${KIDDOS_SYSTEMCTL:-/usr/bin/systemctl}
+CONNMANCTL=${KIDDOS_CONNMANCTL:-/usr/bin/connmanctl}
+INVENTORY=${KIDDOS_HEALTH_INVENTORY:-/usr/share/kiddos-release/payload/runtime-inventory.json}
+DEFER_LOG=${KIDDOS_HEALTH_DEFER_LOG:-/run/kiddos-wireless-health.log}
+BOOT_ID=$(cat "$PROC_ROOT/sys/kernel/random/boot_id" 2>/dev/null || echo unknown)
+STOCK_SHA=${KIDDOS_HEALTH_STOCK_SHA:-ff7eb47aeb6d909c1d5131a038438e3513bcf109b054f830fd95ee513cc1bc04}
+STOCK_SRC=${KIDDOS_HEALTH_STOCK_SRC:-CD7C1E43289D320AB2DDD45}
+STOCK_VERSION=${KIDDOS_HEALTH_STOCK_VERSION:-v5.2.2.3_24783.20171030}
+AIRCRACK_SHA=${KIDDOS_HEALTH_AIRCRACK_SHA:-2c151d52a9cf120653cdd04e58cacaa497f5ce0c12cda22714771f4948d136cf}
+AIRCRACK_SRC=${KIDDOS_HEALTH_AIRCRACK_SRC:-533BB7E5866E52F63B9ACCB}
+AIRCRACK_VERSION=${KIDDOS_HEALTH_AIRCRACK_VERSION:-v5.3.9_28540.20180627}
 WIFI_GRACE_SEC=${RPP_WIFI_GRACE_SEC:-1200}
 WIFI_STABLE_SEC=120
 WIFI_FAIL_CHECKS=6
@@ -19,7 +27,7 @@ CORE_FAIL_CHECKS=3
 
 log() { printf '%s boot=%s %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$BOOT_ID" "$*" >> "$LOG"; }
 wifi_online() {
-    /usr/bin/connmanctl services 2>/dev/null | /bin/grep -Eq '^[*]AO.*wifi_'
+    "$CONNMANCTL" services 2>/dev/null | /bin/grep -Eq '^[*]AO.*wifi_'
 }
 atomic_write() {
     target=$1
@@ -38,9 +46,20 @@ fail_and_reboot() {
         "$STATE/core-fail-count" "$STATE/wifi-fail-count" "$STATE/wifi-stable-since" \
         "$STATE/test-wifi-missing"
     sync
-    /usr/bin/systemctl reboot --no-block
+    "$SYSTEMCTL" reboot --no-block
     exit 1
 }
+
+# Wireless rollback is unsafe while the application inventory is still being
+# initialized. The seeder publishes this exact manifest-bound marker last.
+inventory_sha=$(sha256sum "$INVENTORY" 2>/dev/null | cut -d ' ' -f 1)
+expected_seed_marker=$(printf 'seed-version=2\npayload-inventory-sha256=%s\n' "$inventory_sha")
+actual_seed_marker=$(cat "$STORAGE_ROOT/.config/kiddos/release-seed-complete" 2>/dev/null || true)
+if [ -z "$inventory_sha" ] || [ "$actual_seed_marker" != "$expected_seed_marker" ]; then
+    printf '%s boot=%s health=deferred reason=release-seed-incomplete\n' \
+        "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$BOOT_ID" >> "$DEFER_LOG"
+    exit 0
+fi
 
 attempt=$(cat "$STATE/attempt" 2>/dev/null || true)
 if [ "$attempt" != "$BOOT_ID" ]; then exit 0; fi
@@ -51,17 +70,18 @@ if [ -f "$STATE/force-health-fail" ]; then
     fail_and_reboot "forced-marker-health-test"
 fi
 
-version=$(cat /sys/module/8188eu/version 2>/dev/null || true)
-srcversion=$(cat /sys/module/8188eu/srcversion 2>/dev/null || true)
-module=/lib/modules/$(uname -r)/kernel/drivers/net/wireless/rockchip_wlan/rtl8188eu/8188eu.ko
+version=$(cat "$SYS_ROOT/module/8188eu/version" 2>/dev/null || true)
+srcversion=$(cat "$SYS_ROOT/module/8188eu/srcversion" 2>/dev/null || true)
+kernel_release=${KIDDOS_HEALTH_KERNEL_RELEASE:-$(uname -r)}
+module="$MODULE_ROOT/$kernel_release/kernel/drivers/net/wireless/rockchip_wlan/rtl8188eu/8188eu.ko"
 module_path=$(readlink -f "$module" 2>/dev/null || true)
 module_sha=$(sha256sum "$module" 2>/dev/null | cut -d ' ' -f 1)
-usb_driver=$(readlink -f /sys/bus/usb/devices/1-1:1.0/driver 2>/dev/null || true)
+usb_driver=$(readlink -f "$SYS_ROOT/bus/usb/devices/1-1:1.0/driver" 2>/dev/null || true)
 interfaces_ok=false
-[ -e /sys/class/net/wlan0 ] && [ -e /sys/class/net/p2p0 ] && interfaces_ok=true
+[ -e "$SYS_ROOT/class/net/wlan0" ] && [ -e "$SYS_ROOT/class/net/p2p0" ] && interfaces_ok=true
 services_ok=true
 for unit in sshd.service connman.service kiddos-ui.service kiddos-hardware.service; do
-    if ! /usr/bin/systemctl is-active --quiet "$unit"; then services_ok=false; fi
+    if ! "$SYSTEMCTL" is-active --quiet "$unit"; then services_ok=false; fi
 done
 
 case "$mode" in
@@ -69,15 +89,15 @@ case "$mode" in
         expected_sha=$STOCK_SHA
         expected_src=$STOCK_SRC
         expected_version=$STOCK_VERSION
-        expected_path=/usr/lib/kernel-overlays/base/lib/modules/$(uname -r)/kernel/drivers/net/wireless/rockchip_wlan/rtl8188eu/8188eu.ko
-        marker=/var/lib/modules/$(uname -r)/kernel/drivers/net/wireless/rockchip_wlan/rtl8188eu/rpp-persist-marker
+        expected_path=/usr/lib/kernel-overlays/base/lib/modules/$kernel_release/kernel/drivers/net/wireless/rockchip_wlan/rtl8188eu/8188eu.ko
+        marker=/var/lib/modules/$kernel_release/kernel/drivers/net/wireless/rockchip_wlan/rtl8188eu/rpp-persist-marker
         [ -f "$marker" ] || interfaces_ok=false
         ;;
     aircrack)
         expected_sha=$AIRCRACK_SHA
         expected_src=$AIRCRACK_SRC
         expected_version=$AIRCRACK_VERSION
-        expected_path="$STATE/overlays/aircrack/lib/modules/$(uname -r)/kernel/drivers/net/wireless/rockchip_wlan/rtl8188eu/8188eu.ko"
+        expected_path="$STATE/overlays/aircrack/lib/modules/$kernel_release/kernel/drivers/net/wireless/rockchip_wlan/rtl8188eu/8188eu.ko"
         ;;
     *) fail_and_reboot "invalid-mode-$mode" ;;
 esac
@@ -111,7 +131,7 @@ rm -f "$STATE/core-fail-count"
 # A parent-requested radio-off state is a valid offline configuration. Keep
 # the driver/service health gate, but do not wait for Wi-Fi association or
 # roll back/reboot merely because Wi-Fi was intentionally disabled.
-WIFI_PREFERENCE_CONFIG=/storage/.config/kiddos/wifi-enabled.conf
+WIFI_PREFERENCE_CONFIG="$STORAGE_ROOT/.config/kiddos/wifi-enabled.conf"
 WIFI_PREFERENCE=$(cat "$WIFI_PREFERENCE_CONFIG" 2>/dev/null || true)
 if [ "$WIFI_PREFERENCE" = wifi-enabled=0 ]; then
     atomic_write "$STATE/healthy" "$BOOT_ID"
@@ -148,7 +168,7 @@ if [ "$wifi_online" = true ]; then
 fi
 
 rm -f "$STATE/wifi-stable-since"
-uptime=$(cut -d . -f 1 /proc/uptime 2>/dev/null || echo 0)
+uptime=$(cut -d . -f 1 "$PROC_ROOT/uptime" 2>/dev/null || echo 0)
 case "$uptime" in *[!0-9]*|'') uptime=0 ;; esac
 if [ "$uptime" -lt "$WIFI_GRACE_SEC" ]; then
     log "health=wifi-grace mode=$mode uptime=$uptime grace=$WIFI_GRACE_SEC driver=healthy-core"

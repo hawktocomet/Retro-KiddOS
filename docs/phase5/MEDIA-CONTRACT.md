@@ -1,6 +1,6 @@
 # Handheld media contract audit
 
-Audited at accepted baseline d7dd700. GAMES volume root maps to /storage/roms per [storage seed](../../tools/release-image/system/kiddos-storage-seed.sh) and [boot entry](../../firmware/boot/kiddos-early-start.sh). Hidden paths are ignored. Canonical containment and regular-file checks occur during discovery. Valid extensions and matching artwork are scanner eligibility checks. Validate actual image decoding independently.
+Audited at accepted baseline d7dd700. GAMES volume root maps to /storage/roms per [storage seed](../../tools/release-image/system/kiddos-storage-seed.py) and [boot entry](../../firmware/boot/kiddos-early-start.sh). Hidden paths are ignored. Canonical containment and regular-file checks occur during discovery. Valid extensions and matching artwork are scanner eligibility checks. Validate actual image decoding independently.
 
 | Folder | Accepted extensions | Core / artwork |
 | --- | --- | --- |

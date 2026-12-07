@@ -1,12 +1,13 @@
 [Unit]
-Description=Seed KiddOS runtime files after stock first-boot storage resize
+Description=Verify and seed KiddOS runtime files after stock first-boot initialization
 RequiresMountsFor=/storage
-After=local-fs.target storage.mount
+Requires=userconfig.service
+After=local-fs.target storage.mount userconfig.service
 Before=kiddos-hardware.service kiddos-early.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/libexec/kiddos-storage-seed
+ExecStart=/usr/bin/python3 /usr/libexec/kiddos-storage-seed.py
 TimeoutStartSec=31min
 RemainAfterExit=yes
 

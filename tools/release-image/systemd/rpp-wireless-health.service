@@ -1,5 +1,7 @@
 [Unit]
 Description=Check persistent wireless driver health and disarm on confirmed failure
+Requires=kiddos-storage-seed.service
+After=kiddos-storage-seed.service
 
 [Service]
 Type=oneshot
