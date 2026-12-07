@@ -13,10 +13,12 @@ from PySide6.QtWidgets import (
 )
 
 from .artwork import find_sidecar, store_image
-from .library import Library
+from .catalog import episode_number, inspect_rom
+from .library import DEVICES, PLATFORMS, Library
 from .prepare import Processor
 
-LABELS = {"game": "Games", "movie": "Movies", "track": "Music", "episode": "TV Shows"}
+LABELS = {"game": "Games", "movie": "Movies", "playlist": "Music · Playlists",
+          "track": "Music · Tracks", "season": "TV Shows · Seasons", "episode": "TV Shows · Episodes"}
 
 
 class MainWindow(QMainWindow):
@@ -60,18 +62,30 @@ class MainWindow(QMainWindow):
         left.addLayout(tools)
         self.button(tools, "Import files", self.import_files)
         self.button(tools, "Import folder", self.import_folder)
+        self.button(tools, "New playlist / season", self.new_container)
+        self.button(tools, "Edit order", self.edit_members)
         right = QVBoxLayout()
         right.addWidget(self.art, alignment=Qt.AlignmentFlag.AlignHCenter)
         right.addWidget(self.details)
         self.button(right, "Edit title", self.edit_title)
         self.button(right, "Replace artwork", self.replace_artwork)
         self.button(right, "Retry preparation", self.retry)
+        self.button(right, "Review game platform", self.review_game)
+        self.button(right, "Add to device collection", self.assign)
         self.storage = QLabel()
         right.addWidget(self.storage)
         right.addStretch()
         layout = QHBoxLayout(self.library_page)
         layout.addLayout(left, 2)
         layout.addLayout(right, 1)
+        collection = QVBoxLayout(self.collection_page)
+        self.device = QComboBox()
+        self.device.addItems(DEVICES)
+        self.device.currentTextChanged.connect(self.refresh_collection)
+        collection.addWidget(self.device)
+        self.collection_items = QListWidget()
+        collection.addWidget(self.collection_items)
+        self.button(collection, "Remove from collection", self.unassign)
         self.setStyleSheet("""
             QMainWindow,QWidget {font-size: 14px;}
             QMainWindow {background: #f4f8fd;}
@@ -94,6 +108,8 @@ class MainWindow(QMainWindow):
 
     def handle(self, step):
         try:
+            if self.busy:
+                raise ValueError("Wait for the current operation to finish")
             step()
         except (ValueError, OSError, RuntimeError) as error:
             QMessageBox.warning(self, "KiddOS Media Manager", str(error))
@@ -118,7 +134,31 @@ class MainWindow(QMainWindow):
             self.activity_page.addItem(f'{row["time"]}  {row["operation"]}  {row["message"]}')
         cached_bytes = sum(path.stat().st_size for path in self.library.cache.iterdir() if path.is_file())
         self.storage.setText(f"Prepared cache: {cached_bytes / 2**20:,.1f} MiB")
+        self.refresh_collection()
         self.preview()
+
+    def refresh_collection(self):
+        self.collection_items.clear()
+        for row in self.library.assigned(self.device.currentText()):
+            item = QListWidgetItem(f'{row["title"]}  ·  {row["kind"].capitalize()}')
+            item.setData(Qt.ItemDataRole.UserRole, row["id"])
+            self.collection_items.addItem(item)
+
+    def assign(self):
+        row = self.current()
+        if not row:
+            return
+        device, ok = QInputDialog.getItem(self, "Device collection", "Device", DEVICES, editable=False)
+        if ok:
+            self.library.assign(device, row["id"])
+            self.device.setCurrentText(device)
+            self.refresh_collection()
+
+    def unassign(self):
+        item = self.collection_items.currentItem()
+        if item:
+            self.library.assign(self.device.currentText(), item.data(Qt.ItemDataRole.UserRole), False)
+            self.refresh_collection()
 
     def preview(self, *_):
         row = self.current()
@@ -131,7 +171,10 @@ class MainWindow(QMainWindow):
             if not image.isNull():
                 self.art.setPixmap(image.scaled(self.art.size(), Qt.AspectRatioMode.KeepAspectRatio,
                                                 Qt.TransformationMode.SmoothTransformation))
-        self.details.setText(f'{row["title"]}\n{row["status"].capitalize()}\n{row["detail"]}')
+        detail = f'{row["title"]}\n{row["status"].capitalize()}\n{row["detail"]}'
+        if row["kind"] in ("playlist", "season"):
+            detail += f'\n{len(self.library.members(row["id"]))} items'
+        self.details.setText(detail.rstrip())
 
     def edit_title(self):
         row = self.current()
@@ -149,9 +192,16 @@ class MainWindow(QMainWindow):
         path, _ = QFileDialog.getOpenFileName(self, "Replace artwork", "", "Images (*.png *.jpg *.jpeg *.webp)")
         if path:
             store_image(self.library, row["id"], path)
+            if row["kind"] == "season":
+                chosen = self.library.item(row["id"])
+                self.library.execute("""UPDATE item SET artwork=?,artwork_name=?
+                                        WHERE kind='season' AND group_name=?""",
+                                     (chosen["artwork"], chosen["artwork_name"], row["group_name"]))
             self.refresh()
 
     def import_files(self):
+        if self.category.currentData() in {"playlist", "season"}:
+            raise ValueError("Select Tracks or Episodes to import individual files")
         path, _ = QFileDialog.getOpenFileNames(self, "Import media", self.library.preference("source"))
         if path:
             self.import_batch(path, Path(path[0]).parent)
@@ -159,20 +209,27 @@ class MainWindow(QMainWindow):
     def import_folder(self):
         path = QFileDialog.getExistingDirectory(self, "Import folder", self.library.preference("source"))
         if path:
-            self.import_batch(path, Path(path))
+            kind = self.category.currentData()
+            container = self.make_container(kind, Path(path).name) if kind in {"playlist", "season"} else None
+            if kind not in {"playlist", "season"} or container:
+                self.import_batch(path, Path(path), container)
 
-    def import_batch(self, inputs, recent):
-        kind = self.category.currentData()
+    def import_batch(self, inputs, recent, container=None):
+        selected = self.category.currentData()
+        kind = {"season": "episode", "playlist": "track"}.get(selected, selected)
         self.library.set_preference("source", str(recent))
 
         def work():
             paths = sorted(Path(inputs).rglob("*")) if isinstance(inputs, str) else map(Path, inputs)
             added = 0
+            members = []
             for path in paths:
-                if not path.is_file() or path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".nfo"}:
+                if (not path.is_file() or path.is_symlink()
+                    or path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".nfo"}):
                     continue
                 try:
                     item, created = self.library.import_file(kind, path)
+                    members.append(item)
                     if not created:
                         self.library.log("Import", f"Already in library: {path.name}")
                         continue
@@ -183,10 +240,21 @@ class MainWindow(QMainWindow):
                             store_image(self.library, item, image)
                         except (OSError, ValueError) as error:
                             self.library.log("Artwork", f"{path.name}: {error}")
-                    if kind != "game":
+                    if kind == "game":
+                        inspect_rom(self.library, item)
+                    else:
                         self.prepare_item(item)
                 except (OSError, ValueError) as error:
                     self.library.log("Import", f"{path.name}: {error}")
+            if container:
+                if kind == "episode":
+                    members.sort(key=lambda item: episode_number(self.library.item(item)["title"]) or 1000)
+                self.library.set_members(container, members)
+                for name in ("poster.jpg", "poster.png", "cover.jpg", "cover.png"):
+                    image = recent / name
+                    if image.is_file():
+                        store_image(self.library, container, image)
+                        break
             self.library.log("Import", f"{added} items added")
 
         self.submit("Import", work)
@@ -205,6 +273,49 @@ class MainWindow(QMainWindow):
         row = self.current()
         if row and row["kind"] in {"movie", "track", "episode"}:
             self.submit("Preparation", lambda: self.prepare_item(row["id"]))
+
+    def review_game(self):
+        row = self.current()
+        if not row or row["kind"] != "game":
+            return
+        platform, ok = QInputDialog.getItem(self, "Review game platform", "Platform",
+                                            tuple(PLATFORMS), editable=False)
+        if ok:
+            self.submit("ROM review", lambda: inspect_rom(self.library, row["id"], platform))
+
+    def make_container(self, kind, default=""):
+        if kind == "playlist":
+            title, ok = QInputDialog.getText(self, "New playlist", "Name", text=default)
+            return self.library.container(kind, title, []) if ok else None
+        if kind != "season":
+            raise ValueError("Select Music · Playlists or TV Shows · Seasons")
+        show, ok = QInputDialog.getText(self, "New season", "Show")
+        if not ok or not show.strip():
+            return None
+        number, ok = QInputDialog.getInt(self, "New season", "Season number", 1, 0, 99)
+        if not ok:
+            return None
+        show = show.strip()
+        prior = next((row for row in self.library.items("season") if row["group_name"] == show), None)
+        item = self.library.container(kind, f"{show} Season {number:02d}", [], show, number)
+        if prior:
+            self.library.execute("UPDATE item SET artwork=?,artwork_name=? WHERE id=?",
+                                 (prior["artwork"], prior["artwork_name"], item))
+        return item
+
+    def new_container(self):
+        if self.make_container(self.category.currentData()):
+            self.refresh()
+
+    def edit_members(self):
+        row = self.current()
+        if not row or row["kind"] not in {"playlist", "season"}:
+            return
+        from .order_dialog import OrderDialog
+        dialog = OrderDialog(self.library, row, self)
+        if dialog.exec():
+            self.library.set_members(row["id"], dialog.member_ids())
+            self.refresh()
 
     def submit(self, label, work):
         if self.busy:

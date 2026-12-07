@@ -30,3 +30,6 @@
 
 - 5B foundation pushed at 85c5ae6.
 - 5C implemented provisional FFmpeg policy and immutable cache, background import preparation, retry and error reporting. Python unittest with generated fixtures passed 4 tests (conversion, direct, remux, cache reuse, audio, corrupt/invalid output and DB checks). Physical profile stays pending.
+
+- 5C pushed at ee24d98.
+- 5D collections, ordered playlists and season layouts implemented and exercised by six automated tests plus Qt startup. ROM review uses header evidence and manual confirmation; exact FBNeo DAT/core remains a blocker to arcade readiness.
