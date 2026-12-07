@@ -67,3 +67,19 @@ class PreparationTests(unittest.TestCase):
             track, _ = library.import_file("track", wave)
             processor.prepare(library, track)
             self.assertTrue(library.item(track)["prepared"].endswith("-audio.m4a"))
+
+    def test_anamorphic_source_preserves_picture_proportions(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            library = Library(root / "library")
+            processor = Processor(os.environ["KIDDOS_TEST_FFMPEG"])
+            video = root / "Wide fixture.mkv"
+            processor.run("ffmpeg", ["-v", "error", "-f", "lavfi", "-i",
+                          "testsrc2=size=640x360:rate=30", "-vf", "setsar=4/3", "-t", "1",
+                          "-c:v", "ffv1", video], 30)
+            item, _ = library.import_file("movie", video)
+            processor.prepare(library, item)
+            output = library.cache / library.item(item)["prepared"]
+            stream = processor.probe(output)["streams"][0]
+            self.assertEqual(stream["sample_aspect_ratio"], "1:1")
+            self.assertAlmostEqual(stream["width"] / stream["height"], 64 / 27, delta=0.07)

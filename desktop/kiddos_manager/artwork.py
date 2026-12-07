@@ -14,7 +14,7 @@ def find_sidecar(path):
         path.with_name(path.name + ".cover.jpg"),
         path.with_name(path.name + ".cover.png"),
         path.with_suffix(".png"), path.with_suffix(".jpg"),
-        path.with_suffix(".webp"),
+        path.with_suffix(".jpeg"), path.with_suffix(".webp"),
     ):
         if candidate.is_file():
             return candidate

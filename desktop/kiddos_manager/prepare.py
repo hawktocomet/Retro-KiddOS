@@ -9,6 +9,7 @@ import subprocess
 import sys
 from uuid import uuid4
 
+from .artwork import store_image
 from .library import digest
 
 PROFILE = "candidate-avc-main31-640-aac-v1"
@@ -143,6 +144,31 @@ class Processor:
         duration(data)
         return data
 
+    def local_track_metadata(self, library, item_id, path, info):
+        row = library.item(item_id)
+        tags = {key.casefold(): value for key, value in info["format"].get("tags", {}).items()}
+        if not row["profile"] and row["title"] == path.stem and tags.get("title", "").strip():
+            library.execute("UPDATE item SET title=? WHERE id=?", (tags["title"][:200].strip(), item_id))
+        if row["artwork"]:
+            return
+        cover = pick(info["streams"], lambda stream: stream["codec_type"] == "video"
+                     and stream.get("disposition", {}).get("attached_pic")
+                     and stream.get("codec_name") in {"mjpeg", "png"}
+                     and 0 < stream.get("width", 0) * stream.get("height", 0) <= 40_000_000)
+        if not cover:
+            return
+        temporary = library.temp / f"embedded-{uuid4().hex}.png"
+        try:
+            self.run("ffmpeg", ["-v", "error", *INPUT_OPTIONS, "-i", path, "-map", f'0:{cover["index"]}',
+                                "-frames:v", "1", "-vf",
+                                "scale=w='min(iw,1024)':h='min(ih,1024)':force_original_aspect_ratio=decrease",
+                                "-update", "1", temporary], 30)
+            store_image(library, item_id, temporary, "Embedded track artwork")
+        except (OSError, ValueError) as error:
+            library.log("Artwork", f"Embedded picture could not be read: {error}")
+        finally:
+            temporary.unlink(missing_ok=True)
+
     def options(self, choice):
         args = ["-map_metadata", "-1", "-map_chapters", "-1"]
         if choice.video:
@@ -224,6 +250,8 @@ class Processor:
             output_hash = digest(target)
             if digest(path) != source_hash:
                 raise ValueError("Source changed during validation. Retry the item.")
+            if row["kind"] == "track":
+                self.local_track_metadata(library, item_id, path, info)
             detail = f"{choice.mode.capitalize()} verified on Windows. Handheld profile pending physical validation."
             if target != path and target.stat().st_size > path.stat().st_size:
                 detail += " Prepared output is larger than the original."

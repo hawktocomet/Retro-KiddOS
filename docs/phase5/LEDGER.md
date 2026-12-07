@@ -33,3 +33,6 @@
 
 - 5C pushed at ee24d98.
 - 5D collections, ordered playlists and season layouts implemented and exercised by six automated tests plus Qt startup. ROM review uses header evidence and manual confirmation; exact FBNeo DAT/core remains a blocker to arcade readiness.
+
+- 5D pushed at 12d6120.
+- 5E simulated sync and desktop integration: 23 Python tests passed, including interrupted staging, publish boundaries, duplicate and incorrect destinations, source corruption, reparse paths, long paths, ownership and 4,295,032,832-byte NTFS transfer (14.21 s including independent read-back hash). The eight existing handheld host suites passed. Read-only GAMES inventory found the expected volume. Replaced the exFAT-incompatible FileAttributeTagInfo call after observing WinError 87; read-only handle and marker lookup passed with GetFileInformationByHandle. Physical writes, eject, boot and playback remain pending.

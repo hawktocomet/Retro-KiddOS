@@ -1,0 +1,24 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from kiddos_manager.metadata import local_title, matching_poster
+
+
+class MetadataTests(unittest.TestCase):
+    def test_local_nfo_and_unsafe_markup(self):
+        with TemporaryDirectory() as temporary:
+            source = Path(temporary) / "original.mp4"
+            sidecar = source.with_suffix(".nfo")
+            sidecar.write_text("<movie><title>Chosen Title</title></movie>", encoding="utf-8")
+            self.assertEqual(local_title(source), "Chosen Title")
+            sidecar.write_text('<!DOCTYPE movie SYSTEM "file:///outside"><movie/>', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Unsupported"):
+                local_title(source)
+
+    def test_exact_year_match_and_ambiguity(self):
+        match = {"title": "A Title", "release_date": "1990-01-01", "poster_path": "/valid.jpg"}
+        other = {"title": "A Title", "release_date": "2000-01-01", "poster_path": "/other.jpg"}
+        self.assertEqual(matching_poster([match, other], "a.title", "1990", "movie"), "/valid.jpg")
+        self.assertIsNone(matching_poster([match, match], "A Title", "1990", "movie"))
+        self.assertIsNone(matching_poster([dict(match, poster_path="/../unsafe.jpg")], "A Title", "1990", "movie"))

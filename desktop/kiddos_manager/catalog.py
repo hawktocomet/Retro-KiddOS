@@ -166,7 +166,8 @@ def build_export(library, device):
                 source = media(member)
                 title = clean_name(member["title"])
                 if kind == "playlist":
-                    filename = f"{index:04d} - {title}{source.suffix.lower()}"
+                    width = max(4, len(str(len(members))))
+                    filename = f"{index:0{width}d} - {title}{source.suffix.lower()}"
                 else:
                     number = numbers[index - 1] if use_episode_numbers else index
                     width = 3 if max(len(members), *(n or 0 for n in numbers)) > 99 else 2
