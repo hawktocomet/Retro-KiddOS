@@ -1,0 +1,22 @@
+# Phase 5 engineering ledger
+
+## 5A in progress
+
+- Entry: clean feature/phase5-media-manager at accepted d7dd700, verified with git status and merge-base.
+- Scope: repository audit, isolated Windows experiments and architecture review. Physical writes and playback are deferred.
+- Next: inventory storage, install isolated Qt and FFmpeg, audit scanner and launch rules, measure generated fixtures.
+
+- Audited native catalog, launchers, controls, absolute resume paths and GAMES mapping. Playlist export order is path-based.
+- Initial FFmpeg fixture passed both software and AMF encode and read-back validation. Qt native window creation/cancellation, SQLite and worker passed. Simulated interruption and duplicate marker observations passed.
+- Initial regression command suffered shell quoting, and the first packaging command hit PowerShell brace parsing. Reran both with corrected commands. All eight focused regression scripts passed.
+- Next: verify a minimal locked environment and record packaging, provider and physical acceptance boundaries.
+
+## 5A ready for architecture review
+
+- Commands: git status/rev-parse/merge-base, Windows read-only Get-Disk/Get-Partition/Get-Volume and workstation inventory, py -3.14 -m venv, pip install/check, publisher ZIP hash verification, Qt/media/transfer probes, PyInstaller one-directory, and eight native host regression scripts. Rerun instructions are in ../../tools/phase5a/README.md.
+- Fresh version-pinned Essentials environment and frozen executable both passed Windows Qt, SQLite and native dialog-open/cancel smoke tests. A packaging rerun initially treated PyInstaller's ordinary stderr logging as a terminating PowerShell error. Retried without that redirection with successful package and execution.
+- Complete: 20 decisions, native media contract, architecture, roadmap, provider screen, measurements and risks. No production implementation or device writes.
+- Pending gates: successful native selections through the packaged app, provider qualification, exact deployed MPV/FBNeo/save-path evidence, exFAT transfer and recovery, and physical compatibility and acceptance. No blocker to architecture review.
+- Next action: owner reviews the handoff and authorizes 5B explicitly.
+
+- Commit note: Windows Git had no configured author identity. Use a command-scoped Codex identity for the local Phase 5A commit.

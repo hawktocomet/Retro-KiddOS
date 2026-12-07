@@ -1,6 +1,8 @@
 # KiddOS Phase 5 — Media Manager Handoff
 
-**Status:** Product and configuration contract finalized; desktop utility is
+> Phase 5A documentation and feasibility now live in the [Phase 5A review handoff](phase5/FEASIBILITY.md). The [approved product specification](phase5/PRODUCT.md) supersedes this historical handoff's device provisioning and PIN recovery proposals. Production implementation requires explicit Phase 5B authorization.
+
+**Historical status at Phase 4.5 closeout:** Product and configuration contract finalized; desktop utility is
 not implemented. Phase 4.5 is physically accepted and frozen. Phase 5 has not
 started and requires explicit owner authorization.
 **Updated:** December 6, 2026
