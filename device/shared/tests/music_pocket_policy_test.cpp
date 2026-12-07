@@ -35,6 +35,51 @@ int main() {
           "short power press enters Pocket Mode");
     policy.setPocketed(true);
 
+    {
+        Policy traced;
+        traced.beginMusicSession();
+        const auto press = traced.observePowerKeyDetailed(1, start);
+        const auto repeat = traced.observePowerKeyDetailed(2, start + 100ms);
+        const auto release = traced.observePowerKeyDetailed(0, start + 250ms);
+        check(press.decision == Policy::PowerKeyDecision::PressStarted &&
+              repeat.decision == Policy::PowerKeyDecision::KernelRepeat &&
+              release.decision ==
+                  Policy::PowerKeyDecision::ShortPressAcceptedEnter &&
+              release.action == Policy::Action::EnterPocket &&
+              release.pressDuration == 250ms,
+              "diagnostic observations report press, repeat, and accepted release");
+        traced.setPocketed(true);
+
+        traced.observePowerKeyDetailed(1, start + 500ms);
+        const auto suppressed = traced.observePowerKeyDetailed(
+            0, start + 700ms);
+        check(suppressed.decision ==
+                  Policy::PowerKeyDecision::ShortPressGuardSuppressed &&
+              suppressed.action == Policy::Action::None &&
+              suppressed.guardElapsed == 450ms && traced.pocketed(),
+              "diagnostic observation reports existing one-second suppression");
+
+        traced.observePowerKeyDetailed(1, start + 1300ms);
+        const auto restored = traced.observePowerKeyDetailed(
+            0, start + 1550ms);
+        check(restored.decision ==
+                  Policy::PowerKeyDecision::ShortPressAcceptedRestore &&
+              restored.action == Policy::Action::RestoreDisplay &&
+              restored.guardElapsed == 1300ms,
+              "diagnostic observation reports the next accepted restore");
+    }
+
+    {
+        Policy tracedLongHold;
+        tracedLongHold.beginMusicSession();
+        tracedLongHold.observePowerKeyDetailed(1, start);
+        const auto longHold = tracedLongHold.pollPowerKeyDetailed(start + 1500ms);
+        check(longHold.decision == Policy::PowerKeyDecision::LongHoldAction &&
+              longHold.action == Policy::Action::RequestPowerAction &&
+              longHold.pressDuration == 1500ms,
+              "diagnostic observation reports long-hold action and duration");
+    }
+
     check(Policy::allowsJoystickButton(policy.pocketed(), 4) &&
           Policy::allowsJoystickButton(policy.pocketed(), 5),
           "previous and next shoulder buttons stay available while pocketed");
@@ -46,21 +91,47 @@ int main() {
           !Policy::allowsJoystickButton(policy.pocketed(), 9) &&
           !Policy::allowsJoystickButton(policy.pocketed(), 10) &&
           !Policy::allowsJoystickButton(policy.pocketed(), 11) &&
+          !Policy::allowsJoystickButton(policy.pocketed(), 12) &&
           !Policy::allowsJoystickButton(policy.pocketed(), 13) &&
           !Policy::allowsHatMotion(policy.pocketed()),
           "face buttons, start and D-pad are filtered while pocketed");
+    check(!Policy::allowsMuteToggle(policy.pocketed()) &&
+          Policy::allowsMuteToggle(false),
+          "inward-rocker mute is disabled only while pocketed");
 
     check(policy.observePowerKey(1, start + 1s) == Policy::Action::None &&
           policy.observePowerKey(0, start + 1250ms) ==
               Policy::Action::RestoreDisplay && policy.pocketed(),
-          "next short power press restores the display");
+          "short power press at the one-second guard boundary restores display");
     policy.setPocketed(false);
+
+    {
+        Policy duplicate;
+        duplicate.beginMusicSession();
+        check(duplicate.observePowerKey(1, start) == Policy::Action::None &&
+              duplicate.observePowerKey(0, start + 250ms) ==
+                  Policy::Action::EnterPocket,
+              "first valid short press enters immediately");
+        duplicate.setPocketed(true);
+
+        check(duplicate.observePowerKey(1, start + 500ms) ==
+                  Policy::Action::None &&
+              duplicate.observePowerKey(0, start + 750ms) ==
+                  Policy::Action::None && duplicate.pocketed(),
+              "rapid duplicate short cycle is ignored within one second");
+
+        check(duplicate.observePowerKey(1, start + 1250ms) ==
+                  Policy::Action::None &&
+              duplicate.observePowerKey(0, start + 1500ms) ==
+                  Policy::Action::RestoreDisplay && duplicate.pocketed(),
+              "next short press restores after the guard expires");
+    }
 
     policy.observePowerKey(1, start + 2s);
     policy.setPocketed(true);
     check(policy.poll(start + 3500ms) == Policy::Action::RequestPowerAction &&
           policy.pocketed(),
-          "long hold requests the configured power action once");
+          "long hold requests power action even during short-press guard");
     check(policy.poll(start + 4s) == Policy::Action::None &&
           policy.observePowerKey(0, start + 4s) == Policy::Action::None,
           "long hold does not repeat or toggle on release");

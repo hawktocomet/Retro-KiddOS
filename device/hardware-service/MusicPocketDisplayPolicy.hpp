@@ -15,24 +15,33 @@ bool requestMusicPocketDisplayOff(SetBacklightPower&& setBacklightPower) {
     return setBacklightPower(4, "music Pocket Mode");
 }
 
-template <typename WriteHardwareBrightness, typename WriteLogicalBrightness>
-void applyMusicScreenTimeoutAction(
+template <typename WriteHardwareBrightness, typename SetBacklightPower,
+          typename WriteLogicalBrightness>
+bool applyMusicScreenTimeoutAction(
     MusicScreenTimeoutPolicy::Action action, bool pocketed,
     int brightnessPercent, WriteHardwareBrightness&& writeHardwareBrightness,
+    SetBacklightPower&& setBacklightPower,
     WriteLogicalBrightness&& writeLogicalBrightness) {
-    if (pocketed)
-        return;
+    using Action = MusicScreenTimeoutPolicy::Action;
+    if (pocketed && action != Action::TurnScreenOn)
+        return true;
 
-    if (action == MusicScreenTimeoutPolicy::Action::TurnScreenOff) {
-        writeHardwareBrightness(1, "music inactivity timeout");
-    } else if (action == MusicScreenTimeoutPolicy::Action::TurnScreenOn) {
-        writeLogicalBrightness(brightnessPercent, "music screen wake/restore");
+    if (action == Action::DimScreen)
+        return writeHardwareBrightness(1, "music inactivity dim");
+    if (action == Action::TurnScreenOff)
+        return setBacklightPower(4, "music inactivity Pocket Mode");
+    if (action == Action::TurnScreenOn) {
+        if (!writeLogicalBrightness(brightnessPercent,
+                                    "music screen wake/restore"))
+            return false;
+        return setBacklightPower(0, "music screen wake/restore");
     }
+    return true;
 }
 
 inline bool mayWriteBrightnessForLimitChange(bool pocketed,
-                                             bool timeoutScreenOff) noexcept {
-    return !pocketed && !timeoutScreenOff;
+                                             bool timeoutScreenSuppressed) noexcept {
+    return !pocketed && !timeoutScreenSuppressed;
 }
 
 }  // namespace kiddos

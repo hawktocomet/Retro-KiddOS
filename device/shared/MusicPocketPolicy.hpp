@@ -20,7 +20,32 @@ public:
         RequestPowerAction
     };
 
+    enum class PowerKeyDecision {
+        Inactive,
+        PressStarted,
+        DuplicatePress,
+        ReleaseWithoutPress,
+        ReleaseAfterLongHold,
+        LongPressRelease,
+        ShortPressGuardSuppressed,
+        ShortPressAcceptedEnter,
+        ShortPressAcceptedRestore,
+        KernelRepeat,
+        IgnoredValue,
+        LongHoldAction
+    };
+
+    struct PowerKeyObservation {
+        Action action = Action::None;
+        PowerKeyDecision decision = PowerKeyDecision::Inactive;
+        bool hasPressDuration = false;
+        std::chrono::milliseconds pressDuration{};
+        bool hasGuardElapsed = false;
+        std::chrono::milliseconds guardElapsed{};
+    };
+
     static constexpr auto kLongPressThreshold = std::chrono::milliseconds(1500);
+    static constexpr auto kShortPressGuard = std::chrono::seconds(1);
 
     void beginMusicSession() noexcept {
         active_ = true;
@@ -39,45 +64,114 @@ public:
     // A short press toggles Pocket Mode on release. A deliberate hold retains
     // the configured system power action, which the service dispatches.
     Action observePowerKey(int value, TimePoint now) noexcept {
-        if (!active_)
-            return Action::None;
+        return observePowerKeyDetailed(value, now).action;
+    }
+
+    PowerKeyObservation observePowerKeyDetailed(int value,
+                                               TimePoint now) noexcept {
+        PowerKeyObservation result;
+        if (!active_) {
+            result.decision = PowerKeyDecision::Inactive;
+            return result;
+        }
 
         if (value == 1) {
             if (!powerKeyDown_) {
                 powerKeyDown_ = true;
                 longPressHandled_ = false;
                 powerKeyPressedAt_ = now;
+                result.decision = PowerKeyDecision::PressStarted;
+            } else {
+                result.decision = PowerKeyDecision::DuplicatePress;
+                result.hasPressDuration = true;
+                result.pressDuration = std::chrono::duration_cast<
+                    std::chrono::milliseconds>(now - powerKeyPressedAt_);
             }
-            return Action::None;
+            return result;
         }
 
         if (value == 0 && powerKeyDown_) {
             const auto held = now - powerKeyPressedAt_;
             powerKeyDown_ = false;
+            result.hasPressDuration = true;
+            result.pressDuration = std::chrono::duration_cast<
+                std::chrono::milliseconds>(held);
             if (longPressHandled_ || held >= kLongPressThreshold) {
                 longPressHandled_ = false;
-                return Action::None;
+                result.decision = PowerKeyDecision::LongPressRelease;
+                return result;
             }
-            return pocketed_ ? Action::RestoreDisplay : Action::EnterPocket;
+            if (hasShortPressTime_) {
+                const auto elapsed = now - lastShortPressAt_;
+                result.hasGuardElapsed = true;
+                result.guardElapsed = std::chrono::duration_cast<
+                    std::chrono::milliseconds>(elapsed);
+                if (elapsed < kShortPressGuard) {
+                    result.decision =
+                        PowerKeyDecision::ShortPressGuardSuppressed;
+                    return result;
+                }
+            }
+
+            lastShortPressAt_ = now;
+            hasShortPressTime_ = true;
+            if (pocketed_) {
+                result.action = Action::RestoreDisplay;
+                result.decision = PowerKeyDecision::ShortPressAcceptedRestore;
+            } else {
+                result.action = Action::EnterPocket;
+                result.decision = PowerKeyDecision::ShortPressAcceptedEnter;
+            }
+            return result;
         }
 
-        // Kernel repeat events are handled by poll(), so they cannot
-        // accidentally turn a held power key into repeated toggles.
-        return Action::None;
+        if (value == 0) {
+            result.decision = longPressHandled_
+                ? PowerKeyDecision::ReleaseAfterLongHold
+                : PowerKeyDecision::ReleaseWithoutPress;
+            return result;
+        }
+
+        if (value == 2) {
+            // Kernel repeat events are handled by poll(), so they cannot
+            // accidentally turn a held power key into repeated toggles.
+            result.decision = PowerKeyDecision::KernelRepeat;
+            if (powerKeyDown_ || longPressHandled_) {
+                result.hasPressDuration = true;
+                result.pressDuration = std::chrono::duration_cast<
+                    std::chrono::milliseconds>(now - powerKeyPressedAt_);
+            }
+            return result;
+        }
+
+        result.decision = PowerKeyDecision::IgnoredValue;
+        return result;
     }
 
     Action poll(TimePoint now) noexcept {
+        return pollPowerKeyDetailed(now).action;
+    }
+
+    PowerKeyObservation pollPowerKeyDetailed(TimePoint now) noexcept {
+        PowerKeyObservation result;
         if (!active_ || !powerKeyDown_ || longPressHandled_ ||
             now - powerKeyPressedAt_ < kLongPressThreshold)
-            return Action::None;
+            return result;
 
         longPressHandled_ = true;
         powerKeyDown_ = false;
-        return Action::RequestPowerAction;
+        result.action = Action::RequestPowerAction;
+        result.decision = PowerKeyDecision::LongHoldAction;
+        result.hasPressDuration = true;
+        result.pressDuration = std::chrono::duration_cast<
+            std::chrono::milliseconds>(now - powerKeyPressedAt_);
+        return result;
     }
 
     void setPocketed(bool pocketed) noexcept {
-        pocketed_ = active_ && pocketed;
+        // Automatic screen inactivity can lock the music UI even when the
+        // power-key input device is temporarily unavailable.
+        pocketed_ = pocketed;
     }
 
     void resetAfterServiceRestart() noexcept {
@@ -98,11 +192,17 @@ public:
         return !pocketed;
     }
 
+    static constexpr bool allowsMuteToggle(bool pocketed) noexcept {
+        return !pocketed;
+    }
+
 private:
     void resetPowerKey() noexcept {
         powerKeyDown_ = false;
         longPressHandled_ = false;
         powerKeyPressedAt_ = TimePoint{};
+        hasShortPressTime_ = false;
+        lastShortPressAt_ = TimePoint{};
     }
 
     bool active_ = false;
@@ -110,6 +210,8 @@ private:
     bool powerKeyDown_ = false;
     bool longPressHandled_ = false;
     TimePoint powerKeyPressedAt_{};
+    bool hasShortPressTime_ = false;
+    TimePoint lastShortPressAt_{};
 };
 
 }  // namespace KiddosControl

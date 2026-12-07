@@ -163,23 +163,20 @@ int main() {
     experience.collectionOrder[0] = {"gb/Tetris.gb", "gb/Archive.zip"};
     const fs::path experiencePath = root / "settings/experience.conf";
     check(saveExperience(experiencePath, experience),
-          "V4 category mode and collection order save atomically");
+          "V5 category mode and collection order save atomically");
     Experience restoredExperience{};
     check(loadExperience(experiencePath, restoredExperience) &&
           restoredExperience.modes[0] == PlayMode::Choose &&
           restoredExperience.collectionOrder[0] ==
               experience.collectionOrder[0],
-          "V4 retains mode and order without an approval field");
-    check(!restoredExperience.musicShuffle &&
-          restoredExperience.musicRepeatPlaylist,
-          "music defaults to ordered playlist repeat");
+          "V5 retains mode and order without approval or repeat state");
+    check(!restoredExperience.musicShuffle,
+          "music shuffle defaults off while playlists always loop");
     experience.musicShuffle = true;
-    experience.musicRepeatPlaylist = false;
     check(saveExperience(experiencePath, experience) &&
           loadExperience(experiencePath, restoredExperience) &&
-          restoredExperience.musicShuffle &&
-          !restoredExperience.musicRepeatPlaylist,
-          "parent music shuffle and repeat settings persist independently");
+          restoredExperience.musicShuffle,
+          "parent music shuffle preference persists independently");
     const fs::path oldExperiencePath = root / "settings/experience-v1.conf";
     {
         std::ofstream old(oldExperiencePath);
@@ -187,8 +184,23 @@ int main() {
     }
     Experience oldExperience{};
     check(loadExperience(oldExperiencePath, oldExperience) &&
-          !oldExperience.musicShuffle && oldExperience.musicRepeatPlaylist,
+          !oldExperience.musicShuffle,
           "version 1 experience settings remain readable");
+    const fs::path oldV4Path = root / "settings/migrated-v4.conf";
+    {
+        std::ofstream old(oldV4Path);
+        old << "KIDDOS_EXPERIENCE_V4\n"
+            << "D 0\nD 0\nC 1\n\"music/Playlist One\"\nD 0\n1 0\n";
+    }
+    Experience upgradedV4{};
+    bool upgradedV4Flag = false;
+    check(loadOrMigrateExperience(oldV4Path, Slots{}, upgradedV4,
+              &upgradedV4Flag, nullptr, root) && upgradedV4Flag &&
+          upgradedV4.musicShuffle &&
+          upgradedV4.collectionOrder[2] ==
+              std::vector<std::string>{"music/Playlist One"} &&
+          fs::exists(oldV4Path.string() + ".pre-v5"),
+          "V4 shuffle survives V5 migration while legacy repeat is discarded with rollback copy");
     Slots experienceSlots{};
     experienceSlots[0][0] = "gb/Tetris.gb";
     const auto chosenGames = resolveExperience(
@@ -245,7 +257,7 @@ int main() {
           upgradedV3.modes[0] == PlayMode::Choose &&
           upgradedV3.collectionOrder[0].front() == "gb/Tetris.gb" &&
           upgradedV3.collectionOrder[0].size() == games.size() &&
-          fs::exists(oldV3Path.string() + ".pre-v4"),
+          fs::exists(oldV3Path.string() + ".pre-v5"),
           "V3 migration preserves manual order, reveals formerly hidden installs, and retains a rollback copy");
 
     const fs::path oldAlphabeticalPath = root / "settings/migrated-v3-alpha.conf";
@@ -276,7 +288,7 @@ int main() {
           upgradedV2.modes[1] == PlayMode::Choose &&
           upgradedV2.collectionOrder[1].front() == "movies/Film.mp4" &&
           upgradedV2.collectionOrder[1].size() == movies.size() &&
-          fs::exists(oldV2Path.string() + ".pre-v4"),
+          fs::exists(oldV2Path.string() + ".pre-v5"),
           "V2 migration preserves saved order, includes all valid content, and backs up the prior file");
 
     check(movies.size() == 2,

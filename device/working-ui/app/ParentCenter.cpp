@@ -397,19 +397,8 @@ bool ParentCenterController::toggleMusicShuffle() {
     return true;
 }
 
-bool ParentCenterController::toggleMusicRepeatPlaylist() {
-    if (!ready_ || category_ != KiddosLibrary::Category::Music) return false;
-    const auto previous = experience_;
-    experience_.musicRepeatPlaylist = !experience_.musicRepeatPlaylist;
-    if (!persistExperience()) { experience_ = previous; return false; }
-    return true;
-}
-
 bool ParentCenterController::musicShuffle() const {
     return experience_.musicShuffle;
-}
-bool ParentCenterController::musicRepeatPlaylist() const {
-    return experience_.musicRepeatPlaylist;
 }
 
 int ParentCenterController::audioMaximum() const { return audioMaximum_; }

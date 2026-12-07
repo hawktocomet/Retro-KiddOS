@@ -90,27 +90,21 @@ void drawNextIcon(SDL_Renderer* renderer, int centerX, int centerY,
     SDL_RenderFillRect(renderer, &bar);
 }
 
-void drawTrackGridIcon(SDL_Renderer* renderer, int centerX, int centerY,
+void drawTrackListIcon(SDL_Renderer* renderer, int centerX, int centerY,
                        SDL_Color color) {
     setDrawColor(renderer, color);
-    constexpr int tileSize = 7;
-    constexpr int gap = 4;
-    for (int row = 0; row < 2; ++row) {
-        for (int column = 0; column < 2; ++column) {
-            const SDL_Rect tile{
-                centerX - tileSize - gap / 2 + column * (tileSize + gap),
-                centerY - tileSize - gap / 2 + row * (tileSize + gap),
-                tileSize, tileSize
-            };
-            SDL_RenderFillRect(renderer, &tile);
-        }
+    for (int row = -7; row <= 7; row += 7) {
+        const SDL_Rect bullet{centerX - 9, centerY + row - 1, 3, 3};
+        const SDL_Rect line{centerX - 3, centerY + row - 1, 12, 3};
+        SDL_RenderFillRect(renderer, &bullet);
+        SDL_RenderFillRect(renderer, &line);
     }
 }
 
 void drawMusicButtonGlyph(UI& ui, int index, int centerX,
                           bool active = false) {
     SDL_Renderer* renderer = ui.renderer;
-    const int width = index == 5 ? 48 : 28;
+    const int width = index == 4 ? 48 : 28;
     const int y = KiddosUI::MusicTransportLayout::glyphY;
     const SDL_Color fill = active ? ui.palette.accent : ui.palette.panel;
     KiddosUI::drawArtworkRoundedFill(
@@ -180,8 +174,8 @@ void drawMusicPlaylist(UI& ui) {
                ui.palette.text);
     const SDL_Rect backBadge{601, 58, 34, 28};
     KiddosUI::drawArtworkRoundedFill(r, backBadge, ui.palette.panel, 14);
-    drawText(r, ui.musicButtonGlyphs[6], 618,
-             58 + (28 - ui.musicButtonGlyphs[6].h) / 2);
+    drawText(r, ui.musicButtonGlyphs[5], 618,
+             58 + (28 - ui.musicButtonGlyphs[5].h) / 2);
     SDL_SetRenderDrawColor(r, ui.palette.muted.r, ui.palette.muted.g,
                            ui.palette.muted.b, 255);
     SDL_RenderDrawLine(r, 642, 72, 663, 72);
@@ -269,15 +263,13 @@ void drawNowPlaying(UI& ui) {
     const int buttonSize = KiddosUI::MusicTransportLayout::buttonSize;
     for (int index = 0; index < static_cast<int>(centers.size()); ++index) {
         const bool primary = index == 2;
-        const bool activeToggle = (index == 0 && ui.musicShuffleEnabled) ||
-                                  (index == 4 && ui.musicRepeatEnabled);
+        const bool activeToggle = index == 0 && ui.musicShuffleEnabled;
         const SDL_Color fill = primary || activeToggle
             ? accent : ui.palette.panel;
         drawControlCircle(r, centers[index], controlY, buttonSize, fill);
         const SDL_Color icon = primary || activeToggle
             ? ui.palette.background
-            : ((index == 0 || index == 4) ? ui.palette.muted
-                                          : ui.palette.text);
+            : (index == 0 ? ui.palette.muted : ui.palette.text);
         switch (index) {
             case 0: KiddosUI::MusicTransportIcons::drawShuffle(
                         r, centers[index], controlY, icon); break;
@@ -297,9 +289,7 @@ void drawNowPlaying(UI& ui) {
                 }
                 break;
             case 3: drawNextIcon(r, centers[index], controlY, icon); break;
-            case 4: KiddosUI::MusicTransportIcons::drawRepeat(
-                        r, centers[index], controlY, icon); break;
-            case 5: drawTrackGridIcon(r, centers[index], controlY, icon); break;
+            case 4: drawTrackListIcon(r, centers[index], controlY, icon); break;
         }
         drawMusicButtonGlyph(ui, index, centers[index], activeToggle);
     }

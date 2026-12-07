@@ -26,9 +26,9 @@ struct OutputStep {
 inline std::vector<OutputStep> outputPlan(Settings settings,
                                           bool pathKnownEnabled) {
     normalize(settings);
-    std::vector<OutputStep> steps{{OutputOperation::MuteGuard, 1}};
     const int logical = effectiveVolume(settings);
     if (logical == 0) {
+        std::vector<OutputStep> steps{{OutputOperation::MuteGuard, 1}};
         steps.push_back({OutputOperation::DisablePath, 0});
         steps.push_back({OutputOperation::SetMixer, kMixerVolumeMin});
         steps.push_back({OutputOperation::VerifyMixer, kMixerVolumeMin});
@@ -36,9 +36,16 @@ inline std::vector<OutputStep> outputPlan(Settings settings,
     }
 
     const int mixer = mixerValue(logical);
+    if (pathKnownEnabled) {
+        // The active route is already safe and capped. Changing only its
+        // mixer gain must not gate the shared PCM stream during playback.
+        return {{OutputOperation::SetMixer, mixer},
+                {OutputOperation::VerifyMixer, mixer}};
+    }
+
+    std::vector<OutputStep> steps{{OutputOperation::MuteGuard, 1}};
     steps.push_back({OutputOperation::SetMixer, mixer});
-    if (!pathKnownEnabled)
-        steps.push_back({OutputOperation::EnablePath, 1});
+    steps.push_back({OutputOperation::EnablePath, 1});
     // Enabling the hardware route can reset its gain to 245. Reapply the
     // capped target while the software guard is still muted.
     steps.push_back({OutputOperation::SetMixer, mixer});

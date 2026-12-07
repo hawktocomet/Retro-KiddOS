@@ -108,7 +108,7 @@ int main() {
     std::ifstream configFile(config / "experience.conf");
     const std::string configText((std::istreambuf_iterator<char>(configFile)),
                                  std::istreambuf_iterator<char>());
-    if (configText.find("KIDDOS_EXPERIENCE_V4") != 0 ||
+    if (configText.find("KIDDOS_EXPERIENCE_V5") != 0 ||
         configText.find("approval") != std::string::npos ||
         !fs::exists(roms / "gb/New Import.gb")) return 17;
 

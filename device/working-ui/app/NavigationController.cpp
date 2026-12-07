@@ -89,12 +89,6 @@ NavigationCommand NavigationController::handleAction(KiddosInput::Action action)
         case KiddosInput::Action::Right: handleRight(); break;
         case KiddosInput::Action::Start: handleStart(); break;
         case KiddosInput::Action::ParentSettings: handleParentSettings(); break;
-        case KiddosInput::Action::MusicRepeat:
-            if (context_.navigation.current() == Screen::NowPlaying &&
-                context_.musicPlayback.toggleRepeatPlaylist())
-                context_.ui.musicRepeatEnabled =
-                    context_.musicPlayback.repeatPlaylistEnabled();
-            break;
         case KiddosInput::Action::None: break;
     }
     return NavigationCommand::None;

@@ -30,8 +30,18 @@ public:
     GamepadChordMonitor(const GamepadChordMonitor&) = delete;
     GamepadChordMonitor& operator=(const GamepadChordMonitor&) = delete;
 
+    void setPocketLocked(bool locked) noexcept {
+        inputGate_.setLocked(locked);
+        selectDown_ = false;
+        startDown_ = false;
+        chordWasDown_ = false;
+        chordActivated_ = false;
+        policy_ = DoubleChordPolicy{};
+    }
+
     bool pollDoubleChord(bool enabled) {
         chordActivated_ = false;
+        const bool discardEvents = inputGate_.shouldDiscardEvents(enabled);
         if (!enabled) {
             wasEnabled_ = false;
             selectDown_ = false;
@@ -71,7 +81,7 @@ public:
 
             // Discard events while disabled. A held button must be released
             // and pressed again after Now Playing becomes active.
-            if (!enabled || event.type != EV_KEY ||
+            if (!enabled || discardEvents || event.type != EV_KEY ||
                 (event.value != 0 && event.value != 1))
                 continue;
 
@@ -158,6 +168,7 @@ private:
     bool chordWasDown_ = false;
     bool chordActivated_ = false;
     bool wasEnabled_ = false;
+    PocketChordInputGate inputGate_;
     Clock::time_point nextDiscovery_{};
     DoubleChordPolicy policy_;
 };

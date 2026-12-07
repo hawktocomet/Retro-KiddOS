@@ -139,18 +139,47 @@ Pocket Mode powers the display down via
 not write the brightness sysfs attribute. Music inactivity dimming and parent
 brightness-limit changes do not write hardware brightness while pocketed. On
 restoration, the service writes the saved brightness after applying the
-current parent maximum, then writes `bl_power=0`. Ordinary music automatic
-dimming remains unchanged outside Pocket Mode. Volume, mute, and the Home
-rocker remain in the existing service loop.
+current parent maximum, then writes `bl_power=0`. During music, inactivity
+dims to the minimum after 10 seconds and uses the same backlight power-off
+after 15 seconds, locking face/D-pad/START/SELECT input. Ordinary controls do
+not wake the display. A short power press restores the display and resets the
+inactivity timer. Volume and L/R skipping remain available while pocketed;
+the inward volume-rocker mute toggle and Home rocker exit are ignored while
+pocketed. The Home gesture's pressed/pending state is cleared on lock and
+ignored input is consumed until unlock. The UI also disables START+SELECT while
+locked, drains its independent evdev chord queue, and discards the first poll
+after unlock so a held or pending chord cannot exit music. Both exit mechanisms
+remain available when unlocked.
+
+For a nonzero gain adjustment while the shared playback path is already open,
+the service writes and verifies only the parent-capped mixer value. It does
+not close the ALSA output guard around active playback, avoiding an audible
+dropout. Route activation, mute, zero-volume silence, and error recovery retain
+the guarded sequence and fail-closed behavior.
+
+Blue's physical off/on tests confirmed that the stock backlight driver's
+`bl_power=4` control extinguishes the backlight when the Linux DTB assigns its
+`vcc_bl` LDO1 supply to pwm-backlight. Initial repeated tests used the corrected
+DTB with the experimental kernel. The owner subsequently passed all 18
+Phase 4.5 physical checks on the original stock kernel with this corrected
+DTB, confirming normal brightness and repeated backlight off/on behavior.
+The DTB correction preserves logical brightness. The 2026-12-06 stock-kernel
+boot check also found hardware/UI/ConnMan/SSH active, `/flash` read-only,
+`/storage` writable, and `bl_power=0` with brightness and actual brightness at
+50.
 
 The service restores brightness and unblanks on orderly shutdown and at
 startup, so the transient unit's restart after a crash clears a stale blanked
 display. A lost UI socket ends interception immediately; an abrupt UI exit is
-also bounded by the existing 20-second music heartbeat lease. Pocket Mode's
-software policy and host tests are verified. Blue hardware reports the
-`rk8xx_pwrkey` node, `KEY_POWER` capability, and `HandlePowerKey=suspend`, but
-the actual press timing and physical display-off result require owner
-acceptance; automated policy tests are not physical validation.
+also bounded by the existing 20-second music heartbeat lease. Blue hardware
+reports the `rk8xx_pwrkey` node, `KEY_POWER` capability, and
+`HandlePowerKey=suspend`. The owner passed all 18 Phase 4.5 physical acceptance
+checks on the original stock-kernel/corrected-DTB pairing, then passed the six
+final pocket-lock checks. Volume changes do not gate active music for ordinary
+nonzero adjustments; inward mute is suppressed while pocketed; Home and
+START+SELECT exits are blocked until short-power unlock; fresh gestures work
+after unlock, and queued/held locked gestures are consumed. These behaviors
+are physically accepted, not only host-tested.
 
 Blue deployment record for Phase 4.5B is in
 [`PHASE4.5-HANDOFF.md`](PHASE4.5-HANDOFF.md), including the installed service

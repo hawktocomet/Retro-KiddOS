@@ -36,11 +36,11 @@ retained as informational metadata. A picks up or places an item; Up/Down
 moves/navigates; B cancels an unfinished move. New valid installs append to
 existing order. Home remains fixed and empty categories stay disabled.
 
-The active configuration is `KIDDOS_EXPERIENCE_V4`: category modes, full
-collection order, and legacy music preferences, with no approval state.
-V1/V2/V3 migrate to V4, retain existing order where possible, append other
+The active configuration is `KIDDOS_EXPERIENCE_V5`: category modes, full
+collection order, and music shuffle preference, with no approval or repeat
+state. V1/V2/V3/V4 migrate to V5, retain existing order where possible, append other
 valid installed content deterministically, and keep Direct Play assignments in
-`slots.conf`. Before a V1–V3 upgrade, `experience.conf.pre-v4` is retained.
+`slots.conf`. Before a V1–V4 upgrade, `experience.conf.pre-v5` is retained.
 Switching modes preserves both the Direct Play selection and collection order.
 See the [SD-card data contract](SD-CARD-DATA-CONTRACT-v1.md).
 
@@ -132,11 +132,11 @@ A host contrast regression checks the palette text treatment.
 
 ## Configuration and Phase 5 contracts
 
-- `experience.conf`: active V4 stores, for each of Games, Movies, Music, and
+- `experience.conf`: active V5 stores, for each of Games, Movies, Music, and
   TV, a mode (`D` or `C`) and quoted ROM-root-relative collection references
-  in presentation order, followed by legacy music options. V1/V2/V3 are
-  migration inputs only. A pre-V4 rollback copy is retained as
-  `experience.conf.pre-v4`; malformed input or failed writes fail closed.
+  in presentation order, followed by music shuffle only. V1–V4 are migration
+  inputs only; legacy repeat is ignored. A pre-V5 rollback copy is retained as
+  `experience.conf.pre-v5`; malformed input or failed writes fail closed.
 - `brightness-limit.conf`: `version=1` and `maximum=10` through `maximum=100`
   in ten-point steps. Missing means 100%. Hardware service applies this limit.
 - `audio.conf`: existing shared audio settings contract, with

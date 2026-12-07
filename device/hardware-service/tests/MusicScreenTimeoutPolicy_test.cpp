@@ -28,92 +28,102 @@ int main() {
     {
         Policy policy;
         check(policy.update(start + 30s) == Policy::Action::None &&
-              !policy.active() && !policy.screenOff(),
-              "inactive service never dims screen");
+                  !policy.active() && !policy.screenSuppressed(),
+              "inactive service never dims the display");
     }
 
     {
         Policy policy;
         policy.musicActive(start);
+        check(policy.update(start + 9999ms) == Policy::Action::None &&
+                  !policy.screenDimmed(),
+              "display remains at normal brightness before ten seconds");
+        check(policy.update(start + 10s) == Policy::Action::DimScreen &&
+                  policy.screenDimmed() && !policy.screenOff(),
+              "music inactivity dims at ten seconds");
         check(policy.update(start + 14999ms) == Policy::Action::None &&
-              !policy.screenOff(),
-              "screen remains on before 15 seconds");
+                  policy.screenDimmed(),
+              "display remains dimmed before fifteen seconds");
         check(policy.update(start + 15s) == Policy::Action::TurnScreenOff &&
-              policy.screenOff(),
-              "screen turns off at 15 seconds");
+                  policy.screenOff(),
+              "backlight powers off at fifteen seconds");
         check(policy.update(start + 16s) == Policy::Action::None &&
-              policy.screenOff(),
-              "screen-off state does not repeat actions");
+                  policy.screenOff(),
+              "powered-off state does not repeat actions");
+    }
+
+    {
+        Policy policy;
+        policy.musicActive(start);
+        check(policy.update(start + 10s) == Policy::Action::DimScreen,
+              "prepares dim state before activity wake test");
+        check(policy.physicalActivity(start + 11s) ==
+                  Policy::Action::TurnScreenOn &&
+                  !policy.screenSuppressed(),
+              "physical activity wakes a dimmed display");
+        policy.heartbeat(start + 20s);
+        check(policy.update(start + 20s) == Policy::Action::None,
+              "activity resets the inactivity timeout");
+        policy.heartbeat(start + 21s);
+        check(policy.update(start + 21s) == Policy::Action::DimScreen,
+              "display dims ten seconds after renewed inactivity");
+        policy.actionSucceeded(Policy::Action::DimScreen);
+        policy.heartbeat(start + 26s);
+        check(policy.update(start + 26s) == Policy::Action::TurnScreenOff,
+              "display powers off fifteen seconds after renewed inactivity");
+        policy.heartbeat(start + 27s);
+        check(policy.physicalActivity(start + 27s) ==
+                  Policy::Action::TurnScreenOn &&
+                  !policy.screenSuppressed(),
+              "physical activity wakes a dimmed/off display policy state");
     }
 
     {
         Policy policy;
         policy.musicActive(start);
         policy.heartbeat(start + 10s);
-        check(policy.update(start + 15s) == Policy::Action::TurnScreenOff,
-              "heartbeat does not reset inactivity timer");
-        check(policy.active(),
-              "heartbeat keeps music session active");
-    }
-
-    {
-        Policy policy;
-        policy.musicActive(start);
-        policy.physicalActivity(start + 19s);
+        check(policy.update(start + 10s) == Policy::Action::DimScreen,
+              "heartbeat does not reset display inactivity");
+        check(policy.active(), "heartbeat keeps the music session active");
+        policy.actionSucceeded(Policy::Action::DimScreen);
         policy.heartbeat(start + 19s);
-        check(policy.update(start + 20s) == Policy::Action::None &&
-              policy.active(),
-              "heartbeat renews active lease");
-        check(policy.update(start + 33s) == Policy::Action::None &&
-              policy.active() && !policy.screenOff(),
-              "heartbeat does not itself cause screen dimming");
-        check(policy.update(start + 34s) == Policy::Action::TurnScreenOff &&
-              policy.active(),
-              "inactivity still dims screen during renewed lease");
+        check(policy.update(start + 19s) == Policy::Action::TurnScreenOff,
+              "refreshed heartbeat still allows off timeout at fifteen seconds");
+        policy.actionSucceeded(Policy::Action::TurnScreenOff);
         check(policy.update(start + 39s) == Policy::Action::TurnScreenOn &&
-              !policy.active() && !policy.screenOff(),
-              "expired lease restores a dimmed screen");
+                  !policy.active() && !policy.screenSuppressed(),
+              "expired music heartbeat requests safe display restoration");
     }
 
     {
         Policy policy;
         policy.musicActive(start);
-        policy.update(start + 15s);
-        check(policy.physicalActivity(start + 16s) ==
-                  Policy::Action::TurnScreenOn &&
-              !policy.screenOff(),
-              "physical input wakes screen");
-        policy.heartbeat(start + 19s);
-        policy.heartbeat(start + 24s);
-        policy.heartbeat(start + 29s);
-        check(policy.update(start + 30s) == Policy::Action::None,
-              "physical input resets inactivity timer");
-        check(policy.update(start + 31s) ==
-                  Policy::Action::TurnScreenOff,
-              "screen dims again after 15 seconds without activity");
+        policy.update(start + 10s);
+        check(policy.musicInactive() == Policy::Action::TurnScreenOn &&
+                  !policy.active() && !policy.screenSuppressed(),
+              "leaving music while dimmed restores the display");
     }
 
     {
         Policy policy;
         policy.musicActive(start);
+        policy.update(start + 10s);
+        policy.actionSucceeded(Policy::Action::DimScreen);
         policy.update(start + 15s);
         check(policy.musicInactive() == Policy::Action::TurnScreenOn &&
-              !policy.active() && !policy.screenOff(),
-              "leaving music restores screen");
+                  !policy.active() && !policy.screenSuppressed(),
+              "leaving music while powered off requests restoration");
     }
 
     {
         Policy policy;
         policy.musicActive(start);
-        check(policy.physicalActivity(start + 5s) ==
-                  Policy::Action::None,
-              "activity while screen is on does not request wake");
-        policy.heartbeat(start + 19s);
-        check(policy.update(start + 19s) == Policy::Action::None,
-              "activity while screen is on resets timeout");
-        check(policy.update(start + 20s) ==
-                  Policy::Action::TurnScreenOff,
-              "activity is followed by a fresh 15-second timeout");
+        check(policy.update(start + 10s) == Policy::Action::DimScreen,
+              "failed dim action is returned initially");
+        policy.actionFailed(Policy::Action::DimScreen, start + 10s);
+        check(policy.update(start + 10500ms) == Policy::Action::None &&
+                  policy.update(start + 11s) == Policy::Action::DimScreen,
+              "failed dim retries after a bounded delay");
     }
 
     if (failures) {

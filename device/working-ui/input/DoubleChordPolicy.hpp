@@ -7,6 +7,35 @@
 
 namespace KiddosInput {
 
+class PocketChordInputGate {
+public:
+    void setLocked(bool locked) noexcept {
+        if (locked_ == locked)
+            return;
+        locked_ = locked;
+        if (locked_)
+            discardFirstUnlockedPoll_ = false;
+        else
+            discardFirstUnlockedPoll_ = true;
+    }
+
+    bool shouldDiscardEvents(bool musicScreenActive) noexcept {
+        if (locked_ || !musicScreenActive)
+            return true;
+        if (discardFirstUnlockedPoll_) {
+            discardFirstUnlockedPoll_ = false;
+            return true;
+        }
+        return false;
+    }
+
+    bool locked() const noexcept { return locked_; }
+
+private:
+    bool locked_ = false;
+    bool discardFirstUnlockedPoll_ = false;
+};
+
 class DoubleChordPolicy {
 public:
     using Clock = std::chrono::steady_clock;

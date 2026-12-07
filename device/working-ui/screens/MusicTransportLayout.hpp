@@ -25,9 +25,9 @@ struct MusicTransportLayout {
     static constexpr int glyphY = 695;
     static constexpr int glyphHeight = 20;
     static constexpr int textLineHeight = 22;
-    // X, L, A, R, Y, START in the same order as the music actions.
-    static constexpr std::array<int, 6> controlCentersX = {
-        62, 181, 300, 420, 539, 658
+    // X, L, A, R, START: five evenly spaced music controls.
+    static constexpr std::array<int, 5> controlCentersX = {
+        90, 225, 360, 495, 630
     };
 };
 

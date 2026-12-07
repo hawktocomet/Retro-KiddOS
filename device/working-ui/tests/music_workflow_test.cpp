@@ -12,6 +12,9 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <cstdint>
+#include <iomanip>
+#include <sstream>
 #include <unistd.h>
 #include <vector>
 
@@ -59,6 +62,17 @@ void setupCatalog() {
     second.path = "/music/two";
     second.tracks = {track("Track C", "/music/c.mp3")};
     playlists = {first, second};
+}
+
+std::string stateId(const std::string& value) {
+    std::uint64_t hash = 14695981039346656037ULL;
+    for (const unsigned char c : value) {
+        hash ^= c;
+        hash *= 1099511628211ULL;
+    }
+    std::ostringstream out;
+    out << std::hex << std::setw(16) << std::setfill('0') << hash;
+    return out.str();
 }
 }
 
@@ -133,7 +147,7 @@ int main() {
     check(workflow.nextTrack() && workflow.currentTrackIndex() == 0,
           "next track wraps at playlist end");
     check(KiddosServices::lastStartPosition == 0.0,
-          "repeat progression restarts the destination at the beginning");
+          "sequential playlist wrapping restarts the destination at the beginning");
     check(workflow.previousTrack() && workflow.currentTrackIndex() == 1,
           "previous track wraps at playlist beginning");
     check(KiddosServices::lastStartPosition == 0.0,
@@ -165,7 +179,7 @@ int main() {
     check(workflow.advanceIfFinished() && workflow.currentTrackIndex() == 1,
           "natural completion loops within playlist");
     check(KiddosServices::lastStartPosition == 0.0,
-          "repeat playback starts a completed track at the beginning");
+          "natural completion continues to loop at the beginning of the next track");
 
     isPaused = true;
     check(!workflow.advanceIfFinished() && workflow.currentTrackIndex() == 1,
@@ -250,49 +264,93 @@ int main() {
 
     resetPlayback();
     MusicWorkflow shuffledWorkflow;
-    shuffledWorkflow.setLegacyPlaybackDefaults(true, true);
+    shuffledWorkflow.setLegacyPlaybackDefaults(true);
     check(shuffledWorkflow.resumePlaylist(0),
           "opens a playlist with shuffle enabled");
+    const int shuffledStart = shuffledWorkflow.currentTrackIndex();
     check(shuffledWorkflow.nextTrack() &&
+          shuffledWorkflow.currentTrackIndex() != shuffledStart &&
           KiddosServices::lastStartPosition == 0.0,
-          "shuffle-selected tracks begin at the start");
+          "shuffle-selected track begins at the start");
+    check(shuffledWorkflow.nextTrack() &&
+          shuffledWorkflow.currentTrackIndex() == shuffledStart &&
+          KiddosServices::lastStartPosition == 0.0,
+          "shuffled playlist wraps to its first item at the beginning");
+    check(shuffledWorkflow.previousTrack() &&
+          shuffledWorkflow.currentTrackIndex() != shuffledStart &&
+          KiddosServices::lastStartPosition == 0.0,
+          "previous wraps across the shuffled playlist boundary");
+    isPlaying = false;
+    check(shuffledWorkflow.advanceIfFinished() &&
+          shuffledWorkflow.currentTrackIndex() == shuffledStart &&
+          KiddosServices::lastStartPosition == 0.0,
+          "natural completion wraps the shuffled playlist to its first track");
+    isPlaying = false;
+    check(shuffledWorkflow.advanceIfFinished() &&
+          shuffledWorkflow.currentTrackIndex() != shuffledStart &&
+          KiddosServices::lastStartPosition == 0.0,
+          "natural progression continues after wrapping the shuffled playlist");
     shuffledWorkflow.stop();
 
     resetPlayback();
-    MusicWorkflow noRepeatWorkflow;
-    noRepeatWorkflow.setLegacyPlaybackDefaults(false, false);
-    check(noRepeatWorkflow.playTrack(0, 0),
-          "starts a playlist with repeat disabled");
-    isPlaying = false;
-    check(noRepeatWorkflow.advanceIfFinished() &&
-          noRepeatWorkflow.currentTrackIndex() == 1,
-          "repeat-off playback advances within the playlist");
-    isPlaying = false;
-    check(!noRepeatWorkflow.advanceIfFinished() &&
-          noRepeatWorkflow.currentTrackIndex() == -1,
-          "repeat-off playback ends after the final track");
-
-    resetPlayback();
     MusicWorkflow optionsWorkflow;
+    optionsWorkflow.setLegacyPlaybackDefaults(false);
     check(optionsWorkflow.playTrack(1, 0),
           "starts a separate playlist before preference persistence checks");
-    check(!optionsWorkflow.shuffleEnabled() &&
-          optionsWorkflow.repeatPlaylistEnabled(),
-          "shuffle defaults off and repeat defaults on");
+    check(!optionsWorkflow.shuffleEnabled(),
+          "shuffle defaults off");
     check(optionsWorkflow.toggleShuffle() &&
           optionsWorkflow.shuffleEnabled(),
           "child player toggles shuffle on");
-    check(optionsWorkflow.toggleRepeatPlaylist() &&
-          !optionsWorkflow.repeatPlaylistEnabled(),
-          "child player toggles repeat off");
     optionsWorkflow.stop();
     resetPlayback();
     MusicWorkflow restoredOptionsWorkflow;
     check(restoredOptionsWorkflow.playTrack(1, 0) &&
-          restoredOptionsWorkflow.shuffleEnabled() &&
-          !restoredOptionsWorkflow.repeatPlaylistEnabled(),
-          "shuffle and repeat preferences persist for their playlist");
+          restoredOptionsWorkflow.shuffleEnabled(),
+          "shuffle preference persists for its playlist");
+    const auto optionPath = std::filesystem::path(created) /
+        (stateId("/music/two") + ".options");
+    std::ifstream savedOptions(optionPath);
+    std::string optionsHeader;
+    std::string shuffleValue;
+    std::string obsoleteRepeat;
+    std::getline(savedOptions, optionsHeader);
+    std::getline(savedOptions, shuffleValue);
+    std::getline(savedOptions, obsoleteRepeat);
+    check(optionsHeader == "KIDDOS_MUSIC_OPTIONS_V2" &&
+          shuffleValue == "1" && obsoleteRepeat.empty(),
+          "new playlist options persist shuffle without obsolete repeat state");
     restoredOptionsWorkflow.stop();
+
+    const auto legacyOptionsPath = std::filesystem::path(created) /
+        (stateId("/music/one") + ".options");
+    {
+        std::ofstream legacy(legacyOptionsPath);
+        legacy << "KIDDOS_MUSIC_OPTIONS_V1\n1 0\n";
+    }
+    resetPlayback();
+    MusicWorkflow legacyOptionsWorkflow;
+    check(legacyOptionsWorkflow.playTrack(0, 0) &&
+          legacyOptionsWorkflow.shuffleEnabled(),
+          "legacy per-playlist repeat field is ignored while shuffle is retained");
+    std::ifstream migratedLegacyOptions(legacyOptionsPath);
+    std::getline(migratedLegacyOptions, optionsHeader);
+    std::getline(migratedLegacyOptions, shuffleValue);
+    std::getline(migratedLegacyOptions, obsoleteRepeat);
+    check(optionsHeader == "KIDDOS_MUSIC_OPTIONS_V2" &&
+          shuffleValue == "1" && obsoleteRepeat.empty() &&
+          std::filesystem::exists(legacyOptionsPath.string() + ".pre-v2"),
+          "legacy repeat state is discarded atomically after retaining a rollback copy");
+    check(legacyOptionsWorkflow.toggleShuffle(),
+          "saving migrated playlist options remains available");
+    std::ifstream migratedOptions(legacyOptionsPath);
+    std::getline(migratedOptions, optionsHeader);
+    std::getline(migratedOptions, shuffleValue);
+    std::getline(migratedOptions, obsoleteRepeat);
+    check(optionsHeader == "KIDDOS_MUSIC_OPTIONS_V2" &&
+          shuffleValue == "0" && obsoleteRepeat.empty(),
+          "legacy playlist preferences migrate to shuffle-only format");
+    legacyOptionsWorkflow.stop();
 
     std::filesystem::remove_all(stateDirectory);
 

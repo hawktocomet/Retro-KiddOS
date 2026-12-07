@@ -28,8 +28,8 @@ int main() {
     using KiddosInput::Action;
     check(KiddosInput::fromJoystickButton(0) == Action::Back, "B maps to Back");
     check(KiddosInput::fromJoystickButton(1) == Action::Confirm, "A maps to Confirm");
-    check(KiddosInput::fromJoystickButton(3) == Action::MusicRepeat,
-          "Y toggles playlist repeat in Now Playing");
+    check(KiddosInput::fromJoystickButton(3) == Action::None,
+          "Y has no assigned music action");
     check(KiddosInput::fromJoystickButton(4) == Action::PreviousSection, "L maps to previous section");
     check(KiddosInput::fromJoystickButton(5) == Action::NextSection, "R maps to next section");
     check(KiddosInput::fromJoystickButton(8) == Action::Up, "D-pad up mapping");

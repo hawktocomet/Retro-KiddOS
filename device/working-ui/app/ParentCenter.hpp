@@ -74,9 +74,7 @@ public:
     const std::vector<KiddosLibrary::Item>& orderItems() const;
 
     bool toggleMusicShuffle();
-    bool toggleMusicRepeatPlaylist();
     bool musicShuffle() const;
-    bool musicRepeatPlaylist() const;
 
     int audioMaximum() const;
     bool adjustAudioMaximum(int direction);

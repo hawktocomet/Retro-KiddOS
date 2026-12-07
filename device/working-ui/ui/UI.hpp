@@ -69,13 +69,12 @@ struct UI {
     int musicTrackCacheStart = -1;
     int musicTrackCachePlaylist = -1;
     KiddosUI::MusicTrackListScroll musicTrackScroll;
-    Text musicButtonGlyphs[7];
+    Text musicButtonGlyphs[6];
     SDL_Texture* musicArtwork = nullptr;
     double musicProgress = 0.0;
     bool musicProgressKnown = false;
     int themedMusicResources = -1;
     bool musicShuffleEnabled = false;
-    bool musicRepeatEnabled = true;
     int musicCurrentTrackIndex = -1;
     SDL_Texture* parentLibraryImages[5] = {};
     std::string parentLibraryArtworkPaths[5];

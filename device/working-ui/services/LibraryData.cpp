@@ -437,11 +437,12 @@ bool readExperience(const fs::path& path, Experience& experience,
         (magic != "KIDDOS_EXPERIENCE_V1" &&
          magic != "KIDDOS_EXPERIENCE_V2" &&
          magic != "KIDDOS_EXPERIENCE_V3" &&
-         magic != "KIDDOS_EXPERIENCE_V4"))
+         magic != "KIDDOS_EXPERIENCE_V4" &&
+         magic != "KIDDOS_EXPERIENCE_V5"))
         return false;
     const bool hasMusicOptions = magic != "KIDDOS_EXPERIENCE_V1";
     const bool hasApprovalAndOrder = magic == "KIDDOS_EXPERIENCE_V3";
-    const bool isCurrent = magic == "KIDDOS_EXPERIENCE_V4";
+    const bool isCurrent = magic == "KIDDOS_EXPERIENCE_V5";
 
     Experience loaded{};
     constexpr std::size_t kMaximumCollectionItems = 4096;
@@ -501,13 +502,18 @@ bool readExperience(const fs::path& path, Experience& experience,
 
     if (hasMusicOptions) {
         char shuffle = '\0';
-        char repeat = '\0';
-        if (!(in >> shuffle >> repeat) ||
-            (shuffle != '0' && shuffle != '1') ||
-            (repeat != '0' && repeat != '1'))
+        if (!(in >> shuffle) || (shuffle != '0' && shuffle != '1'))
             return false;
         loaded.musicShuffle = shuffle == '1';
-        loaded.musicRepeatPlaylist = repeat == '1';
+        // V2 through V4 stored a second, now-retired repeat flag. Consume and
+        // validate it during migration, but never preserve or apply it: music
+        // playlists always loop in the current player.
+        if (magic != "KIDDOS_EXPERIENCE_V5") {
+            char ignoredRepeat = '\0';
+            if (!(in >> ignoredRepeat) ||
+                (ignoredRepeat != '0' && ignoredRepeat != '1'))
+                return false;
+        }
     }
 
     std::string extra;
@@ -592,7 +598,7 @@ bool saveExperience(const fs::path& path, const Experience& experience) {
     {
         std::ofstream out(temp, std::ios::trunc);
         if (!out) return false;
-        out << "KIDDOS_EXPERIENCE_V4\n";
+        out << "KIDDOS_EXPERIENCE_V5\n";
         for (std::size_t category = 0;
              category < experience.modes.size(); ++category) {
             const auto mode = experience.modes[category];
@@ -607,8 +613,7 @@ bool saveExperience(const fs::path& path, const Experience& experience) {
             for (const auto& value : order)
                 out << std::quoted(value) << '\n';
         }
-        out << (experience.musicShuffle ? '1' : '0') << ' '
-            << (experience.musicRepeatPlaylist ? '1' : '0') << '\n';
+        out << (experience.musicShuffle ? '1' : '0') << '\n';
         if (!out) {
             out.close();
             fs::remove(temp, ec);
@@ -637,7 +642,7 @@ bool loadOrMigrateExperience(const fs::path& path,
         std::ifstream versionInput(path);
         std::string version;
         if (!std::getline(versionInput, version)) return false;
-        const bool needsUpgrade = version != "KIDDOS_EXPERIENCE_V4";
+        const bool needsUpgrade = version != "KIDDOS_EXPERIENCE_V5";
         Experience loaded{};
         std::array<bool, 4> legacyAlphabetical{};
         if (!readExperience(path, loaded, &legacyAlphabetical)) return false;
@@ -686,7 +691,7 @@ bool loadOrMigrateExperience(const fs::path& path,
         if (changed) {
             if (needsUpgrade) {
                 fs::path backup = path;
-                backup += ".pre-v4";
+                backup += ".pre-v5";
                 std::error_code backupError;
                 if (!fs::exists(backup, backupError) && !backupError) {
                     fs::copy_file(path, backup,

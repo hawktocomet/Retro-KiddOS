@@ -158,8 +158,8 @@ int main(int argc, char** argv) {
     const std::string listPath = std::string(argv[2]) + "/phase45a-track-list.png";
     save(renderer, surface, listPath);
 
-    // Now Playing preview places the production Lucide-derived icons at their
-    // real transport centers and sizes, with both toggle states shown.
+    // Now Playing preview places the five accepted music controls at their
+    // production centers and sizes.
     drawBackground();
     drawPreviewTextAt(renderer, makePreviewText(renderer, heading,
         "NOW PLAYING", palette.text), 292, 70);
@@ -180,13 +180,12 @@ int main(int argc, char** argv) {
 
     constexpr auto centers = KiddosUI::MusicTransportLayout::controlCentersX;
     constexpr int cy = KiddosUI::MusicTransportLayout::centerY;
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < 5; ++i) {
         const bool active = i == 0;
         const SDL_Color fill = (active || i == 2) ? palette.accent : palette.panel;
         const SDL_Color ink = (active || i == 2) ? palette.background : palette.text;
         drawRounded(renderer, {centers[i]-21,cy-21,42,42}, fill, 21);
         if (i == 0) KiddosUI::MusicTransportIcons::drawShuffle(renderer, centers[i], cy, ink);
-        else if (i == 4) KiddosUI::MusicTransportIcons::drawRepeat(renderer, centers[i], cy, palette.muted);
         else if (i == 1 || i == 3) {
             SDL_SetRenderDrawColor(renderer, ink.r, ink.g, ink.b, ink.a);
             const int direction = i == 1 ? -1 : 1;
@@ -205,14 +204,15 @@ int main(int argc, char** argv) {
             SDL_RenderFillRect(renderer, &a); SDL_RenderFillRect(renderer, &b);
         } else {
             SDL_SetRenderDrawColor(renderer, ink.r, ink.g, ink.b, ink.a);
-            for (int row = 0; row < 2; ++row)
-                for (int col = 0; col < 2; ++col) {
-                    SDL_Rect cell{centers[i]-7+col*10,cy-7+row*10,7,7};
-                    SDL_RenderFillRect(renderer, &cell);
-                }
+            for (int row = -7; row <= 7; row += 7) {
+                SDL_Rect bullet{centers[i]-9,cy+row-1,3,3};
+                SDL_Rect line{centers[i]-3,cy+row-1,12,3};
+                SDL_RenderFillRect(renderer, &bullet);
+                SDL_RenderFillRect(renderer, &line);
+            }
         }
-        const char* glyphs[] = {"X","L","A","R","Y","START"};
-        const int width = i == 5 ? 48 : 28;
+        const char* glyphs[] = {"X","L","A","R","START"};
+        const int width = i == 4 ? 48 : 28;
         drawRounded(renderer, {centers[i]-width/2,695,width,20},
             active ? palette.accent : palette.panel, 10);
         Text glyph = makePreviewText(renderer, footer, glyphs[i],

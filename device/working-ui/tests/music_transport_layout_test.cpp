@@ -9,13 +9,14 @@
 int main() {
     constexpr auto centers =
         KiddosUI::MusicTransportLayout::controlCentersX;
-    static_assert(centers.size() == 6);
+    static_assert(centers.size() == 5);
+    assert((centers == std::array<int, 5>{90, 225, 360, 495, 630}));
     assert(centers.front() >= KiddosUI::MusicTransportLayout::buttonSize / 2);
     assert(centers.back() + KiddosUI::MusicTransportLayout::buttonSize / 2 <= 720);
     assert(centers.front() - 14 >= 0);
     assert(centers.back() + 24 <= 720);
     for (std::size_t index = 1; index < centers.size(); ++index)
-        assert(centers[index] - centers[index - 1] >= 110);
+        assert(centers[index] - centers[index - 1] == 135);
     assert(KiddosUI::MusicTransportLayout::centerY == 670);
     assert(KiddosUI::MusicTransportLayout::countY +
         KiddosUI::MusicTransportLayout::textLineHeight <=

@@ -103,7 +103,7 @@ int Application::run() {
     if (!parentCenter.initialize())
         std::fprintf(stderr, "KiddOS: native Parent Center slots unavailable or invalid.\n");
     musicPlaybackController.setLegacyPlaybackDefaults(
-        parentCenter.musicShuffle(), parentCenter.musicRepeatPlaylist());
+        parentCenter.musicShuffle());
 
     if (!KiddosPin::initializePinStore("/storage/.config/kiddos")) {
         std::fprintf(stderr,
@@ -227,10 +227,14 @@ int Application::run() {
                            KiddosControl::EventKind::Pocket) {
                     const bool enteringPocket =
                         !musicPocketed && controlEvent.value != 0;
+                    const bool leavingPocket =
+                        musicPocketed && controlEvent.value == 0;
                     musicPocketed = controlEvent.value != 0;
-                    if (enteringPocket) {
-                        // Ignore controls already queued as the screen was
-                        // blanked; new face/D-pad input is filtered below.
+                    if (enteringPocket || leavingPocket) {
+                        gamepadChordMonitor.setPocketLocked(musicPocketed);
+                        musicStartGate.cancel();
+                        // Discard controls queued before either lock edge;
+                        // the chord monitor drains its separate evdev input.
                         SDL_FlushEvent(SDL_JOYBUTTONDOWN);
                         SDL_FlushEvent(SDL_JOYHATMOTION);
                     }
@@ -324,9 +328,11 @@ int Application::run() {
                 ui.hardwareNoticeUntil = SDL_GetTicks() + 2200;
             }
 
-            // The double Start+Select exit chord remains active on both music screens.
+            // Pocket lock blocks the exit chord; unlocking drains pending
+            // events and requires a fresh post-unlock chord.
             const bool musicChordExit = gamepadChordMonitor.pollDoubleChord(
-                running && (screen == NowPlaying || screen == MusicPlaylist));
+                running && !musicPocketed &&
+                    (screen == NowPlaying || screen == MusicPlaylist));
             const bool musicChordActivated =
                 gamepadChordMonitor.consumeChordActivation();
             if (musicChordExit) {
@@ -400,9 +406,6 @@ int Application::run() {
 
                 ui.musicShuffleEnabled =
                     musicPlaybackController.shuffleEnabled();
-                ui.musicRepeatEnabled =
-                    musicPlaybackController.repeatPlaylistEnabled();
-
                 if (screen == Home) drawHome(ui, homeSelected);
                 else if (screen == Games) drawUI(ui, selected);
                 else if (screen == Movies) drawMovies(ui);

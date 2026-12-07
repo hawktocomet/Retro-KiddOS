@@ -24,70 +24,54 @@ void check(bool condition, const char* name) {
 int main() {
     using Action = kiddos::MusicScreenTimeoutPolicy::Action;
     std::vector<std::string> writes;
+    const auto writeHardware = [&](int value, const char* reason) {
+        writes.push_back("brightness=" + std::to_string(value) + ":" + reason);
+        return true;
+    };
+    const auto setPower = [&](int value, const char* reason) {
+        writes.push_back("power=" + std::to_string(value) + ":" + reason);
+        return true;
+    };
+    const auto writeLogical = [&](int value, const char* reason) {
+        writes.push_back("logical=" + std::to_string(value) + ":" + reason);
+        return true;
+    };
 
-    const bool poweredDown = kiddos::requestMusicPocketDisplayOff(
-        [&](int value, const char* reason) {
-            writes.push_back("power=" + std::to_string(value) + ":" + reason);
-            return value == 4;
-        });
-    check(poweredDown && writes.size() == 1 &&
-              writes.front() == "power=4:music Pocket Mode",
-          "Pocket Mode requests bl_power=4 without rewriting brightness");
-
-    writes.clear();
-    kiddos::applyMusicScreenTimeoutAction(
-        Action::TurnScreenOff, true, 63,
-        [&](int value, const char* reason) {
-            writes.push_back("hardware=" + std::to_string(value) + ":" + reason);
-        },
-        [&](int value, const char* reason) {
-            writes.push_back("logical=" + std::to_string(value) + ":" + reason);
-        });
-    check(writes.empty(),
-          "inactivity timeout does not write brightness while pocketed");
-
-    kiddos::applyMusicScreenTimeoutAction(
-        Action::TurnScreenOn, true, 63,
-        [&](int value, const char* reason) {
-            writes.push_back("hardware=" + std::to_string(value) + ":" + reason);
-        },
-        [&](int value, const char* reason) {
-            writes.push_back("logical=" + std::to_string(value) + ":" + reason);
-        });
-    check(writes.empty(),
-          "timeout lease expiry does not write brightness while pocketed");
-
-    kiddos::applyMusicScreenTimeoutAction(
-        Action::TurnScreenOff, false, 63,
-        [&](int value, const char* reason) {
-            writes.push_back("hardware=" + std::to_string(value) + ":" + reason);
-        },
-        [&](int value, const char* reason) {
-            writes.push_back("logical=" + std::to_string(value) + ":" + reason);
-        });
-    check(writes.size() == 1 && writes.front() ==
-              "hardware=1:music inactivity timeout",
-          "ordinary music inactivity dimming remains unchanged");
+    check(kiddos::applyMusicScreenTimeoutAction(
+              Action::DimScreen, false, 63, writeHardware, setPower,
+              writeLogical) &&
+              writes == std::vector<std::string>{
+                  "brightness=1:music inactivity dim"},
+          "ten-second action dims below normal brightness without losing saved value");
 
     writes.clear();
-    kiddos::applyMusicScreenTimeoutAction(
-        Action::TurnScreenOn, false, 63,
-        [&](int value, const char* reason) {
-            writes.push_back("hardware=" + std::to_string(value) + ":" + reason);
-        },
-        [&](int value, const char* reason) {
-            writes.push_back("logical=" + std::to_string(value) + ":" + reason);
-        });
-    check(writes.size() == 1 && writes.front() ==
-              "logical=63:music screen wake/restore",
-          "ordinary music screen restoration keeps saved brightness");
+    check(kiddos::applyMusicScreenTimeoutAction(
+              Action::TurnScreenOff, false, 63, writeHardware, setPower,
+              writeLogical) &&
+              writes == std::vector<std::string>{
+                  "power=4:music inactivity Pocket Mode"},
+          "fifteen-second action powers off backlight without rewriting brightness");
 
+    writes.clear();
+    check(kiddos::applyMusicScreenTimeoutAction(
+              Action::TurnScreenOn, true, 63, writeHardware, setPower,
+              writeLogical) &&
+              writes == std::vector<std::string>{
+                  "logical=63:music screen wake/restore",
+                  "power=0:music screen wake/restore"},
+          "wake restores saved brightness before unblanking even while pocket locked");
+
+    writes.clear();
+    check(kiddos::applyMusicScreenTimeoutAction(
+              Action::TurnScreenOff, true, 63, writeHardware, setPower,
+              writeLogical) && writes.empty(),
+          "manual Pocket Mode does not repeat automatic screen-off writes");
+
+    writes.clear();
     check(!kiddos::mayWriteBrightnessForLimitChange(true, false) &&
-              !kiddos::mayWriteBrightnessForLimitChange(true, true),
-          "parent brightness limit changes do not write brightness while pocketed");
-    check(!kiddos::mayWriteBrightnessForLimitChange(false, true) &&
+              !kiddos::mayWriteBrightnessForLimitChange(false, true) &&
               kiddos::mayWriteBrightnessForLimitChange(false, false),
-          "parent limit writes still respect normal screen timeout state");
+          "parent limit changes avoid overwriting dimmed or locked display state");
 
     if (failures) {
         std::cerr << failures << " test(s) failed\n";

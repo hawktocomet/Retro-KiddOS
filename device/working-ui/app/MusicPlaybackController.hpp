@@ -29,15 +29,13 @@ public:
     bool advanceIfFinished(UI& ui);
     bool togglePause(UI& ui);
     bool toggleShuffle();
-    bool toggleRepeatPlaylist();
     bool updateProgress(UI& ui);
     void stopAndRemember(UI& ui);
     int currentPlaylistIndex() const;
     bool playing() const;
     bool paused() const;
-    void setLegacyPlaybackDefaults(bool shuffle, bool repeatPlaylist);
+    void setLegacyPlaybackDefaults(bool shuffle);
     bool shuffleEnabled() const;
-    bool repeatPlaylistEnabled() const;
 
     KiddosNavigation::Screen closeIfPlaybackEnded(
         KiddosNavigation::Screen currentScreen) const;

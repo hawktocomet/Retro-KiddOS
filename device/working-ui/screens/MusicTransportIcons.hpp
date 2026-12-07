@@ -75,18 +75,5 @@ inline void drawShuffle(SDL_Renderer* renderer, int centerX, int centerY,
     stroke(renderer, {{18,14},{22,18},{18,22}}, scale, ox, oy, color);
 }
 
-inline void drawRepeat(SDL_Renderer* renderer, int centerX, int centerY,
-                       SDL_Color color) {
-    constexpr float scale = 1.12f;
-    const float ox = centerX - 12.0f * scale;
-    const float oy = centerY - 12.0f * scale;
-    stroke(renderer, {{3,11},{3,10},{4,8},{5,7},{7,6},{21,6}},
-           scale, ox, oy, color);
-    stroke(renderer, {{17,2},{21,6},{17,10}}, scale, ox, oy, color);
-    stroke(renderer, {{21,13},{21,14},{20,16},{19,17},{17,18},{3,18}},
-           scale, ox, oy, color);
-    stroke(renderer, {{7,14},{3,18},{7,22}}, scale, ox, oy, color);
-}
-
 } // namespace MusicTransportIcons
 } // namespace KiddosUI

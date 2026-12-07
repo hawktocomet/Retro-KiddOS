@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <dirent.h>
@@ -32,6 +33,7 @@
 #include <string>
 #include <sys/ioctl.h>
 #include <sys/wait.h>
+#include <time.h>
 
 namespace {
 volatile sig_atomic_t running = 1;
@@ -43,6 +45,8 @@ constexpr const char* kBrightness =
     "/sys/class/backlight/backlight/brightness";
 constexpr const char* kBacklightPower =
     "/sys/class/backlight/backlight/bl_power";
+constexpr const char* kActualBrightness =
+    "/sys/class/backlight/backlight/actual_brightness";
 constexpr const char* kMaxBrightness =
     "/sys/class/backlight/backlight/max_brightness";
 constexpr const char* kBrightnessSettings =
@@ -52,7 +56,49 @@ constexpr const char* kPowerKeyName = "rk8xx_pwrkey";
 using Clock = kiddos::MusicScreenTimeoutPolicy::Clock;
 using Action = kiddos::MusicScreenTimeoutPolicy::Action;
 
+void pocketDiag(const char* format, ...);
+const char* powerActionName(KiddosControl::MusicPocketPolicy::Action action);
+const char* powerKeyDecisionName(
+    KiddosControl::MusicPocketPolicy::PowerKeyDecision decision);
+const char* powerKeyValueName(int value);
+
 void stop(int) { running = 0; }
+
+void logPowerKeyEvent(
+    const input_event& event, Clock::time_point receivedAt,
+    const KiddosControl::MusicPocketPolicy::PowerKeyObservation& observation,
+    bool pocketed) {
+    using Decision = KiddosControl::MusicPocketPolicy::PowerKeyDecision;
+    const auto receivedMilliseconds =
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            receivedAt.time_since_epoch()).count();
+    const bool accepted =
+        observation.decision == Decision::ShortPressAcceptedEnter ||
+        observation.decision == Decision::ShortPressAcceptedRestore ||
+        observation.decision == Decision::LongHoldAction;
+    const bool suppressed = observation.decision ==
+        Decision::ShortPressGuardSuppressed;
+    char pressDuration[24] = "none";
+    char guardElapsed[24] = "none";
+    if (observation.hasPressDuration)
+        std::snprintf(pressDuration, sizeof(pressDuration), "%lld",
+                      static_cast<long long>(
+                          observation.pressDuration.count()));
+    if (observation.hasGuardElapsed)
+        std::snprintf(guardElapsed, sizeof(guardElapsed), "%lld",
+                      static_cast<long long>(observation.guardElapsed.count()));
+    pocketDiag("KEY_POWER event_ts=%lld.%06ld received_mono_ms=%lld "
+               "value=%d kind=%s decision=%s action=%s "
+               "press_duration_ms=%s guard_elapsed_ms=%s "
+               "accepted=%d suppressed=%d pocketed=%d",
+               static_cast<long long>(event.time.tv_sec),
+               static_cast<long>(event.time.tv_usec),
+               static_cast<long long>(receivedMilliseconds), event.value,
+               powerKeyValueName(event.value),
+               powerKeyDecisionName(observation.decision),
+               powerActionName(observation.action), pressDuration,
+               guardElapsed, accepted, suppressed, pocketed);
+}
 
 bool readInteger(const char* path, int& result) {
     std::ifstream input(path);
@@ -64,6 +110,105 @@ bool writeInteger(const char* path, int value) {
     if (!output) return false;
     output << value << '\n';
     return output.good();
+}
+
+void pocketDiag(const char* format, ...) {
+    timespec wall{};
+    timespec monotonic{};
+    clock_gettime(CLOCK_REALTIME, &wall);
+    clock_gettime(CLOCK_MONOTONIC, &monotonic);
+    std::fprintf(stderr,
+        "POCKET_DIAG wall=%lld.%06ld mono=%lld.%06ld ",
+        static_cast<long long>(wall.tv_sec), wall.tv_nsec / 1000,
+        static_cast<long long>(monotonic.tv_sec), monotonic.tv_nsec / 1000);
+    va_list args;
+    va_start(args, format);
+    std::vfprintf(stderr, format, args);
+    va_end(args);
+    std::fputc('\n', stderr);
+    std::fflush(stderr);
+}
+
+const char* powerActionName(KiddosControl::MusicPocketPolicy::Action action) {
+    using Policy = KiddosControl::MusicPocketPolicy;
+    switch (action) {
+        case Policy::Action::None: return "none";
+        case Policy::Action::EnterPocket: return "enter-pocket";
+        case Policy::Action::RestoreDisplay: return "restore-display";
+        case Policy::Action::RequestPowerAction: return "request-power-action";
+    }
+    return "unknown";
+}
+
+const char* powerKeyDecisionName(
+    KiddosControl::MusicPocketPolicy::PowerKeyDecision decision) {
+    using Decision = KiddosControl::MusicPocketPolicy::PowerKeyDecision;
+    switch (decision) {
+        case Decision::Inactive: return "inactive";
+        case Decision::PressStarted: return "press-started";
+        case Decision::DuplicatePress: return "duplicate-press";
+        case Decision::ReleaseWithoutPress: return "release-without-press";
+        case Decision::ReleaseAfterLongHold: return "release-after-long-hold";
+        case Decision::LongPressRelease: return "long-press-release";
+        case Decision::ShortPressGuardSuppressed:
+            return "short-press-guard-suppressed";
+        case Decision::ShortPressAcceptedEnter:
+            return "short-press-accepted-enter";
+        case Decision::ShortPressAcceptedRestore:
+            return "short-press-accepted-restore";
+        case Decision::KernelRepeat: return "kernel-repeat";
+        case Decision::IgnoredValue: return "ignored-value";
+        case Decision::LongHoldAction: return "long-hold-action";
+    }
+    return "unknown";
+}
+
+const char* powerKeyValueName(int value) {
+    switch (value) {
+        case 0: return "release";
+        case 1: return "press";
+        case 2: return "repeat";
+        default: return "other";
+    }
+}
+
+bool writeBacklightInteger(const char* path, int value,
+                           const char* handler, const char* reason) {
+    int oldPower = -1;
+    int oldBrightness = -1;
+    int oldActualBrightness = -1;
+    const bool haveOldPower = readInteger(kBacklightPower, oldPower);
+    const bool haveOldBrightness = readInteger(kBrightness, oldBrightness);
+    const bool haveOldActual = readInteger(kActualBrightness,
+                                           oldActualBrightness);
+    pocketDiag("SYSFS_WRITE_BEGIN handler=%s reason=\"%s\" path=%s value=%d "
+               "before_bl_power=%s%d before_brightness=%s%d "
+               "before_actual_brightness=%s%d",
+               handler, reason, path, value,
+               haveOldPower ? "" : "unavailable/", oldPower,
+               haveOldBrightness ? "" : "unavailable/", oldBrightness,
+               haveOldActual ? "" : "unavailable/", oldActualBrightness);
+
+    errno = 0;
+    const bool written = writeInteger(path, value);
+    const int writeError = written ? 0 : errno;
+
+    int newPower = -1;
+    int newBrightness = -1;
+    int newActualBrightness = -1;
+    const bool haveNewPower = readInteger(kBacklightPower, newPower);
+    const bool haveNewBrightness = readInteger(kBrightness, newBrightness);
+    const bool haveNewActual = readInteger(kActualBrightness,
+                                           newActualBrightness);
+    pocketDiag("SYSFS_WRITE_END handler=%s reason=\"%s\" path=%s value=%d "
+               "result=%s errno=%d after_bl_power=%s%d "
+               "after_brightness=%s%d after_actual_brightness=%s%d",
+               handler, reason, path, value, written ? "ok" : "failed",
+               writeError, haveNewPower ? "" : "unavailable/", newPower,
+               haveNewBrightness ? "" : "unavailable/", newBrightness,
+               haveNewActual ? "" : "unavailable/", newActualBrightness);
+    errno = writeError;
+    return written;
 }
 
 int openJoystickOnce() {
@@ -245,13 +390,17 @@ int main(int argc, char** argv) {
     if (apply) {
         const int restoredBrightness = kiddos::brightnessPercentToHardware(
             brightnessPercent, hardwareMaximum);
-        if (!writeInteger(kBrightness, restoredBrightness)) {
+        if (!writeBacklightInteger(
+                kBrightness, restoredBrightness, "service-startup",
+                "restore persisted parent-limited logical brightness")) {
             std::fprintf(stderr,
                          "Cannot restore brightness at service startup: %s\n",
                          std::strerror(errno));
             return 1;
         }
-        if (!writeInteger(kBacklightPower, 0)) {
+        if (!writeBacklightInteger(
+                kBacklightPower, 0, "service-startup",
+                "unblank display after persisted brightness restore")) {
             std::fprintf(stderr,
                          "Cannot unblank display at service startup: %s\n",
                          std::strerror(errno));
@@ -302,12 +451,15 @@ int main(int argc, char** argv) {
     if (volume_ready) sendAudioState();
     (void)KiddosControl::sendUiMessage("POCKET 0");
 
-    auto writeHardwareBacklight = [&](int value, const char* reason) {
+    auto writeHardwareBacklight = [&](int value, const char* reason,
+                                      const char* handler) {
         if (!apply) {
-            std::printf("Backlight %d (%s; not written)\n", value, reason);
+            pocketDiag("SYSFS_WRITE_SKIPPED handler=%s reason=\"%s\" "
+                       "path=%s value=%d mode=observe-only",
+                       handler, reason, kBrightness, value);
             return true;
         }
-        if (!writeInteger(kBrightness, value)) {
+        if (!writeBacklightInteger(kBrightness, value, handler, reason)) {
             std::fprintf(stderr, "Backlight write failed: %s\n",
                          std::strerror(errno));
             return false;
@@ -316,16 +468,18 @@ int main(int argc, char** argv) {
         std::fflush(stdout);
         return true;
     };
-    auto writeBacklight = [&](int percent, const char* reason) {
+    auto writeBacklight = [&](int percent, const char* reason,
+                              const char* handler) {
         percent = std::min(percent, brightnessMaximumPercent);
         const int value = kiddos::brightnessPercentToHardware(
             percent, hardwareMaximum);
         if (!apply) {
-            std::printf("Backlight logical=%d%% maps to %d (%s; not written)\n",
-                        percent, value, reason);
+            pocketDiag("SYSFS_WRITE_SKIPPED handler=%s reason=\"%s\" "
+                       "path=%s logical_percent=%d value=%d mode=observe-only",
+                       handler, reason, kBrightness, percent, value);
             return true;
         }
-        if (!writeInteger(kBrightness, value)) {
+        if (!writeBacklightInteger(kBrightness, value, handler, reason)) {
             std::fprintf(stderr, "Backlight write failed: %s\n",
                          std::strerror(errno));
             return false;
@@ -336,13 +490,15 @@ int main(int argc, char** argv) {
         return true;
     };
 
-    auto setBacklightPower = [&](int value, const char* reason) {
+    auto setBacklightPower = [&](int value, const char* reason,
+                                 const char* handler) {
         if (!apply) {
-            std::printf("Backlight power=%d (%s; not written)\n", value,
-                        reason);
+            pocketDiag("SYSFS_WRITE_SKIPPED handler=%s reason=\"%s\" "
+                       "path=%s value=%d mode=observe-only",
+                       handler, reason, kBacklightPower, value);
             return true;
         }
-        if (!writeInteger(kBacklightPower, value)) {
+        if (!writeBacklightInteger(kBacklightPower, value, handler, reason)) {
             std::fprintf(stderr, "Backlight power write failed: %s\n",
                          std::strerror(errno));
             return false;
@@ -352,51 +508,111 @@ int main(int argc, char** argv) {
         return true;
     };
 
-    auto applyAction = [&](Action action) {
-        kiddos::applyMusicScreenTimeoutAction(
+    auto applyAction = [&](Action action, const char* handler) {
+        const bool applied = kiddos::applyMusicScreenTimeoutAction(
             action, pocketPolicy.pocketed(), brightnessPercent,
             [&](int value, const char* reason) {
-                writeHardwareBacklight(value, reason);
+                return writeHardwareBacklight(value, reason, handler);
+            },
+            [&](int value, const char* reason) {
+                return setBacklightPower(value, reason, handler);
             },
             [&](int percent, const char* reason) {
-                writeBacklight(percent, reason);
+                return writeBacklight(percent, reason, handler);
             });
+        if (!applied) {
+            timeout.actionFailed(action, Clock::now());
+            pocketDiag("SCREEN_TIMEOUT_ACTION_FAILED handler=%s action=%d",
+                       handler, static_cast<int>(action));
+            if (action == Action::TurnScreenOn) {
+                restorePending = true;
+                nextRestoreAttempt = Clock::now() + std::chrono::seconds(1);
+            }
+            return false;
+        }
+
+        timeout.actionSucceeded(action);
+        if (action == Action::TurnScreenOff) {
+            pocketPolicy.setPocketed(true);
+            homeGesture.reset();
+            (void)KiddosControl::sendUiMessage("POCKET 1");
+            pocketDiag("POCKET_STATE from=0 to=1 "
+                       "cause=music-inactivity-timeout result=success");
+        } else if (action == Action::TurnScreenOn) {
+            homeGesture.reset();
+            pocketPolicy.setPocketed(false);
+            (void)KiddosControl::sendUiMessage("POCKET 0");
+            pocketDiag("POCKET_STATE to=0 "
+                       "cause=music-screen-wake-or-session-end result=success");
+        }
+        return true;
     };
 
     auto enterPocket = [&]() {
-        if (!pocketPolicy.active() || pocketPolicy.pocketed())
+        if (!pocketPolicy.active() || pocketPolicy.pocketed()) {
+            pocketDiag("POCKET_TRANSITION_REJECTED cause=accepted-short-power-press "
+                       "active=%d pocketed=%d",
+                       pocketPolicy.active(), pocketPolicy.pocketed());
             return false;
+        }
+        pocketDiag("POCKET_TRANSITION_BEGIN from=0 to=1 "
+                   "cause=accepted-short-power-press");
         if (!KiddosControl::sendUiMessage("POCKET 1")) {
             std::fprintf(stderr,
                          "Cannot notify UI before entering Pocket Mode\n");
+            pocketDiag("POCKET_TRANSITION_FAILED from=0 to=1 "
+                       "cause=accepted-short-power-press stage=notify-ui");
             return false;
         }
-        if (!kiddos::requestMusicPocketDisplayOff(setBacklightPower)) {
+        if (!kiddos::requestMusicPocketDisplayOff(
+                [&](int value, const char* reason) {
+                    return setBacklightPower(value, reason, "enterPocket");
+                })) {
             (void)KiddosControl::sendUiMessage("POCKET 0");
+            pocketDiag("POCKET_TRANSITION_FAILED from=0 to=1 "
+                       "cause=accepted-short-power-press stage=bl_power-write");
             return false;
         }
         (void)timeout.physicalActivity(Clock::now());
         pocketPolicy.setPocketed(true);
+        homeGesture.reset();
         restorePending = false;
+        pocketDiag("POCKET_STATE from=0 to=1 "
+                   "cause=accepted-short-power-press result=success");
         std::puts("Music Pocket Mode enabled");
         return true;
     };
 
     auto restorePocketDisplay = [&](const char* reason) {
+        const bool wasPocketed = pocketPolicy.pocketed();
+        pocketDiag("DISPLAY_RESTORE_BEGIN pocketed=%d cause=\"%s\"",
+                   wasPocketed, reason);
         (void)timeout.physicalActivity(Clock::now());
-        if (!writeBacklight(brightnessPercent, reason))
+        if (!writeBacklight(brightnessPercent, reason,
+                            "restorePocketDisplay")) {
+            pocketDiag("DISPLAY_RESTORE_FAILED stage=brightness "
+                       "cause=\"%s\"", reason);
             return false;
-        if (!setBacklightPower(0, reason))
+        }
+        if (!setBacklightPower(0, reason, "restorePocketDisplay")) {
+            pocketDiag("DISPLAY_RESTORE_FAILED stage=bl_power "
+                       "cause=\"%s\"", reason);
             return false;
+        }
+        homeGesture.reset();
         pocketPolicy.setPocketed(false);
         restorePending = false;
         (void)KiddosControl::sendUiMessage("POCKET 0");
+        pocketDiag("POCKET_STATE from=%d to=0 cause=\"%s\" result=success",
+                   wasPocketed, reason);
         std::puts("Music Pocket Mode disabled; display restored");
         return true;
     };
 
     auto releasePowerKeySession = [&](const char* reason) {
         const bool wasPocketed = pocketPolicy.pocketed();
+        pocketDiag("POWER_KEY_SESSION_RELEASE cause=\"%s\" pocketed=%d",
+                   reason, wasPocketed);
         (void)pocketPolicy.endMusicSession();
         if (wasPocketed) {
             restorePending = true;
@@ -406,12 +622,17 @@ int main(int argc, char** argv) {
         releasePowerKeyEvents(powerKeyFd);
     };
 
-    auto endMusicPocketSession = [&]() {
+    auto endMusicPocketSession = [&](const char* cause) {
         const bool wasPocketed = pocketPolicy.pocketed();
+        pocketDiag("MUSIC_SESSION_END cause=\"%s\" active=%d pocketed=%d",
+                   cause, pocketPolicy.active(), wasPocketed);
         const Action inactivityAction = timeout.musicInactive();
         if (!wasPocketed)
-            applyAction(inactivityAction);
-        releasePowerKeySession("restore display after music session");
+            applyAction(inactivityAction, "music-session-end-timeout");
+        char restoreReason[128];
+        std::snprintf(restoreReason, sizeof(restoreReason),
+                      "restore display after music session: %s", cause);
+        releasePowerKeySession(restoreReason);
         if (powerActionPid > 0) {
             int status = 0;
             if (waitpid(powerActionPid, &status, WNOHANG) == powerActionPid)
@@ -419,9 +640,22 @@ int main(int argc, char** argv) {
         }
     };
 
-    auto physicalActivity = [&](int brightnessButton) {
-        if (pocketPolicy.pocketed())
+    auto physicalActivity = [&](int brightnessButton, const char* handler) {
+        const bool wasPocketed = pocketPolicy.pocketed();
+        const bool isJoystickNoise =
+            std::strcmp(handler, "joystick-button") == 0 ||
+            std::strcmp(handler, "joystick-axis") == 0;
+        if (!isJoystickNoise || brightnessButton >= 0)
+            pocketDiag("PHYSICAL_ACTIVITY handler=%s brightness_button=%d "
+                       "pocketed=%d",
+                       handler, brightnessButton, wasPocketed);
+        if (wasPocketed) {
+            if (!isJoystickNoise || brightnessButton >= 0)
+                pocketDiag("PHYSICAL_ACTIVITY_IGNORED handler=%s "
+                           "reason=pocketed",
+                           handler);
             return;
+        }
         const auto now = Clock::now();
         bool brightnessChanged = false;
 
@@ -451,9 +685,11 @@ int main(int argc, char** argv) {
 
         const Action action = timeout.physicalActivity(now);
         if (action != Action::None) {
-            applyAction(action);
-        } else if (brightnessChanged && !timeout.screenOff()) {
-            writeBacklight(brightnessPercent, "brightness button");
+            pocketDiag("SCREEN_TIMEOUT_ACTION handler=%s action=%d",
+                       handler, static_cast<int>(action));
+            applyAction(action, handler);
+        } else if (brightnessChanged && !timeout.screenSuppressed()) {
+            writeBacklight(brightnessPercent, "brightness button", handler);
         }
     };
 
@@ -464,19 +700,26 @@ int main(int argc, char** argv) {
             access(KiddosControl::kUiSocketPath, F_OK) != 0) {
             std::fprintf(stderr,
                          "UI control socket disappeared; ending music power session\n");
-            endMusicPocketSession();
+            endMusicPocketSession("ui-control-socket-disappeared");
         }
 
         if (timeout.active() && !pocketPolicy.active() &&
-            !pocketPolicy.pocketed() && !restorePending &&
             powerKeyFd < 0 && now >= nextPowerKeyAttempt) {
             powerKeyFd = openPowerKeyEvents();
             nextPowerKeyAttempt = now + std::chrono::seconds(1);
             if (powerKeyFd >= 0) {
                 pocketPolicy.beginMusicSession();
+                if (timeout.screenOff()) {
+                    pocketPolicy.setPocketed(true);
+                    homeGesture.reset();
+                }
                 powerKeyUnavailableLogged = false;
+                pocketDiag("MUSIC_SESSION_START cause=music-heartbeat "
+                           "power_key_claimed=1 pocketed=%d",
+                           pocketPolicy.pocketed());
                 std::puts("Music-session power-key handling enabled");
-                (void)KiddosControl::sendUiMessage("POCKET 0");
+                (void)KiddosControl::sendUiMessage(
+                    pocketPolicy.pocketed() ? "POCKET 1" : "POCKET 0");
             } else if (!powerKeyUnavailableLogged) {
                 std::fprintf(stderr,
                     "Music Pocket Mode unavailable: cannot claim %s input\n",
@@ -486,9 +729,9 @@ int main(int argc, char** argv) {
         }
 
         if (!timeout.active() && pocketPolicy.active())
-            endMusicPocketSession();
+            endMusicPocketSession("music-heartbeat-expired");
 
-        if (restorePending && pocketPolicy.pocketed() && now >= nextRestoreAttempt) {
+        if (restorePending && now >= nextRestoreAttempt) {
             if (!restorePocketDisplay("retry display restoration"))
                 nextRestoreAttempt = now + std::chrono::seconds(1);
         }
@@ -510,7 +753,9 @@ int main(int argc, char** argv) {
         }
 
         if (volume_ready && volume.poll()) {
-            physicalActivity(-1);
+            pocketDiag("INPUT_HANDLER handler=volume-rocker event=volume-change "
+                       "pocketed=%d", pocketPolicy.pocketed());
+            physicalActivity(-1, "volume-rocker");
             sendAudioState();
         }
 
@@ -571,6 +816,8 @@ int main(int argc, char** argv) {
                         timeout.heartbeat(messageTime);
                     } else {
                         timeout.musicActive(messageTime);
+                        pocketDiag("MUSIC_HEARTBEAT state=started "
+                                   "cause=MUSIC_ACTIVE");
                         std::puts("Music screen timeout enabled");
                     }
                     char pocketMessage[16];
@@ -579,7 +826,9 @@ int main(int argc, char** argv) {
                                   pocketPolicy.pocketed() ? 1 : 0);
                     (void)KiddosControl::sendUiMessage(pocketMessage);
                 } else if (std::strcmp(message, "MUSIC_INACTIVE") == 0) {
-                    endMusicPocketSession();
+                    pocketDiag("CONTROL_MESSAGE message=MUSIC_INACTIVE "
+                               "pocketed=%d", pocketPolicy.pocketed());
+                    endMusicPocketSession("music-inactive-message");
                     std::puts("Music screen timeout disabled");
                 } else if (std::strcmp(message, "RELOAD_AUDIO") == 0) {
                     if (volume_ready && volume.reloadSettings()) {
@@ -590,6 +839,10 @@ int main(int argc, char** argv) {
                             "Could not reload parent audio policy\n");
                     }
                 } else if (std::strcmp(message, "RELOAD_BRIGHTNESS") == 0) {
+                    pocketDiag("CONTROL_MESSAGE message=RELOAD_BRIGHTNESS "
+                               "pocketed=%d screen_suppressed=%d",
+                               pocketPolicy.pocketed(),
+                               timeout.screenSuppressed());
                     int maximum = brightnessMaximumPercent;
                     if (!brightnessLimitStore.loadOrDefault(maximum)) {
                         std::fprintf(stderr,
@@ -605,9 +858,18 @@ int main(int argc, char** argv) {
                             std::fprintf(stderr,
                                 "Could not persist clamped brightness setting\n");
                         if (kiddos::mayWriteBrightnessForLimitChange(
-                                pocketPolicy.pocketed(), timeout.screenOff()))
+                                pocketPolicy.pocketed(),
+                                timeout.screenSuppressed()))
                             writeBacklight(brightnessPercent,
-                                           "lowered parent brightness maximum");
+                                           "lowered parent brightness maximum",
+                                           "reload-brightness");
+                        else
+                            pocketDiag("BRIGHTNESS_WRITE_SKIPPED "
+                                       "handler=reload-brightness "
+                                       "reason=policy-protected-screen "
+                                       "pocketed=%d screen_suppressed=%d",
+                                       pocketPolicy.pocketed(),
+                                       timeout.screenSuppressed());
                     }
                     std::printf("Reloaded maximum brightness: %d%%\n",
                                 brightnessMaximumPercent);
@@ -650,9 +912,9 @@ int main(int argc, char** argv) {
                     if (event.type == JS_EVENT_BUTTON && event.value == 1) {
                         // The event interface owns brightness actions. Keep
                         // joystick activity only for display wake behavior.
-                        physicalActivity(-1);
+                        physicalActivity(-1, "joystick-button");
                     } else if (event.type == JS_EVENT_AXIS) {
-                        physicalActivity(-1);
+                        physicalActivity(-1, "joystick-axis");
                     }
                 }
 
@@ -682,18 +944,65 @@ int main(int argc, char** argv) {
                     if (event.type != EV_KEY) continue;
 
                     const auto eventTime = Clock::now();
-                    const bool suppressBrightness =
-                        homeGesture.observe(event.code, event.value, eventTime);
-                    if (!suppressBrightness && event.code == 708 &&
-                        event.value == 1)
-                        physicalActivity(16);
-                    else if (!suppressBrightness && event.code == 709 &&
-                             event.value == 1)
-                        physicalActivity(17);
-                    else if (event.code == 313 && event.value == 1 &&
-                             muteDebounce.acceptPress(eventTime)) {
-                        if (volume_ready && volume.toggleMute()) {
-                            physicalActivity(-1);
+                    const bool pocketed = pocketPolicy.pocketed();
+                    const bool isHomeGestureInput =
+                        event.code == KiddosControl::HomeGesturePolicy::
+                                          kBrightnessInward ||
+                        event.code == KiddosControl::HomeGesturePolicy::
+                                          kBrightnessUp ||
+                        event.code == KiddosControl::HomeGesturePolicy::
+                                          kBrightnessDown;
+                    const bool suppressBrightness = pocketed
+                        ? event.code == KiddosControl::HomeGesturePolicy::
+                                            kBrightnessUp ||
+                          event.code == KiddosControl::HomeGesturePolicy::
+                                            kBrightnessDown
+                        : homeGesture.observe(event.code, event.value,
+                                              eventTime);
+                    if (pocketed) {
+                        homeGesture.reset();
+                        if (event.code == KiddosControl::HomeGesturePolicy::
+                                              kBrightnessInward)
+                            pocketDiag("HOME_GESTURE_IGNORED cause=pocketed");
+                    }
+                    if (isHomeGestureInput ||
+                        event.code == 313) {
+                        pocketDiag("GAMEPAD_INPUT event_ts=%lld.%06ld "
+                                   "received_mono_ms=%lld code=%u value=%d "
+                                   "home_gesture_suppressed=%d "
+                                   "pocketed=%d",
+                                   static_cast<long long>(event.time.tv_sec),
+                                   static_cast<long>(event.time.tv_usec),
+                                   static_cast<long long>(
+                                       std::chrono::duration_cast<
+                                           std::chrono::milliseconds>(
+                                               eventTime.time_since_epoch())
+                                           .count()),
+                                   event.code, event.value, suppressBrightness,
+                                   pocketPolicy.pocketed());
+                    }
+
+                    if (!suppressBrightness &&
+                        event.code == KiddosControl::HomeGesturePolicy::
+                                          kBrightnessUp && event.value == 1) {
+                        physicalActivity(16, "brightness-rocker-up");
+                    } else if (!suppressBrightness &&
+                               event.code == KiddosControl::HomeGesturePolicy::
+                                                 kBrightnessDown &&
+                               event.value == 1) {
+                        physicalActivity(17, "brightness-rocker-down");
+                    } else if (event.code == 313 && event.value == 1) {
+                        const bool allowed =
+                            KiddosControl::MusicPocketPolicy::
+                                allowsMuteToggle(pocketPolicy.pocketed());
+                        const bool accepted = allowed &&
+                            muteDebounce.acceptPress(eventTime);
+                        pocketDiag("MUTE_INPUT allowed=%d accepted=%d "
+                                   "pocketed=%d",
+                                   allowed, accepted,
+                                   pocketPolicy.pocketed());
+                        if (accepted && volume_ready && volume.toggleMute()) {
+                            physicalActivity(-1, "mute-button");
                             sendAudioState();
                         }
                     }
@@ -727,8 +1036,13 @@ int main(int argc, char** argv) {
                     if (event.type != EV_KEY || event.code != KEY_POWER)
                         continue;
 
-                    const auto action = pocketPolicy.observePowerKey(
-                        event.value, Clock::now());
+                    const auto receivedAt = Clock::now();
+                    const auto observation =
+                        pocketPolicy.observePowerKeyDetailed(event.value,
+                                                            receivedAt);
+                    logPowerKeyEvent(event, receivedAt, observation,
+                                     pocketPolicy.pocketed());
+                    const auto action = observation.action;
                     if (action == KiddosControl::MusicPocketPolicy::Action::EnterPocket) {
                         if (!enterPocket())
                             std::fprintf(stderr,
@@ -751,9 +1065,20 @@ int main(int argc, char** argv) {
             }
         }
 
-        const auto powerAction = pocketPolicy.poll(Clock::now());
+        const auto powerPollTime = Clock::now();
+        const auto powerObservation =
+            pocketPolicy.pollPowerKeyDetailed(powerPollTime);
+        const auto powerAction = powerObservation.action;
         if (powerAction ==
             KiddosControl::MusicPocketPolicy::Action::RequestPowerAction) {
+            pocketDiag("KEY_POWER_HANDLER source=long-hold-poll "
+                       "decision=%s action=%s press_duration_ms=%lld "
+                       "pocketed=%d",
+                       powerKeyDecisionName(powerObservation.decision),
+                       powerActionName(powerAction),
+                       static_cast<long long>(
+                           powerObservation.pressDuration.count()),
+                       pocketPolicy.pocketed());
             if (!pocketPolicy.pocketed() ||
                 restorePocketDisplay("restore display before power action")) {
                 powerActionPid = requestConfiguredPowerAction();
@@ -766,17 +1091,22 @@ int main(int argc, char** argv) {
             }
         }
 
-        if (homeGesture.poll(Clock::now())) {
+        if (pocketPolicy.pocketed()) {
+            homeGesture.reset();
+        } else if (homeGesture.poll(Clock::now())) {
+            pocketDiag("INPUT_HANDLER handler=home-rocker-hold "
+                       "action=send-home-message pocketed=%d",
+                       pocketPolicy.pocketed());
             std::puts("Brightness inward hold: Home requested");
             (void)KiddosControl::sendUiMessage("HOME");
         }
 
-        applyAction(timeout.update(Clock::now()));
+        applyAction(timeout.update(Clock::now()), "music-screen-timeout");
         if (!timeout.active() && pocketPolicy.active())
-            endMusicPocketSession();
+            endMusicPocketSession("music-screen-timeout-expired");
     }
 
-    endMusicPocketSession();
+    endMusicPocketSession("hardware-service-loop-shutdown");
     releasePowerKeyEvents(powerKeyFd);
     if (joystickFd >= 0)
         close(joystickFd);
@@ -785,9 +1115,12 @@ int main(int argc, char** argv) {
 
     if (apply) {
         const bool brightnessRestored = writeBacklight(
-            brightnessPercent, "restore normal brightness at service shutdown");
+            brightnessPercent,
+            "restore normal brightness at service shutdown",
+            "service-shutdown");
         const bool displayUnblanked = brightnessRestored && setBacklightPower(
-            0, "restore display power at service shutdown");
+            0, "restore display power at service shutdown",
+            "service-shutdown");
         if (displayUnblanked) {
             pocketPolicy.resetAfterServiceRestart();
             restorePending = false;

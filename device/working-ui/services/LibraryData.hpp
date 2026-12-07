@@ -33,7 +33,6 @@ struct Experience {
     // stores only its presentation order; it is not an approval list.
     std::array<std::vector<std::string>, 4> collectionOrder{};
     bool musicShuffle = false;
-    bool musicRepeatPlaylist = true;
 };
 
 std::vector<Item> discover(const fs::path& romRoot, Category category,

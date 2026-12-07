@@ -98,7 +98,6 @@ bool MusicPlaybackController::refreshResources(UI& ui, bool updateArtwork) {
             (void)loadMusicArtwork(ui, playlist->artwork);
     }
     ui.musicShuffleEnabled = workflow_.shuffleEnabled();
-    ui.musicRepeatEnabled = workflow_.repeatPlaylistEnabled();
 
     const std::string title = track->title.empty()
         ? "Unknown track" : track->title;
@@ -165,10 +164,6 @@ bool MusicPlaybackController::togglePause(UI& ui) {
 }
 
 bool MusicPlaybackController::toggleShuffle() { return workflow_.toggleShuffle(); }
-
-bool MusicPlaybackController::toggleRepeatPlaylist() {
-    return workflow_.toggleRepeatPlaylist();
-}
 
 bool MusicPlaybackController::updateProgress(UI& ui) {
     if (ui.themedMusicResources != ui.themeIndex) {
@@ -245,17 +240,12 @@ int MusicPlaybackController::currentTrackIndex() const {
     return workflow_.currentTrackIndex();
 }
 
-void MusicPlaybackController::setLegacyPlaybackDefaults(
-    bool shuffle, bool repeatPlaylist) {
-    workflow_.setLegacyPlaybackDefaults(shuffle, repeatPlaylist);
+void MusicPlaybackController::setLegacyPlaybackDefaults(bool shuffle) {
+    workflow_.setLegacyPlaybackDefaults(shuffle);
 }
 
 bool MusicPlaybackController::shuffleEnabled() const {
     return workflow_.shuffleEnabled();
-}
-
-bool MusicPlaybackController::repeatPlaylistEnabled() const {
-    return workflow_.repeatPlaylistEnabled();
 }
 
 bool MusicPlaybackController::playing() const { return workflow_.playing(); }

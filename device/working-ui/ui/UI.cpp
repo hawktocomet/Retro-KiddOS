@@ -694,9 +694,9 @@ void applyUITheme(UI& ui, int themeIndex) {
             ui.musicTrackListIndices[slot] = -1;
         }
         constexpr const char* musicGlyphs[] = {
-            "X", "L", "A", "R", "Y", "START", "B"
+            "X", "L", "A", "R", "START", "B"
         };
-        for (int i = 0; i < 7; ++i)
+        for (int i = 0; i < 6; ++i)
             replace(ui.musicButtonGlyphs[i], ui.footerFont,
                     musicGlyphs[i], text);
         replace(ui.homeSubtitle, ui.footerFont,
@@ -857,7 +857,7 @@ void closeUI(UI& ui) {
         if (ui.musicTrackListImages[slot])
             SDL_DestroyTexture(ui.musicTrackListImages[slot]);
     }
-    for (int i = 0; i < 7; ++i) destroyText(ui.musicButtonGlyphs[i]);
+    for (int i = 0; i < 6; ++i) destroyText(ui.musicButtonGlyphs[i]);
     if (ui.musicArtwork) SDL_DestroyTexture(ui.musicArtwork);
     if (ui.brandingEmblem) SDL_DestroyTexture(ui.brandingEmblem);
     if (ui.homeSelectionFrame) SDL_DestroyTexture(ui.homeSelectionFrame);
@@ -1246,9 +1246,9 @@ bool openUI(UI& ui) {
         ui.musicTrackListNoArtwork[slot] = makeText(
             ui.renderer, ui.footerFont, "NO ART", muted);
     constexpr const char* musicGlyphs[] = {
-        "X", "L", "A", "R", "Y", "START", "B"
+        "X", "L", "A", "R", "START", "B"
     };
-    for (int i = 0; i < 7; ++i)
+    for (int i = 0; i < 6; ++i)
         ui.musicButtonGlyphs[i] = makeText(
             ui.renderer, ui.footerFont, musicGlyphs[i], white);
     ui.homeSubtitle = makeText(ui.renderer, ui.footerFont,

@@ -1,9 +1,11 @@
 # KiddOS Phase 5 — Media Manager Handoff
 
-**Status:** Product and configuration contract only; desktop utility is not
-implemented.
+**Status:** Product and configuration contract finalized; desktop utility is
+not implemented. Phase 4.5 is physically accepted and frozen. Phase 5 has not
+started and requires explicit owner authorization.
 **Updated:** December 6, 2026
-**Depends on:** Phase 4.25 Parent Center simplification and
+**Depends on:** Accepted Phase 4.25 Parent Center simplification, accepted
+Phase 4.5 music/Pocket Mode baseline, and
 [SD Card Data Contract v1](SD-CARD-DATA-CONTRACT-v1.md)
 
 ## Product boundary
@@ -48,15 +50,16 @@ sync. In particular, preserve `slots.conf`, `experience.conf`, music session
 state, game progress, native saves, assistance settings, restrictions, Wi-Fi
 preferences, PIN, theme, device identity, and all rollback artifacts.
 
-`experience.conf` V4 is the current handheld format. It stores, for Games,
+`experience.conf` V5 is the current handheld format. It stores, for Games,
 Movies, Music, and TV Shows in that fixed order:
 
 1. `D` (Direct Play) or `C` (Choose & Play).
 2. A count and that many quoted ROM-root-relative references in Choose & Play
    presentation order.
 
-The final line stores the legacy global music shuffle and repeat flags. There
-is no approval, hidden-content, platform-filter, or sorting-mode field. The
+The final line stores the music shuffle flag only. Playlists always loop; there
+is no repeat setting. There is no approval, hidden-content, platform-filter,
+or sorting-mode field. The
 Direct Play assignment remains in the first slot for its category in
 `slots.conf` (`KIDDOS_SLOTS_V1`). Do not infer a replacement assignment if the
 stored item is missing. Let Parent Center report that it is unavailable so the
@@ -73,13 +76,13 @@ Each playlist's `KIDDOS_MUSIC_STATE_V1` `.conf` record stores one last-session
 absolute track path and position. Its filename ID is the 64-bit FNV-1a hash of
 the canonical playlist directory path. It is not a per-track bookmark list.
 Reopening the playlist resumes that session; deliberate track changes start
-the selected track at zero. Per-playlist `.options` files separately retain
-shuffle and repeat choices. Content installation, artwork replacement, and
+the selected track at zero. Per-playlist `.options` files retain shuffle only.
+Legacy V1 options discard repeat during atomic upgrade to V2. Content installation, artwork replacement, and
 track metadata refresh must preserve these files and must not rewrite them as
 a side effect.
 
-Before migrating an old V1/V2/V3 experience file, KiddOS keeps
-`experience.conf.pre-v4` in the same configuration directory. Never overwrite
+Before migrating an old V1/V2/V3/V4 experience file, KiddOS keeps
+`experience.conf.pre-v5` in the same configuration directory. Never overwrite
 or delete this rollback copy as part of content sync. Migration does not
 rewrite `slots.conf` or game settings. See the data contract for the complete
 V3 compatibility behavior.
@@ -150,3 +153,17 @@ failure without claiming success.
   scope before transfer, and retain a recovery path for interrupted updates.
 - Physical acceptance remains with the product owner after the desktop tool
   and its file-safety behavior are implemented.
+
+## Readiness at Phase 4.5 closeout
+
+The handheld-side contracts needed to begin Phase 5 are recorded: validated
+media and artwork layouts, stable ROM-root-relative references,
+`experience.conf` V5, shuffle-only playlist options V2, the per-playlist
+listening-session checkpoint, identity/name/theme provisioning formats, and
+the narrow offline PIN-reset procedure. The accepted Blue reference uses the
+stock Linux kernel and the checksummed regulator-ownership Linux DTB
+correction; the Media Manager must not manage boot firmware. Preserve all
+existing content and device settings during synchronization. Desktop
+implementation, import and transfer safety, and Phase 5 automated and physical
+acceptance remain future work. This handoff marks Phase 5 ready for planning,
+not authorized or started.

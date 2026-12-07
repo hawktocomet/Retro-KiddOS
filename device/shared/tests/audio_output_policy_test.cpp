@@ -66,6 +66,15 @@ int main() {
           isOperation(capped.steps[3], OutputOperation::SetMixer, 136) &&
           isOperation(capped.steps[4], OutputOperation::VerifyMixer, 136));
 
+    Recorder cappedLive;
+    (void)applyOutputPlan(Settings{40, 15, false}, true,
+        [&](const OutputStep& step) { return cappedLive.execute(step); },
+        [&] { cappedLive.failSafe(); });
+    check("live mixer gain remains under the parent maximum without gating",
+          cappedLive.steps.size() == 2 &&
+          isOperation(cappedLive.steps[0], OutputOperation::SetMixer, 136) &&
+          isOperation(cappedLive.steps[1], OutputOperation::VerifyMixer, 136));
+
     Recorder muted;
     (void)applyOutputPlan(Settings{25, 40, true}, true,
         [&](const OutputStep& step) { return muted.execute(step); },
@@ -86,6 +95,10 @@ int main() {
         pathEnableAppeared |= step.operation == OutputOperation::EnablePath;
     check("volume adjustment does not reopen an already active route",
           !pathEnableAppeared);
+    check("live gain change leaves the shared audio guard open",
+          alreadyEnabled.steps.size() == 2 &&
+          isOperation(alreadyEnabled.steps[0], OutputOperation::SetMixer, 154) &&
+          isOperation(alreadyEnabled.steps[1], OutputOperation::VerifyMixer, 154));
 
     Recorder failure;
     failure.failAt = 2;  // The hardware route write fails after the guard is closed.
@@ -101,6 +114,8 @@ int main() {
         [&] { zero.failSafe(); });
     check("logical zero never releases the output guard",
           zero.steps.size() == 4 &&
+          isOperation(zero.steps[0], OutputOperation::MuteGuard, 1) &&
+          isOperation(zero.steps[1], OutputOperation::DisablePath, 0) &&
           zero.steps.back().operation == OutputOperation::VerifyMixer);
 
     return failures == 0 ? 0 : 1;

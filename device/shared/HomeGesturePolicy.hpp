@@ -18,6 +18,16 @@ public:
     static constexpr std::uint16_t kBrightnessUp = 708;
     static constexpr std::uint16_t kBrightnessDown = 709;
 
+    void reset() noexcept {
+        pressed_ = false;
+        pending_ = false;
+        canceled_ = false;
+        haveDirection_ = false;
+        pressedAt_ = TimePoint{};
+        dueAt_ = TimePoint{};
+        lastDirection_ = TimePoint{};
+    }
+
     bool observe(std::uint16_t code, int value, TimePoint now) noexcept {
         if (code == kBrightnessInward) {
             if (value == 1 && !pressed_) {

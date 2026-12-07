@@ -75,6 +75,20 @@ int main() {
           !valueRepeat.poll(base + 1400ms) &&
           valueRepeat.poll(base + 1500ms));
 
+    Policy lockedPending;
+    lockedPending.observe(312, 1, base);
+    lockedPending.observe(312, 0, base + 1200ms);
+    lockedPending.reset();
+    check("pocket lock cancels an already pending Home exit",
+          !lockedPending.poll(base + 2s));
+
+    Policy lockedHeld;
+    lockedHeld.observe(312, 1, base);
+    lockedHeld.reset();
+    lockedHeld.observe(312, 0, base + 2s);
+    check("unlock release cannot complete a Home hold started while locked",
+          !lockedHeld.poll(base + 3s));
+
     KiddosControl::MuteDebouncePolicy mute;
     check("first mute press is accepted", mute.acceptPress(base));
     check("bounce inside debounce interval is ignored",

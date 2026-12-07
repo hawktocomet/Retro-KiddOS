@@ -24,6 +24,18 @@ int main() {
     using Policy = KiddosInput::DoubleChordPolicy;
     using namespace std::chrono;
 
+    KiddosInput::PocketChordInputGate pocketGate;
+    pocketGate.setLocked(true);
+    check(pocketGate.shouldDiscardEvents(true),
+          "pocket lock consumes chord input");
+    check(pocketGate.shouldDiscardEvents(true),
+          "chord stays consumed for the full pocket lock");
+    pocketGate.setLocked(false);
+    check(pocketGate.shouldDiscardEvents(true),
+          "first unlocked poll drains presses buffered while locked");
+    check(!pocketGate.shouldDiscardEvents(true),
+          "fresh chord input is accepted after the unlock drain");
+
     Policy policy;
     const auto start = Policy::Clock::time_point{};
 

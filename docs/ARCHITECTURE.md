@@ -28,7 +28,7 @@ volume, mute, brightness, and the Home hold.
 | `app/ParentCenter.cpp` | Category modes, Direct Play selection and collection ordering, per-game progress and assistance, volume/brightness limits, themes, and settings persistence |
 | `input/Input.hpp` | Physical joystick-button IDs to semantic actions; Parent Center submenu entry uses A, while X/Y retain their separate music actions in Now Playing |
 | `navigation/CollectionGrid.hpp` | Four-item collection pages, edge paging, clamping and incomplete-page behavior |
-| `services/LibraryData.cpp` | Safe SD catalog discovery, artwork eligibility, slot/experience configuration, V1/V2/V3-to-V4 migration, TV season enumeration |
+| `services/LibraryData.cpp` | Safe SD catalog discovery, artwork eligibility, slot/experience configuration, V1–V5 migration, TV season enumeration |
 | `services/GamePlatform.hpp` | Seven supported platform groups, folder-authoritative extensions, preferred core candidates and Kid Mode profile selection |
 | `services/GameCatalog.cpp` | Loads the active Direct Play item or every valid installed game in collection order |
 | `services/GameLauncher.cpp` | Runtime core selection, isolated RetroArch profile, controller exit handling, progress-state and ROM-matched assistance launch policy |
@@ -56,12 +56,12 @@ installed item in collection order and presents four items per page. Child
 navigation has no file browser, search, sort, or platform filters.
 
 `slots.conf` remains backward compatible and holds Direct Play references.
-`experience.conf` V4 stores, independently for each category, the Direct/Choose
+`experience.conf` V5 stores, independently for each category, the Direct/Choose
 mode and collection order; legacy music options still seed playlists that do
-not yet have player preferences. V1/V2/V3 migration preserves prior ordering
+not yet have player preferences. V1–V4 migration preserves prior ordering
 where possible, appends all other valid installed items deterministically, and
-leaves Direct Play assignments in `slots.conf`. Existing V1–V3 files receive a
-`.pre-v4` rollback copy before migration. New valid installs append to the
+leaves Direct Play assignments in `slots.conf`. Existing V1–V4 files receive a
+`.pre-v5` rollback copy before migration. New valid installs append to the
 existing collection order. There is no handheld approval state. Catalog
 refresh watches both files. See
 [SD Card Data Contract v1](SD-CARD-DATA-CONTRACT-v1.md) for exact folders and
@@ -98,14 +98,21 @@ the backlight `bl_power` interface while keeping the logical brightness
 setting separate. Restoration writes the current parent-limited brightness
 before unblanking. While pocketed, music timeout and brightness-limit updates
 do not write the backlight brightness attribute, so they cannot undo the
-power-off request. The UI filters face and D-pad controls while pocketed but
-retains L/R; the hardware service continues to handle volume, mute, and Home.
+power-off request. Ordinary inputs do not wake the display: the UI filters
+face/D-pad/START/SELECT while retaining L/R; the hardware service continues to
+handle volume and ignores the inward mute toggle. The Home rocker gesture and
+START+SELECT exit chord are suppressed while pocket locked. Their pending state
+is cleared on lock, and queued chord input is drained on unlock before fresh
+chords are accepted. A short power press wakes and resets the inactivity timer.
 On music exit, UI socket loss, service shutdown, or session-lease expiry, the
 service restores display power and releases the power-key grab. Startup also
 restores the persisted brightness and unblanks the display after an unclean
-service failure. Physical validation of switch timing and the display's actual
-off state remains an owner acceptance check; automated policy coverage does
-not establish those hardware behaviors.
+service failure. The owner passed all 18 Phase 4.5 checks and the six final
+pocket-lock checks on Blue with the original stock kernel and corrected Linux
+DTB. This includes uninterrupted volume adjustment and pocketed mute
+suppression; both Home-rocker and START+SELECT exits are blocked while pocket
+locked, then work after power-button unlock. The complete accepted baseline is
+frozen in the Phase 4.5 handoff.
 
 Wi-Fi settings stay in the Parent Center. ConnMan retains saved credentials;
 disabling Wi-Fi changes the radio preference only. Release provisioning seeds
@@ -165,7 +172,7 @@ kept. Kid Mode enables RetroArch's SRAM overwrite guard.
 ## Music and video
 
 Now Playing is artwork-first, with per-track artwork, title and available
-artist/album information, progress/time, track count, shuffle/repeat state, and
+artist/album information, progress/time, track count, shuffle state, and
 controller hints. Track Selection uses a five-row vertical artwork list that
 follows the accepted Parent Center row geometry and scroll conventions. Each
 row shows title, artist, artwork, a selection highlight, and a separate play
@@ -178,28 +185,34 @@ are inactive in this screen, while L/R remain previous/next. Textures are
 cached and progress is refreshed once per second. A playlist has one listening
 session checkpoint (`KIDDOS_MUSIC_STATE_V1`): the last active track path and
 position. Reopening a playlist may resume that pair; explicit selection,
-previous/next, shuffle, natural progression, and repeat start destination
-tracks at zero. Pause/resume continues the current player position. Existing
-V1 checkpoint files remain readable and are not migrated or rewritten merely
-to change this interpretation. Shuffle/repeat preferences remain in their
-separate per-playlist options file and resolve after track reorder. Shuffle
-defaults off and repeat-all defaults on.
+previous/next, shuffle, and natural progression start destination tracks at
+zero. Pause/resume continues the current player position. Existing V1
+checkpoint files remain readable and are not migrated or rewritten merely to
+change this interpretation. Shuffle preference remains in its separate
+per-playlist options file and resolves after track reorder. Shuffle defaults
+off; playlists always loop.
 D-pad Left/Right do not control music; manual music seeking was removed. Movie
 and TV seek controls remain unchanged.
 
 The 4.5A Now Playing screen reserves separate title and artist regions and fits
-rendered text inside each region. Its six control groups use conventional
-shuffle, previous, play/pause, next, repeat, and track-selection icons with
-physical button glyphs; active shuffle/repeat have highlighted states. Shuffle
-and repeat use lightweight SDL paths based on Lucide geometry. Their ISC notice
-is deployed alongside the UI assets. The Track Selection screen uses a clipped,
+rendered text inside each region. Its five evenly spaced control groups are
+shuffle, previous, play/pause, next, and track selection, labeled with X, L,
+A, R, and START. Shuffle uses a lightweight SDL icon; previous/next are clear
+track-skip controls. The Track Selection screen uses a clipped,
 smoothly scrolling five-row list instead of grid pagination. B is inert in Now
 Playing and returns from Track Selection without changing the selected track.
-Music Pocket Mode remains
-deferred: device power-key short/long event behavior and writable `bl_power`
-semantics have not been confirmed against Blue, so the power key remains under
-the existing logind policy and no screen-off mode was deployed. Only existing
-automatic dimming is active.
+Music Pocket Mode uses the verified LDO1 supply handoff in the Linux DTB:
+`vcc_bl` is owned by pwm-backlight, so the stock backlight driver's
+`bl_power=4` operation switches the physical backlight supply off. This
+preserves logical brightness. During music, the hardware service dims to its
+minimum after 10 seconds and powers off/locks after 15 seconds. Short power
+press toggles pocket state; long hold follows the configured power action.
+Normal brightness restoration is parent-limit clamped. The owner first
+observed repeated physical off/on cycles with the corrected DTB and experimental
+kernel, then physically accepted normal brightness and repeated backlight
+off/on behavior on the original stock kernel with the same corrected DTB. This
+is the frozen Phase 4.5 pairing; its exact checksums and offline rollback
+procedure are recorded in the Phase 4.5 handoff.
 
 The video engine and its MPV configuration were not redesigned. Movie and TV
 pause, seek, resume, L/R episode controls, guarded ALSA output, and hardware

@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -48,6 +49,31 @@ fs::path bookmarkPath(const KiddosMusicPlaylist& playlist) {
 
 fs::path optionsPath(const KiddosMusicPlaylist& playlist) {
     return stateDirectory() / (stableId(playlist.path) + ".options");
+}
+
+bool writePlaybackOptions(const fs::path& target, bool shuffle) {
+    std::error_code error;
+    fs::create_directories(target.parent_path(), error);
+    if (error) return false;
+    fs::path temporary = target;
+    temporary += ".tmp";
+    {
+        std::ofstream output(temporary, std::ios::trunc);
+        if (!output) return false;
+        output << "KIDDOS_MUSIC_OPTIONS_V2\n" << (shuffle ? '1' : '0')
+               << '\n';
+        if (!output) {
+            output.close();
+            fs::remove(temporary, error);
+            return false;
+        }
+    }
+    fs::rename(temporary, target, error);
+    if (error) {
+        fs::remove(temporary, error);
+        return false;
+    }
+    return true;
 }
 
 bool readBookmark(const KiddosMusicPlaylist& playlist, Bookmark& bookmark) {
@@ -110,8 +136,7 @@ bool MusicWorkflow::restoreCurrentTrack() {
 
             currentPlaylist_ = static_cast<int>(playlistIndex);
             currentTrack_ = static_cast<int>(trackIndex);
-            (void)loadPlaybackOptions(currentPlaylist_, shuffle_,
-                                      repeatPlaylist_);
+            (void)loadPlaybackOptions(currentPlaylist_, shuffle_);
             buildOrder(currentPlaylist_, currentTrack_);
             updatePlaybackState();
             return true;
@@ -182,15 +207,13 @@ bool MusicWorkflow::startTrack(int playlistIndex, int trackIndex,
         return false;
 
     bool nextShuffle = shuffle_;
-    bool nextRepeat = repeatPlaylist_;
     if (reloadOptions || playlistIndex != currentPlaylist_)
-        (void)loadPlaybackOptions(playlistIndex, nextShuffle, nextRepeat);
+        (void)loadPlaybackOptions(playlistIndex, nextShuffle);
 
     const auto& selectedTrack = playlist.tracks[static_cast<std::size_t>(trackIndex)];
     if (!launchMusic(selectedTrack, startPositionSeconds)) return false;
 
     shuffle_ = nextShuffle;
-    repeatPlaylist_ = nextRepeat;
 
     if (playlistIndex != currentPlaylist_ || playbackOrder_.empty())
         buildOrder(playlistIndex, trackIndex);
@@ -229,7 +252,6 @@ bool MusicWorkflow::moveTrack(int direction) {
 
     int next = playbackOrderCursor_ + (direction < 0 ? -1 : 1);
     if (next < 0 || next >= static_cast<int>(playbackOrder_.size())) {
-        if (!repeatPlaylist_) return false;
         next = next < 0 ? static_cast<int>(playbackOrder_.size()) - 1 : 0;
     }
     return playTrack(currentPlaylist_,
@@ -263,10 +285,8 @@ bool MusicWorkflow::updatePlaybackState() {
     return true;
 }
 
-void MusicWorkflow::setLegacyPlaybackDefaults(
-    bool shuffle, bool repeatPlaylist) {
+void MusicWorkflow::setLegacyPlaybackDefaults(bool shuffle) {
     legacyShuffle_ = shuffle;
-    legacyRepeatPlaylist_ = repeatPlaylist;
 }
 
 bool MusicWorkflow::toggleShuffle() {
@@ -277,16 +297,6 @@ bool MusicWorkflow::toggleShuffle() {
         return false;
     }
     if (currentTrack_ >= 0) buildOrder(currentPlaylist_, currentTrack_);
-    return true;
-}
-
-bool MusicWorkflow::toggleRepeatPlaylist() {
-    if (!currentPlaylist()) return false;
-    repeatPlaylist_ = !repeatPlaylist_;
-    if (!savePlaybackOptions()) {
-        repeatPlaylist_ = !repeatPlaylist_;
-        return false;
-    }
     return true;
 }
 
@@ -339,8 +349,8 @@ void MusicWorkflow::clearResumeBookmark(int playlistIndex) const {
                 error);
 }
 
-bool MusicWorkflow::loadPlaybackOptions(
-    int playlistIndex, bool& shuffle, bool& repeatPlaylist) const {
+bool MusicWorkflow::loadPlaybackOptions(int playlistIndex,
+                                        bool& shuffle) const {
     const auto& playlists = musicPlaylists();
     if (playlistIndex < 0 || playlistIndex >= static_cast<int>(playlists.size()))
         return false;
@@ -348,47 +358,44 @@ bool MusicWorkflow::loadPlaybackOptions(
         playlists[static_cast<std::size_t>(playlistIndex)]));
     std::string magic;
     char loadedShuffle = '\0';
-    char loadedRepeat = '\0';
-    if (!std::getline(input, magic) || magic != "KIDDOS_MUSIC_OPTIONS_V1" ||
-        !(input >> loadedShuffle >> loadedRepeat) ||
-        (loadedShuffle != '0' && loadedShuffle != '1') ||
-        (loadedRepeat != '0' && loadedRepeat != '1')) {
+    if (!std::getline(input, magic) ||
+        (magic != "KIDDOS_MUSIC_OPTIONS_V1" &&
+         magic != "KIDDOS_MUSIC_OPTIONS_V2") ||
+        !(input >> loadedShuffle) ||
+        (loadedShuffle != '0' && loadedShuffle != '1')) {
         shuffle = legacyShuffle_;
-        repeatPlaylist = legacyRepeatPlaylist_;
         return false;
     }
+    if (magic == "KIDDOS_MUSIC_OPTIONS_V1") {
+        char ignoredLegacyRepeat = '\0';
+        if (!(input >> ignoredLegacyRepeat) ||
+            (ignoredLegacyRepeat != '0' && ignoredLegacyRepeat != '1')) {
+            shuffle = legacyShuffle_;
+            return false;
+        }
+        const fs::path legacyPath = optionsPath(
+            playlists[static_cast<std::size_t>(playlistIndex)]);
+        fs::path backup = legacyPath;
+        backup += ".pre-v2";
+        std::error_code backupError;
+        if (!fs::exists(backup, backupError) && !backupError)
+            fs::copy_file(legacyPath, backup,
+                          fs::copy_options::none, backupError);
+        if (backupError ||
+            !writePlaybackOptions(legacyPath, loadedShuffle == '1')) {
+            std::fprintf(stderr,
+                "Could not migrate legacy music options for playlist: %s\n",
+                playlists[static_cast<std::size_t>(playlistIndex)].title.c_str());
+        }
+    }
     shuffle = loadedShuffle == '1';
-    repeatPlaylist = loadedRepeat == '1';
     return true;
 }
 
 bool MusicWorkflow::savePlaybackOptions() const {
     const auto* playlist = currentPlaylist();
     if (!playlist) return false;
-    const fs::path target = optionsPath(*playlist);
-    std::error_code error;
-    fs::create_directories(target.parent_path(), error);
-    if (error) return false;
-    fs::path temporary = target;
-    temporary += ".tmp";
-    {
-        std::ofstream output(temporary, std::ios::trunc);
-        if (!output) return false;
-        output << "KIDDOS_MUSIC_OPTIONS_V1\n"
-               << (shuffle_ ? '1' : '0') << ' '
-               << (repeatPlaylist_ ? '1' : '0') << '\n';
-        if (!output) {
-            output.close();
-            fs::remove(temporary, error);
-            return false;
-        }
-    }
-    fs::rename(temporary, target, error);
-    if (error) {
-        fs::remove(temporary, error);
-        return false;
-    }
-    return true;
+    return writePlaybackOptions(optionsPath(*playlist), shuffle_);
 }
 
 bool MusicWorkflow::buildOrder(int playlistIndex, int firstTrack) {

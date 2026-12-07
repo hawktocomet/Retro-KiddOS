@@ -39,8 +39,8 @@ parent resets that resume point.
 
 ## Dedicated music player
 
-- Now Playing: A plays/pauses; B has no action; X toggles shuffle; Y toggles
-  playlist repeat; START opens Track Selection. The D-pad does not seek.
+- Now Playing: A plays/pauses; B and Y have no music action; X toggles shuffle;
+  START opens Track Selection. The D-pad does not seek.
 - Now Playing and Track Selection: L/R select the previous/next playing track.
 - Track Selection is a vertical artwork list. Up/Down navigates; A selects and
   starts that track from the beginning; B returns to Now Playing without
@@ -48,16 +48,20 @@ parent resets that resume point.
 - The Home rocker inward hold and the deliberate legacy exit chord stop music
   and return Home. B does not exit Now Playing.
 - Hardware volume, mute, brightness, and Home controls remain owned by KiddOS.
-- Shuffle is off and whole-playlist repeat is on by default; each playlist
-  remembers its own settings in KiddOS music state. Existing global music
-  options seed a playlist that has no saved player preferences. Repeat off
-  returns Home when the playlist ends.
-- During an active music session, a brief power-switch press toggles Pocket
-  Mode. It uses the backlight power control while playback continues. L/R,
-  volume, mute, and the Home rocker remain active; face buttons and D-pad are
-  ignored and do not wake the display. A 1.5-second hold invokes the observed
-  logind suspend action. Outside music, normal logind power handling is
-  unchanged. Physical Pocket Mode acceptance remains pending.
+- Shuffle is off by default and remains a per-playlist preference. Playlists
+  always loop in order or through the shuffled sequence; repeat is not shown,
+  configurable, or persisted. Legacy repeat flags are discarded during
+  configuration migration.
+- During music, inactivity dims the screen after 10 seconds and powers off the
+  backlight and locks ordinary controls after 15 seconds. A short power press
+  toggles Pocket Mode; a 1.5-second hold invokes the configured system power
+  action. L/R and volume adjustment remain active while pocketed; inward
+  rocker mute/unmute is ignored. The Home rocker hold and START+SELECT exit
+  chord are disabled until a short power press unlocks Pocket Mode. Locked
+  button input and pending gestures are discarded; face buttons, D-pad, START,
+  and SELECT otherwise remain ignored without waking the screen. Waking restores
+  the parent-limited brightness and restarts the inactivity timer. Outside
+  music, normal system power handling is unchanged.
 
 ## System menu
 

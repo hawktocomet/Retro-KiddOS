@@ -1,7 +1,7 @@
 # Retro KiddOS Product & Technical Roadmap
 
 **Status:** Living design document  
-**Last consolidated:** December 5, 2026
+**Last consolidated:** December 6, 2026
 **Scope:** Historical product decisions discussed November 16–20, 2026, with approved future requirements added December 5, 2026
 
 **Supersession note (December 5, 2026):** For the Christmas 2026 release, the
@@ -15,11 +15,25 @@ instructions.
 
 ## Phase 4 requirements and Phase 4.25 correction — December 5, 2026
 
-These approved requirements have a Phase 4 implementation deployed to Blue.
-The implementation, automated checks, deployment evidence, and owner physical
-acceptance checklist are recorded in
-[PHASE4-HANDOFF.md](PHASE4-HANDOFF.md). Owner physical acceptance remains
-pending; deployment does not mean the device experience has been accepted.
+These requirements were implemented, deployed to Blue, and physically accepted
+by the owner. The implementation and evidence are recorded in
+[PHASE4-HANDOFF.md](PHASE4-HANDOFF.md).
+
+## Christmas 2026 closeout — Phase 4.5 — December 6, 2026
+
+Phase 4.5 is complete and frozen after physical acceptance on Blue. Its final
+music and automatic Pocket Mode behavior, including the six pocket-lock
+checks, is recorded in [PHASE4.5-HANDOFF.md](PHASE4.5-HANDOFF.md). The proven
+backlight solution uses the stock Linux kernel with the accepted Linux DTB
+LDO1 regulator ownership correction; the exact artifact, checksum, build
+procedure, compatibility record, and offline rollback are preserved there.
+The latest accepted UI and hardware-service artifacts are installed on Blue.
+
+Phase 5 is the next product workstream. Its Media Manager contract and
+readiness requirements are finalized in
+[PHASE5-MEDIA-MANAGER-HANDOFF.md](PHASE5-MEDIA-MANAGER-HANDOFF.md), but
+implementation has not started and still requires explicit owner authorization.
+No release image has been built, and Purple and Green have not been touched.
 
 ### Phase 4 — Parent Center
 
@@ -398,6 +412,12 @@ The following records the state documented during the earlier device-first devel
 The current frontend is a working prototype validated on one blue device. Do not assume its startup hook or deployment procedure is ready for the other devices without reviewing device paths and recovery steps.
 
 ## 9. Priorities and deferred work
+
+This section preserves priorities from the earlier prototype period. For the
+Christmas 2026 release, the closeout and next-workstream status above supersede
+it: music and Pocket Mode are accepted, Phase 4.5 is frozen, and the finalized
+Phase 5 Media Manager handoff is the next work item, subject to owner
+authorization.
 
 ### Immediate KiddOS priority
 
