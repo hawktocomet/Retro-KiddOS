@@ -27,3 +27,6 @@
 - 5B in progress. Build a standalone local application and test with generated inputs. Physical writes, firmware builds, and deployment are excluded.
 
 - 5B tested: source references, duplicate import, database reopen, membership rollback, and Qt startup. Credentialed metadata deferred; local sidecar art and manual edits implemented.
+
+- 5B foundation pushed at 85c5ae6.
+- 5C implemented provisional FFmpeg policy and immutable cache, background import preparation, retry and error reporting. Python unittest with generated fixtures passed 4 tests (conversion, direct, remux, cache reuse, audio, corrupt/invalid output and DB checks). Physical profile stays pending.

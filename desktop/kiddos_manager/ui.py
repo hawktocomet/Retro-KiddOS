@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 
 from .artwork import find_sidecar, store_image
 from .library import Library
+from .prepare import Processor
 
 LABELS = {"game": "Games", "movie": "Movies", "track": "Music", "episode": "TV Shows"}
 
@@ -22,9 +23,10 @@ class MainWindow(QMainWindow):
     task_done = Signal(object)
     task_progress = Signal(str)
 
-    def __init__(self, library):
+    def __init__(self, library, processor=None):
         super().__init__()
         self.library = library
+        self.processor = processor or Processor()
         self.pool = ThreadPoolExecutor(max_workers=1)
         self.busy = False
         self.setWindowTitle("KiddOS Media Manager")
@@ -63,6 +65,9 @@ class MainWindow(QMainWindow):
         right.addWidget(self.details)
         self.button(right, "Edit title", self.edit_title)
         self.button(right, "Replace artwork", self.replace_artwork)
+        self.button(right, "Retry preparation", self.retry)
+        self.storage = QLabel()
+        right.addWidget(self.storage)
         right.addStretch()
         layout = QHBoxLayout(self.library_page)
         layout.addLayout(left, 2)
@@ -77,6 +82,8 @@ class MainWindow(QMainWindow):
         """)
         self.task_done.connect(self.finish)
         self.task_progress.connect(self.statusBar().showMessage)
+        self.library.execute("""UPDATE item SET status='error',detail='Preparation interrupted. Retry this item.'
+                                WHERE status='working'""")
         self.refresh()
 
     def button(self, layout, label, step):
@@ -109,6 +116,8 @@ class MainWindow(QMainWindow):
         self.activity_page.clear()
         for row in self.library.rows("SELECT * FROM activity ORDER BY id DESC LIMIT 500"):
             self.activity_page.addItem(f'{row["time"]}  {row["operation"]}  {row["message"]}')
+        cached_bytes = sum(path.stat().st_size for path in self.library.cache.iterdir() if path.is_file())
+        self.storage.setText(f"Prepared cache: {cached_bytes / 2**20:,.1f} MiB")
         self.preview()
 
     def preview(self, *_):
@@ -170,12 +179,32 @@ class MainWindow(QMainWindow):
                     added += 1
                     image = find_sidecar(path)
                     if image:
-                        store_image(self.library, item, image)
+                        try:
+                            store_image(self.library, item, image)
+                        except (OSError, ValueError) as error:
+                            self.library.log("Artwork", f"{path.name}: {error}")
+                    if kind != "game":
+                        self.prepare_item(item)
                 except (OSError, ValueError) as error:
                     self.library.log("Import", f"{path.name}: {error}")
             self.library.log("Import", f"{added} items added")
 
         self.submit("Import", work)
+
+    def prepare_item(self, item_id):
+        row = self.library.item(item_id)
+        self.task_progress.emit(f'Preparing {row["title"]}')
+        try:
+            self.processor.prepare(self.library, item_id)
+        except (OSError, ValueError, KeyError) as error:
+            self.library.log("Preparation failed", f'{row["title"]}: {error}')
+        else:
+            self.library.log("Preparation verified", self.library.item(item_id)["detail"])
+
+    def retry(self):
+        row = self.current()
+        if row and row["kind"] in {"movie", "track", "episode"}:
+            self.submit("Preparation", lambda: self.prepare_item(row["id"]))
 
     def submit(self, label, work):
         if self.busy:
@@ -210,6 +239,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--library", type=Path)
     parser.add_argument("--smoke", action="store_true")
+    parser.add_argument("--ffmpeg", type=Path)
     args = parser.parse_args()
     app = QApplication([sys.argv[0]])
     settings = QSettings("KiddOS", "Media Manager")
@@ -228,7 +258,7 @@ def main():
         library = Library(root)
         if not args.smoke:
             settings.setValue("library", str(root))
-        window = MainWindow(library)
+        window = MainWindow(library, Processor(args.ffmpeg))
         window.show()
         if args.smoke:
             QTimer.singleShot(200, window.close)

@@ -1,0 +1,69 @@
+import os
+from pathlib import Path
+from shutil import copyfile
+from tempfile import TemporaryDirectory
+import unittest
+
+from kiddos_manager.library import Library, digest
+from kiddos_manager.prepare import Processor, choose
+
+
+@unittest.skipUnless(os.environ.get("KIDDOS_TEST_FFMPEG"), "Set KIDDOS_TEST_FFMPEG")
+class PreparationTests(unittest.TestCase):
+    def test_conversion_reuse_direct_and_failures(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            library = Library(root / "library")
+            processor = Processor(os.environ["KIDDOS_TEST_FFMPEG"])
+            original = root / "Synthetic video.mkv"
+            processor.run("ffmpeg", ["-v", "error", "-f", "lavfi", "-i",
+                          "testsrc2=size=800x450:rate=30", "-f", "lavfi", "-i",
+                          "sine=sample_rate=48000", "-t", "1", "-c:v", "ffv1",
+                          "-c:a", "pcm_s16le", original], 30)
+            expected = digest(original)
+            first, _ = library.import_file("movie", original)
+            processor.prepare(library, first)
+            row = library.item(first)
+            self.assertEqual(row["status"], "candidate")
+            output = library.cache / row["prepared"]
+            self.assertEqual(digest(output), row["output_hash"])
+            self.assertEqual(digest(original), expected)
+
+            duplicate = root / "Other source.mkv"
+            copyfile(original, duplicate)
+            second, _ = library.import_file("movie", duplicate)
+            processor.prepare(library, second)
+            self.assertEqual(library.item(second)["prepared"], row["prepared"])
+
+            direct = root / "Compatible.mp4"
+            copyfile(output, direct)
+            third, _ = library.import_file("movie", direct)
+            processor.prepare(library, third)
+            self.assertIsNone(library.item(third)["prepared"])
+
+            remux = root / "Wrong container.mkv"
+            copyfile(output, remux)
+            self.assertEqual(choose("movie", ".mkv", processor.probe(remux)).mode, "remux")
+            fourth, _ = library.import_file("movie", remux)
+            processor.prepare(library, fourth)
+            self.assertIn("-remux.mp4", library.item(fourth)["prepared"])
+
+            direct.write_bytes(b"invalid")
+            with self.assertRaises(ValueError):
+                processor.prepare(library, third)
+            self.assertEqual(library.item(third)["status"], "error")
+            output.write_bytes(b"corrupt cache")
+            with self.assertRaisesRegex(ValueError, "checksum mismatch"):
+                processor.prepare(library, second)
+
+    def test_audio_conversion(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            library = Library(root / "library")
+            processor = Processor(os.environ["KIDDOS_TEST_FFMPEG"])
+            wave = root / "Synthetic audio.wav"
+            processor.run("ffmpeg", ["-v", "error", "-f", "lavfi", "-i",
+                          "sine=sample_rate=48000", "-t", "1", wave], 30)
+            track, _ = library.import_file("track", wave)
+            processor.prepare(library, track)
+            self.assertTrue(library.item(track)["prepared"].endswith("-audio.m4a"))

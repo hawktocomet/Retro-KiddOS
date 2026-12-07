@@ -2,7 +2,7 @@
 from pathlib import Path
 from uuid import uuid4
 
-from PySide6.QtCore import QSize
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QImageReader
 
 from .library import digest
@@ -29,7 +29,7 @@ def store_image(library, item, path, display_name=None):
         raise ValueError("Choose a valid PNG, JPEG or WebP artwork image")
     reader.setAutoTransform(True)
     if max(size.width(), size.height()) > 1024:
-        size.scale(QSize(1024, 1024), __import__("PySide6").QtCore.Qt.AspectRatioMode.KeepAspectRatio)
+        size.scale(QSize(1024, 1024), Qt.AspectRatioMode.KeepAspectRatio)
         reader.setScaledSize(size)
     image = reader.read()
     if image.isNull():
