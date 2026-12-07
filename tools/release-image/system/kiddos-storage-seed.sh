@@ -83,7 +83,7 @@ copy_tree_missing "$PAYLOAD/storage/.config/retroarch" \
     "/storage/joypads/GO-Super Gamepad_SDL.cfg"
 
 copy_tree_missing "$WIRELESS" /storage/.config/rpp-wireless-persist
-copy_tree_missing "$PAYLOAD/storage/rpp-wireless-persist" \
+copy_tree_missing "$PAYLOAD/rpp-wireless-persist" \
     /storage/.config/rpp-wireless-persist
 
 install_missing "$PAYLOAD/audio.conf" /storage/.config/kiddos/audio.conf 0600
