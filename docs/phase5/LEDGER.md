@@ -20,3 +20,10 @@
 - Next action: owner reviews the handoff and authorizes 5B explicitly.
 
 - Commit note: Windows Git had no configured author identity. Use a command-scoped Codex identity for the local Phase 5A commit.
+
+## Overnight execution
+
+- Phase 5A approved and pushed at b3f94c3. Working tree was clean and accepted baseline verified.
+- 5B in progress. Build a standalone local application and test with generated inputs. Physical writes, firmware builds, and deployment are excluded.
+
+- 5B tested: source references, duplicate import, database reopen, membership rollback, and Qt startup. Credentialed metadata deferred; local sidecar art and manual edits implemented.
