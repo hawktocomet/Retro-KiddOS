@@ -7,6 +7,8 @@ WORKSPACE="${KIDDOS_BUILD_WORKSPACE:-$ROOT/../Build-Workspace}"
 STOCK_IMAGE="${KIDDOS_STOCK_IMAGE:-}"
 AIRCRACK_MODULE="${KIDDOS_AIRCRACK_MODULE:-}"
 RELEASE_LINUX_DTB="${KIDDOS_ACCEPTED_LINUX_DTB:-}"
+ACCEPTED_UI="${KIDDOS_ACCEPTED_UI:-}"
+ACCEPTED_HARDWARE="${KIDDOS_ACCEPTED_HARDWARE:-}"
 OUTPUT_ARG="${1:?usage: $0 OUTPUT_DIRECTORY}"
 
 readonly STOCK_SHA256="5239be9be3de5fe0cb41451de4ae478acb574f2e9e96420b3e956127e5504acd"
@@ -15,6 +17,9 @@ readonly AIRCRACK_SRCVERSION="533BB7E5866E52F63B9ACCB"
 readonly AIRCRACK_VERSION="v5.3.9_28540.20180627"
 readonly STOCK_LINUX_DTB_SHA256="cd12a289f64051f2b9f4b6654404fad4513252eea500553b8d5bc771f7d9d5f4"
 readonly ACCEPTED_LINUX_DTB_SHA256="72a9e2edb56ddf5f1fb9d96c67278597683b1a5944fbdfa9462f0c3cfd1bd782"
+readonly ACCEPTED_UI_SHA256="4115713ab5a4c1615a522e76aee88b3f97da59bf6caea37fd99a40f664970cc1"
+readonly ACCEPTED_HARDWARE_SHA256="b7798907ca044ea1cad9e130900a4dc0ccd0524729adfc4de2435eb5e24f8c24"
+readonly TEST_CARD_BYTES=7948206080
 readonly LINUX_DTB_NAME="rk3326-rppocket_v6_0-linux.dtb"
 readonly KERNEL_RELEASE="4.4.189"
 readonly SQUASHFS_VERSION="4.7.5"
@@ -26,8 +31,16 @@ readonly P2_SIZE_SECTORS=65536
 readonly SOURCE_DATE_EPOCH=1796256000
 
 required_tools=(sha256sum sfdisk mcopy mdel mtype mdir mlabel unsquashfs mksquashfs \
-    fsck.vfat e2fsck dd awk sed cmp python3 install readelf file modinfo \
-    aarch64-linux-gnu-g++ make systemd-analyze rg flock findmnt)
+    fsck.vfat e2fsck debugfs dd awk sed cmp python3 install readelf file modinfo \
+    systemd-analyze rg flock findmnt gzip)
+if [[ -n "$ACCEPTED_UI" || -n "$ACCEPTED_HARDWARE" ]]; then
+    [[ -n "$RELEASE_LINUX_DTB" && -f "$ACCEPTED_UI" && -f "$ACCEPTED_HARDWARE" ]] || {
+        echo 'provide the accepted DTB and both accepted binaries together' >&2
+        exit 2
+    }
+else
+    required_tools+=(aarch64-linux-gnu-g++ make)
+fi
 for tool in "${required_tools[@]}"; do
     command -v "$tool" >/dev/null || { echo "missing required tool: $tool" >&2; exit 2; }
 done
@@ -46,7 +59,10 @@ if [[ -n "$RELEASE_LINUX_DTB" ]]; then
     # The seed includes these directories wholesale. Prevent a personal or
     # generated file in either tree from entering a personal factory image.
     packaged_assets=(device/working-ui/assets device/working-ui/cheat-data)
-    git -C "$ROOT" diff --quiet d7dd7001cfb22c61d16e412bbd3bafd27647a933 -- "${packaged_assets[@]}"
+    git -C "$ROOT" diff --quiet d7dd7001cfb22c61d16e412bbd3bafd27647a933 -- device firmware || {
+        echo 'handheld source or assets differ from the accepted baseline' >&2
+        exit 2
+    }
     [[ -z "$(git -C "$ROOT" ls-files --others -- "${packaged_assets[@]}")" ]] || {
         echo 'unexpected untracked factory seed assets' >&2
         exit 2
@@ -169,19 +185,33 @@ aircrack_sha=$(hash_file "$AIRCRACK_MODULE")
 [[ "$(modinfo -F version "$AIRCRACK_MODULE")" == "$AIRCRACK_VERSION" ]] || { echo "Aircrack module version mismatch" >&2; exit 3; }
 [[ "$(modinfo -F srcversion "$AIRCRACK_MODULE")" == "$AIRCRACK_SRCVERSION" ]] || { echo "Aircrack module srcversion mismatch" >&2; exit 3; }
 
-echo '===== BUILDING ARM64 PAYLOAD ====='
-KIDDOS_BUILD_WORKSPACE="$WORKSPACE" bash "$ROOT/device/working-ui/build-kiddos-ui.sh"
-mkdir -p "$WORKSPACE/build/arm64"
-make -C "$ROOT/device/hardware-service" \
-    BUILD_DIR="$WORKSPACE/build/arm64/hardware-service" \
-    CXX=aarch64-linux-gnu-g++ all
-UI_BINARY="$WORKSPACE/build/arm64/kiddos-ui"
-HARDWARE_BINARY="$WORKSPACE/build/arm64/hardware-service/retropixel-server"
+echo '===== PREPARING ARM64 PAYLOAD ====='
+if [[ -n "$ACCEPTED_UI" ]]; then
+    UI_BINARY="$BUILD/kiddos-ui.accepted"
+    HARDWARE_BINARY="$BUILD/retropixel-server.accepted"
+    install -m 0755 "$ACCEPTED_UI" "$UI_BINARY"
+    install -m 0755 "$ACCEPTED_HARDWARE" "$HARDWARE_BINARY"
+    payload_origin=accepted-binaries
+else
+    KIDDOS_BUILD_WORKSPACE="$WORKSPACE" bash "$ROOT/device/working-ui/build-kiddos-ui.sh"
+    mkdir -p "$WORKSPACE/build/arm64"
+    make -C "$ROOT/device/hardware-service" \
+        BUILD_DIR="$WORKSPACE/build/arm64/hardware-service" \
+        CXX=aarch64-linux-gnu-g++ all
+    UI_BINARY="$WORKSPACE/build/arm64/kiddos-ui"
+    HARDWARE_BINARY="$WORKSPACE/build/arm64/hardware-service/retropixel-server"
+    payload_origin=rebuilt
+fi
+if [[ -n "$RELEASE_LINUX_DTB" ]]; then
+    [[ "$(hash_file "$UI_BINARY")" == "$ACCEPTED_UI_SHA256" ]] || { echo 'accepted UI checksum mismatch' >&2; exit 4; }
+    [[ "$(hash_file "$HARDWARE_BINARY")" == "$ACCEPTED_HARDWARE_SHA256" ]] || { echo 'accepted hardware service checksum mismatch' >&2; exit 4; }
+fi
 [[ "$(readelf -h "$UI_BINARY" | awk -F: '/Machine:/{gsub(/^[ \t]+/,"",$2); print $2}')" == AArch64 ]] || { echo 'frontend is not AArch64' >&2; exit 4; }
 [[ "$(readelf -h "$HARDWARE_BINARY" | awk -F: '/Machine:/{gsub(/^[ \t]+/,"",$2); print $2}')" == AArch64 ]] || { echo 'hardware service is not AArch64' >&2; exit 4; }
 
 IMAGE="$OUT/kiddos-christmas-2026.img"
 cp --sparse=always --reflink=auto -- "$STOCK_IMAGE" "$IMAGE"
+python3 "$SCRIPT_DIR/factory-audit.py" compact "$IMAGE" "$TEST_CARD_BYTES"
 STOCK_SYSTEM="$BUILD/SYSTEM.stock.squashfs"
 MTOOLS_SKIP_CHECK=1 mcopy -i "${IMAGE}@@${SYSTEM_OFFSET_BYTES}" ::SYSTEM "$STOCK_SYSTEM"
 /usr/bin/time -f 'unsquashfs stock: elapsed=%E max_rss_kb=%M exit=%x' \
@@ -192,6 +222,10 @@ rm -f -- "$STOCK_SYSTEM"
 
 [[ -f "$ROOTFS/usr/cache/shadow" ]] || { echo 'expected stock protected shadow file missing' >&2; exit 4; }
 chmod u+r "$ROOTFS/usr/cache/shadow"
+if [[ -n "$RELEASE_LINUX_DTB" ]]; then
+    python3 "$SCRIPT_DIR/factory-audit.py" patch-resize "$ROOTFS/usr/lib/libreelec/fs-resize"
+    sh -n "$ROOTFS/usr/lib/libreelec/fs-resize"
+fi
 
 echo '===== PREPARING KIDDOS PAYLOAD ====='
 PAYLOAD="$STAGE/usr/share/kiddos-release/payload"
@@ -462,14 +496,33 @@ MTOOLS_SKIP_CHECK=1 mlabel -i "${IMAGE}@@${SYSTEM_OFFSET_BYTES}" ::RETROPIXEL
 python3 "$SCRIPT_DIR/normalize-fat-timestamps.py" \
     "$IMAGE" "$SOURCE_DATE_EPOCH" "$SYSTEM_OFFSET_BYTES" \
     "$((P1_SIZE_SECTORS * 512))"
-dd if="$IMAGE" of="$P1_RAW" bs=512 skip="$P1_START_SECTORS" count="$P1_SIZE_SECTORS" status=none
-dd if="$IMAGE" of="$P2_RAW" bs=512 skip="$P2_START_SECTORS" count="$P2_SIZE_SECTORS" status=none
+dd if="$IMAGE" of="$P1_RAW" bs=4M iflag=skip_bytes,count_bytes \
+    skip="$((P1_START_SECTORS * 512))" count="$((P1_SIZE_SECTORS * 512))" status=none
+dd if="$IMAGE" of="$P2_RAW" bs=4M iflag=skip_bytes,count_bytes \
+    skip="$((P2_START_SECTORS * 512))" count="$((P2_SIZE_SECTORS * 512))" status=none
 
 sfdisk --dump "$STOCK_IMAGE" | awk '/ : start=/{sub(/^[^:]+/,"PART"); print}' > "$BUILD/stock-partitions.normalized"
 sfdisk --dump "$IMAGE" | awk '/ : start=/{sub(/^[^:]+/,"PART"); print}' > "$BUILD/output-partitions.normalized"
 cmp "$BUILD/stock-partitions.normalized" "$BUILD/output-partitions.normalized"
-fsck.vfat -n "$P1_RAW"
-e2fsck -fn "$P2_RAW"
+{
+    sfdisk --dump "$IMAGE"
+    fsck.vfat -n "$P1_RAW"
+    e2fsck -fn "$P2_RAW"
+} > "$OUT/filesystem-validation.txt" 2>&1
+cat "$OUT/filesystem-validation.txt"
+{
+    python3 "$SCRIPT_DIR/factory-audit.py" boot-prefix "$IMAGE" "$STOCK_IMAGE"
+    python3 "$SCRIPT_DIR/factory-audit.py" storage "$P2_RAW"
+    echo 'FAT boot file inventory:'
+    MTOOLS_SKIP_CHECK=1 mdir -a -b -i "${IMAGE}@@${SYSTEM_OFFSET_BYTES}" ::/
+    MTOOLS_SKIP_CHECK=1 mdir -a -b -i "${IMAGE}@@${SYSTEM_OFFSET_BYTES}" ::/extlinux/
+} > "$OUT/image-content-audit.txt"
+cat "$OUT/image-content-audit.txt"
+for directory in ::/ ::/extlinux/; do
+    MTOOLS_SKIP_CHECK=1 mdir -a -b -i "${IMAGE}@@${SYSTEM_OFFSET_BYTES}" "$directory" | LC_ALL=C sort > "$BUILD/final-fat.list"
+    MTOOLS_SKIP_CHECK=1 mdir -a -b -i "${STOCK_IMAGE}@@${SYSTEM_OFFSET_BYTES}" "$directory" | LC_ALL=C sort > "$BUILD/stock-fat.list"
+    cmp "$BUILD/final-fat.list" "$BUILD/stock-fat.list"
+done
 
 # Reopen and validate the final image SYSTEM, injected payload, protected metadata,
 # core driver provenance and absence of WebUI. Extract only KiddOS's payload for
@@ -485,14 +538,18 @@ cat "$OUT/unsquashfs-final.time"
 FINAL_ROOT="$BUILD/final-root"
 [[ -x "$FINAL_ROOT/usr/share/kiddos-release/payload/storage/roms/.kiddos/kiddos-ui" ]]
 [[ -x "$FINAL_ROOT/usr/share/kiddos-release/payload/storage/roms/.kiddos/retropixel-server" ]]
+cmp "$UI_BINARY" "$FINAL_ROOT/usr/share/kiddos-release/payload/storage/roms/.kiddos/kiddos-ui"
+cmp "$HARDWARE_BINARY" "$FINAL_ROOT/usr/share/kiddos-release/payload/storage/roms/.kiddos/retropixel-server"
 [[ -f "$FINAL_ROOT/usr/share/kiddos-release/payload/storage/cores/gambatte_libretro.so" ]]
 [[ "$(hash_file "$FINAL_ROOT/usr/share/kiddos-release/payload/rpp-wireless-persist/overlays/aircrack/lib/modules/$KERNEL_RELEASE/kernel/drivers/net/wireless/rockchip_wlan/rtl8188eu/8188eu.ko")" == "$AIRCRACK_SHA256" ]]
 unsquashfs -ll "$BUILD/SYSTEM.final.squashfs" > "$BUILD/SYSTEM.final.list"
+unsquashfs -l "$BUILD/SYSTEM.final.squashfs" usr/share/kiddos-release/payload > "$OUT/seed-payload-inventory.txt"
 ! rg -q '(^|/)usr/lib/systemd/system/webui\.service$|(^|/)usr/share/webui(/|$)' \
     "$BUILD/SYSTEM.final.list"
 unsquashfs -ll "$BUILD/SYSTEM.final.squashfs" usr/cache/shadow | grep -Eq '^-{10} root/root +[0-9]+ .*usr/cache/shadow$'
 unsquashfs -ll "$BUILD/SYSTEM.final.squashfs" usr/lib/dbus/dbus-daemon-launch-helper | grep -Eq '^-rwsr-x--- root/dbus +[0-9]+ .*usr/lib/dbus/dbus-daemon-launch-helper$'
 [[ "$(md5sum "$BUILD/SYSTEM.final.squashfs" | awk '{print $1}')" == "$system_md5" ]]
+[[ "$(MTOOLS_SKIP_CHECK=1 mtype -i "${IMAGE}@@${SYSTEM_OFFSET_BYTES}" ::SYSTEM.MD5)" == "$system_md5  target/SYSTEM" ]]
 [[ "$(hash_file "$STOCK_IMAGE")" == "$STOCK_SHA256" ]]
 rm -f -- "$BUILD/SYSTEM.final.squashfs"
 
@@ -502,8 +559,19 @@ kernel_sha=$(hash_file "$BUILD/KERNEL")
 dtb_sha=$(hash_file "$BUILD/RPPOCKET.dtb")
 [[ "$kernel_sha" == 3d93a7e8a2bd3e5b5a378ec8e0fcb841a85e9af1f95f62307bf41dc6629329be ]]
 [[ "$dtb_sha" == "$expected_dtb_sha" ]]
+for preserved in rppocket-uboot.dtb boot.ini extlinux/extlinux.conf KERNEL.md5; do
+    MTOOLS_SKIP_CHECK=1 mcopy -i "${IMAGE}@@${SYSTEM_OFFSET_BYTES}" "::/$preserved" "$BUILD/final-preserved"
+    MTOOLS_SKIP_CHECK=1 mcopy -i "${STOCK_IMAGE}@@${SYSTEM_OFFSET_BYTES}" "::/$preserved" "$BUILD/stock-preserved"
+    cmp "$BUILD/final-preserved" "$BUILD/stock-preserved"
+    rm -f -- "$BUILD/final-preserved" "$BUILD/stock-preserved"
+done
 
 output_sha=$(hash_file "$IMAGE")
+compressed="$IMAGE.gz"
+gzip -n -1 -c -- "$IMAGE" > "$compressed"
+gzip -t -- "$compressed"
+[[ "$(gzip -cd -- "$compressed" | sha256sum | awk '{print $1}')" == "$output_sha" ]]
+compressed_sha=$(hash_file "$compressed")
 git_commit=$(git -C "$ROOT" rev-parse HEAD)
 git_status=$(git -C "$ROOT" status --porcelain=v1)
 diff_sha=$(git -C "$ROOT" diff --binary HEAD | sha256sum | awk '{print $1}')
@@ -516,6 +584,8 @@ source_sha=$(find "$ROOT/device/working-ui" "$ROOT/device/hardware-service" \
     printf 'product=KiddOS Christmas 2026\n'
     printf 'image=%s\n' "$(basename "$IMAGE")"
     printf 'image_sha256=%s\n' "$output_sha"
+    printf 'image_bytes=%s\ncompressed_image=%s\ncompressed_sha256=%s\ntarget_card_bytes=%s\n' \
+        "$(stat -c '%s' "$IMAGE")" "$(basename "$compressed")" "$compressed_sha" "$TEST_CARD_BYTES"
     printf 'stock_firmware=FunnyPlaying Retro Pixel Pocket V1.1.3\n'
     printf 'stock_path=%s\nstock_sha256=%s\n' "$STOCK_IMAGE" "$actual_stock"
     printf 'kernel_release=%s\nkernel_sha256=%s\ndtb_sha256=%s\n' "$KERNEL_RELEASE" "$kernel_sha" "$dtb_sha"
@@ -528,13 +598,18 @@ source_sha=$(find "$ROOT/device/working-ui" "$ROOT/device/hardware-service" \
     printf 'frontend_sha256=%s\nhardware_service_sha256=%s\ngambatte_sha256=%s\n' \
         "$(hash_file "$UI_BINARY")" "$(hash_file "$HARDWARE_BINARY")" \
         "$(hash_file "$FINAL_ROOT/usr/share/kiddos-release/payload/storage/cores/gambatte_libretro.so")"
+    printf 'payload_origin=%s\n' "$payload_origin"
     printf 'squashfs_tools=%s\nsource_date_epoch=%s\n' "$SQUASHFS_VERSION" "$SOURCE_DATE_EPOCH"
     printf 'partition_table_and_filesystems=validated\nimage_structure=validated\ndevice_bootability=not_tested\n'
     printf 'stock_webui=excluded\nfirstboot_storage_seed=resize-aware-idempotent-missing-only\n'
+    if [[ -n "$RELEASE_LINUX_DTB" ]]; then
+        printf 'small_card_storage_end=3GiB-for-7-to-under-8GiB-media\n'
+    fi
     printf 'firstboot_wireless=stock-driver-on-initial-resize-boot; aircrack-armed-for-following-boot\n'
     printf 'user_media_or_wifi_credentials_injected=false\n'
 } > "$OUT/manifest.txt"
-printf '%s  %s\n' "$output_sha" "$(basename "$IMAGE")" > "$OUT/SHA256SUMS"
+printf '%s  %s\n%s  %s\n' "$output_sha" "$(basename "$IMAGE")" \
+    "$compressed_sha" "$(basename "$compressed")" > "$OUT/SHA256SUMS"
 
 printf 'Output image: %s\nOutput size: %s bytes\nSHA-256: %s\n' \
     "$IMAGE" "$(stat -c '%s' "$IMAGE")" "$output_sha"

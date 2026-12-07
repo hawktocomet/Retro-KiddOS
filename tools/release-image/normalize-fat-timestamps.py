@@ -41,10 +41,13 @@ def main(path, epoch_text, base_offset=0, volume_size=None):
         fat_count = boot[16]
         sectors_per_fat = read_u32(boot, 36)
         root_cluster = read_u32(boot, 44)
+        backup_sector = read_u16(boot, 50)
         if (bytes_per_sector not in (512, 1024, 2048, 4096) or
                 sectors_per_cluster == 0 or fat_count == 0 or
                 sectors_per_fat == 0 or root_cluster < 2):
             raise SystemExit("input is not a valid FAT32 volume")
+        if not 0 < backup_sector < reserved_sectors:
+            raise SystemExit("invalid FAT32 backup boot sector")
 
         fat_offset = reserved_sectors * bytes_per_sector
         data_sector = reserved_sectors + fat_count * sectors_per_fat
@@ -110,6 +113,21 @@ def main(path, epoch_text, base_offset=0, volume_size=None):
         if missing:
             names = ", ".join(required[item] for item in sorted(missing))
             raise SystemExit("expected root directory entries missing: " + names)
+        # The vendor image has different letter case in the FAT32 BPB and
+        # directory labels. Keep both boot sectors consistent with the
+        # verified root-directory entry so read-only fsck can pass.
+        for sector in (0, backup_sector):
+            sector_offset = base_offset + sector * bytes_per_sector
+            image.seek(sector_offset)
+            bpb = bytearray(image.read(512))
+            if len(bpb) != 512 or bpb[510:512] != b"\x55\xaa" or bpb[66] != 0x29:
+                raise SystemExit("invalid FAT32 extended boot record")
+            if bytes(bpb[71:82]).upper() != b"RETROPIXEL ":
+                raise SystemExit("unexpected FAT32 boot record label")
+            bpb[71:82] = b"RETROPIXEL "
+            image.seek(sector_offset)
+            if image.write(bpb) != len(bpb):
+                raise SystemExit("short write while normalizing FAT label")
         image.flush()
         os.fsync(image.fileno())
 

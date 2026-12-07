@@ -45,3 +45,12 @@
 
 - 5G pushed at 8c29834. Final executable: build/phase5g/package-20261206-225459/dist/KiddOS Media Manager/KiddOS Media Manager.exe.
 - Overnight software checkpoint delivered. Remaining Christmas gates and consolidated acceptance procedure are in OVERNIGHT-HANDOFF.md. Next owner authorization: Arch factory build and designated physical test card.
+
+## December 7 factory integration
+
+- Authorized factory build and flash of the designated 7,948,206,080-byte USB disposable only. Verified Windows metadata and blank FAT32 layout. Current Windows token is not elevated. No writes attempted.
+- Inventorying pinned inputs and preparing independent builder validation and flash safeguards.
+
+- Downloaded public stock V1.1.3 and verified pinned SHA-256. Stock MBR and STORAGE passed inspection. The normalized, compacted stock-only fixture passed FAT/ext4 checks, preserved the boot prefix and fits at 2,197,815,296 bytes. The real stock resize script was patched in a disposable copy and checked with sh -n. Parted simulation for 7,948,206,080 bytes allocated 9,199,616 sectors to GAMES.
+- WSL native workspace now has an isolated Linux toolchain including SquashFS 4.7.5 and LZO. The mksquashfs/unsquashfs fixture verified protected metadata. Six factory tests, six build-safety tests, four existing release integration runners and Bash syntax passed. Stock/reference evidence retained under build/factory-validation.
+- Factory run stopped in preflight before output creation. Exact accepted UI, hardware service, Linux DTB and Aircrack module are absent locally. Read-only Blue SSH timed out. The factory image, compressed image, final manifest, flash and physical read-back remain pending. Windows token was not elevated. Next action: make the four hash-pinned Arch inputs available, then build and validate before any presentation of the disposable card to an elevated writer.

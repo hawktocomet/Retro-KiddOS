@@ -13,6 +13,15 @@ earlier discussion as historical context; its older single-feature Home,
 Sega Master System, multiplayer, and approval details are not current release
 instructions.
 
+## Factory integration checkpoint — December 7, 2026
+
+The Windows Media Manager at 0509c26 is accepted for physical integration.
+Factory development verified the stock input and the smaller first-boot
+layout for the designated 8 GB disposable card. Construction remains gated
+on the exact accepted payload, DTB and wireless module. The Christmas path
+continues through factory build, verified flash, first boot, media acceptance,
+three-device provisioning, and backups. [Factory integration handoff](phase5/FACTORY-IMAGE.md)
+
 ## Phase 4 requirements and Phase 4.25 correction — December 5, 2026
 
 These requirements were implemented, deployed to Blue, and physically accepted

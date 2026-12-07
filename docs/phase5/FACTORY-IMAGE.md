@@ -1,18 +1,65 @@
-# Personal Christmas factory image preparation
+# Personal Christmas factory image integration
 
-The full build and any flash were outside overnight authorization. No image was generated or written to media. The working feature branch adds an opt-in path for the exact accepted Linux DTB in a future disposable image. The accepted handheld sources and deployed binaries received no changes.
+## December 7 status
 
-## Arch inputs and offline build gate
+The Media Manager candidate at 0509c26 is accepted for physical integration. The owner authorized factory-image work and raw flashing of one specific disposable USB SD card with 7,948,206,080 bytes. Windows identified exactly one matching healthy Generic- SD/MMC disk. It was disk 4, with one FAT32 volume and no visible content besides System Volume Information. Windows reported writable, non-boot and non-system. The current agent process lacks a Windows administrator token. The card stayed untouched.
 
-- Keep the development installation, stock inputs, recovery images and prior candidates intact. Use the pinned V1.1.3 stock image and validated Aircrack binary required by the [existing builder](../../tools/release-image/README.md). A source rebuild undertaken only for public redistribution is outside the personal critical path.
-- Locate the Phase 4.5 DTB under build/backlight-investigation-20261206/candidate-pwm-owned-backlight-linux.dtb on the Arch workstation. Verify SHA-256 72a9e2edb56ddf5f1fb9d96c67278597683b1a5944fbdfa9462f0c3cfd1bd782 and retain the paired rollback. Use KIDDOS_ACCEPTED_LINUX_DTB for the future personal build. The stock KERNEL must retain SHA-256 3d93a7e8a2bd3e5b5a378ec8e0fcb841a85e9af1f95f62307bf41dc6629329be. The U-Boot DTB remains stock.
-- Verify the source tree against d7dd700 for the accepted handheld components. The builder compiles fresh payloads, so compare their hashes against the owner-accepted UI and hardware-service hashes and record any toolchain/build-path drift before boot qualification. Keep the exact accepted binaries as reference. The new guard rejects drift and extra untracked files in the two trees copied wholesale by the builder.
-- When separately authorized, build into a new output directory using the pinned Arch tools and documented input variables. Review manifest and SHA256SUMS, verify boot, Linux STORAGE and eventual GAMES layout, validate extracted SYSTEM and stock image checksum, and retain the exact flash candidate as an artifact.
-- Inspect the unbooted image read-only. Review the seed file list, stock read-only defaults and writable partition root. Reject any personal media or artwork, saved game or state, Wi-Fi credentials, personalized settings, identity markers, SSH host keys or development artifacts. Runtime assets and built-in defaults are expected. First boot must create distinct runtime identities and a clean GAMES partition. Later register each card individually in Media Manager. Keep the canonical factory image media-free.
+The stock V1.1.3 image was retrieved from the vendor and matches the pinned SHA-256 5239be9be3de5fe0cb41451de4ae478acb574f2e9e96420b3e956127e5504acd. The input is retained in ignored build/factory-inputs/stock-v113.img. [Vendor firmware repository](https://github.com/FRetroPixel/RETRO-PIXEL---POCKET)
 
-## Owner-only physical release sequence
+**Factory construction is blocked by unavailable pinned inputs.** The accepted UI, hardware service, Linux DTB and Aircrack overlay were unavailable in the Windows and WSL workspaces. A bounded read-only Blue SSH request timed out. Use the retained Arch artifacts or have the exact files copied into the local ignored factory-inputs directory. No output in the stock validation area is a KiddOS release image.
 
-1. Retain original cards and verified rollback inputs. Select an authorized disposable card and verify its physical identity independently of the Windows drive letter. Flash only the approved factory candidate to that card once authorized, and verify read-back before boot.
-2. Observe first boot and stock resize, unique hostname and media partition creation, Home with empty categories, offline-by-default Wi-Fi and the accepted control baseline. Verify a normal cold start and recovery with the retained rollback path.
-3. After the designated-card sync and playback checks in the [overnight handoff](OVERNIGHT-HANDOFF.md) pass, repeat a verified flash for each authorized target card. Register and personalize one handheld at a time. Keep settings in Parent Center and record accepted device/card associations.
-4. Preserve copies of the verified factory image, its manifest/checksums, known-good rollback inputs and the personal operational records. Arrange owner-approved per-device data backups and restore checks separately from Media Manager. Keep backups and personal media outside Git.
+| Required private input | SHA-256 |
+| --- | --- |
+| Accepted KiddOS UI | 4115713ab5a4c1615a522e76aee88b3f97da59bf6caea37fd99a40f664970cc1 |
+| Accepted retropixel-server | b7798907ca044ea1cad9e130900a4dc0ccd0524729adfc4de2435eb5e24f8c24 |
+| Accepted Linux DTB | 72a9e2edb56ddf5f1fb9d96c67278597683b1a5944fbdfa9462f0c3cfd1bd782 |
+| Validated Aircrack 8188eu.ko | 2c151d52a9cf120653cdd04e58cacaa497f5ce0c12cda22714771f4948d136cf |
+
+Look in the Arch release worktree for build/backlight-investigation-20261206/candidate-pwm-owned-backlight-linux.dtb and its rollback, and in the separate Build-Workspace and earlier image inputs for the binaries and wireless module. Identify copies by hash rather than by filename or mtime. Keep the accepted sources, original development tree, previous images and rollback assets. [Accepted Phase 4.5 handoff](../PHASE4.5-HANDOFF.md)
+
+## Build environment and validations
+
+The build uses Linux userspace tools and does not depend on Arch specifically. Arch is the shortest path to the retained inputs. Ubuntu WSL can use the same builder from a native Linux filesystem and the exact accepted binaries. Ubuntu ships SquashFS 4.6.1 in this environment. A private SquashFS 4.7.5 build with LZO and an extracted mtools/dosfstools tool set were tested under /home/hawk/source/kiddos-factory-20261207/tools without changing system packages. Use native Linux scratch to preserve permissions and avoid slow raw-file I/O through the Windows mount. Cross-compilation is unnecessary when both exact accepted binaries are supplied. [SquashFS 4.7.5 release](https://github.com/plougher/squashfs-tools/releases/tag/4.7.5)
+
+- The real stock image has MBR FAT32 at sector 32,768 for 4,194,304 sectors, then ext4 STORAGE at sector 4,227,072 for 65,536 sectors. The compacted stock fixture is **2,197,815,296 bytes** after removing 1 MiB of verified zero padding. It retains the original pre-partition boot bytes. This is the raw size targeted by the builder.
+- Stock STORAGE passed a read-only ext4 check and contains only the empty resize marker and empty lost+found. Stock FAT reported a case mismatch between the directory and BPB labels. The stock fixture passed read-only FAT checks after normalizing both BPBs. The extracted stock KERNEL matched the accepted SHA-256.
+- The vendor resize script uses a 7 GiB STORAGE end, leaving little GAMES space on the test card. The personal factory builder changes the provisioning geometry only on cards from 7 GiB to under 8 GiB. On a sparse regular file sized exactly like the target, Parted left boot intact, used 2,064,384 sectors for STORAGE and allocated 9,199,616 sectors for GAMES after a 16 MiB gap. Full first-boot format, resize and reboot remain physical checks.
+- Six factory tests, six resource-safety tests and four existing release integration runners passed under WSL. The factory tests exercise verified compaction, capacity and unexpected partition rejection, boot prefix, fresh STORAGE, stock resize patching and refusal of incorrect or mounted targets. Bash syntax passed. The real factory invocation exited during input preflight without creating an output directory.
+- Local stock/reference evidence is in ignored build/factory-validation/. A successful factory build produces its own filesystem-validation.txt, image-content-audit.txt, seed-payload-inventory.txt, raw and gzip images, manifest and SHA256SUMS. Final checks include the exact accepted binaries/DTB, stock kernel and preserved boot components, FAT/EXT4 checks, the fresh STORAGE inventory and gzip decompression compared with the raw hash.
+
+## Build when the retained artifacts are available
+
+Use the updated feature branch and a clean native Linux checkout and scratch directory. Fill the variables with hashes verified above. The output directory must be new.
+
+```sh
+export KIDDOS_STOCK_IMAGE=/path/to/stock-v113.img
+export KIDDOS_AIRCRACK_MODULE=/path/to/8188eu.ko
+export KIDDOS_ACCEPTED_LINUX_DTB=/path/to/candidate-pwm-owned-backlight-linux.dtb
+export KIDDOS_ACCEPTED_UI=/path/to/kiddos-ui
+export KIDDOS_ACCEPTED_HARDWARE=/path/to/retropixel-server
+export KIDDOS_BUILD_WORKSPACE=/path/to/native-linux-factory-workspace
+bash tools/release-image/build.sh /path/to/new-factory-output
+```
+
+Verify SHA256SUMS in the output directory. Review the partition, filesystem, boot and seed inventories before raw flashing. Confirm no owner media, art, Wi-Fi credentials, saves, personalized settings, card marker, SSH host key or development artifact appears in the factory image. Retain both images, the manifest, checksums and rollback inputs outside Git.
+
+## Flash and verify the designated card
+
+Keep the disposable card in Windows while obtaining the inputs. Moving a card is unnecessary for construction. Before any flash, compare the exact capacity, reader instance, USB connection, writable status and non-boot/non-system flags with the captured Windows inventory. Verify the single initial FAT32 partition and take all other removable cards out of the writer's selection. Stop if the target cannot be matched unambiguously. Matching the drive letter or disk number alone is insufficient.
+
+An elevated Windows writer with verification is an option. Use the validated raw image and arrange exact-prefix SHA-256 read-back before any handheld boot. Windows may write to a newly mounted FAT volume, so do read-back before reopening the volume in Explorer. The Linux route avoids relying on Windows automount behavior. If using Arch, safely remove the **same disposable card** from Windows, move it in the identified USB reader, and compare the device's USB identifier and serial with the inventory and the card in hand. Use lsblk with NAME,SERIAL,MODEL,TRAN,RM,RO,SIZE,LOG-SEC,PTTYPE,FSTYPE,MOUNTPOINTS and udevadm info to inspect. Unmount only the verified disposable FAT32 volume if it automounted. Then run the guarded raw writer using the verified USB by-id path and serial from that inspection.
+
+```sh
+sudo python3 tools/release-image/flash-test-card-linux.py \
+  /path/to/new-factory-output/kiddos-christmas-2026.img \
+  RAW_SHA256_FROM_MANIFEST /dev/disk/by-id/usb-VERIFIED_READER VERIFIED_SERIAL
+```
+
+The writer requires an exclusive raw-device handle, revalidates the device identity and exact capacity before writing, and compares the image-length read-back hash after flushing and invalidating the block cache. Stop on any mismatch and preserve the logs. Leave the original production cards undisturbed. Physical raw writing and read-back remain pending.
+
+## First-boot and Media Manager acceptance
+
+1. With the designated test handheld powered off, set its original card aside intact and use only the flashed disposable card. Connect reliable power. Let the resize and automatic reboot finish without interrupting power. Expect normal KiddOS Home with empty entertainment categories. Verify the device identity is generated locally, Wi-Fi defaults off, and normal cold boot succeeds. On return to Windows expect the RETROPIXEL FAT32, Linux STORAGE and GAMES exFAT layout. The Media Manager operates only on GAMES.
+2. Open the accepted portable Windows package with a new disposable library. Import synthetic or explicitly authorized game, movie, music and season fixtures and artwork. Register the disposable GAMES volume once to the intended logical device. Review the plan, confirm the small first sync, verify it completes, and use Windows safe removal. Boot the test handheld normally and evaluate artwork, discovery, ordering and launch behavior.
+3. Verify a repeated preview has no changes. Test a managed removal without affecting unrelated content, saves or Parent Center preferences. Qualify recovery and greater-than-4-GiB exFAT transfers only on this disposable setup under coordinated test conditions. A playlist reorder can make an affected track checkpoint unavailable. Return consolidated results together with the playback and thermal checks in the overnight handoff. [Overnight integration handoff](OVERNIGHT-HANDOFF.md)
+4. After the disposable setup passes, separately authorize each production card or handheld. Preserve the clean factory image, its checksums, original cards, protected backups and recovery instructions.

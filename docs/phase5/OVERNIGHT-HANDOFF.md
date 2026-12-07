@@ -1,5 +1,8 @@
 # Phase 5 overnight engineering handoff
 
+The December 7 owner authorization and factory integration status are
+tracked in the [factory image handoff](FACTORY-IMAGE.md).
+
 **Result: Windows personal release candidate built, tested and pushed.** The authorized overnight software milestones produced a standalone Media Manager and an offline factory builder preparation change. Christmas release acceptance remains open for the image, physical SD synchronization, playback and rollout. The accepted handheld runtime source, firmware and device binaries received no changes. No factory image was built, no physical card was written, and no device was deployed.
 
 ## Candidate artifact

@@ -47,15 +47,20 @@ hashes and module metadata and has no machine-specific input paths.
 tools/release-image/build.sh /path/to/build-workspace/christmas-image
 ```
 
-The output directory must not already exist. It contains `kiddos-christmas-2026.img`,
-`manifest.txt`, `SHA256SUMS`, build logs, and disposable inspection files. The
-image remains uncompressed so the checksum identifies the exact flash input.
+The output directory must not already exist. It contains `kiddos-christmas-2026.img`
+and `kiddos-christmas-2026.img.gz`, `manifest.txt`, `SHA256SUMS`, build logs,
+and partition, filesystem and content audits. The raw image ends at the second
+partition after verifying that the stock tail is zero. Use the raw checksum for
+read-back after flashing. The builder verifies the gzip stream against it.
 
 For the owner-approved Christmas build, set `KIDDOS_ACCEPTED_LINUX_DTB` to
 the retained Phase 4.5 Linux DTB. The builder verifies the exact accepted
 checksum before build and from the resulting image, retains the stock kernel,
 and checks the seed artwork and cheat-data trees against the accepted source
-snapshot. The default without that variable retains the stock Linux DTB.
+snapshot. Provide the exact accepted binaries with `KIDDOS_ACCEPTED_UI` and
+`KIDDOS_ACCEPTED_HARDWARE` to avoid rebuilding them. The personal factory route
+checks both payload hashes even when compiled locally. The default without
+the DTB variable retains the stock Linux DTB.
 See the [Christmas factory preparation notes](../../docs/phase5/FACTORY-IMAGE.md)
 for artifact retrieval and the remaining image review.
 
@@ -99,6 +104,9 @@ creates the GAMES partition and reboots. The KiddOS seed service waits for that
 partition mount, then copies only missing payload files. A completion marker is
 written last, so an interrupted seed can resume; later boots exit without
 touching user content. No media or Wi-Fi credentials are included.
+The accepted-DTB route adjusts only the stock first-boot geometry for cards
+with at least 7 GiB and less than 8 GiB. STORAGE ends at 3 GiB and GAMES uses the
+remainder after a 16 MiB gap. Other card sizes retain the stock resize policy.
 
 That initial resize boot selects the untouched stock wireless module. After
 storage seeding, the Aircrack choice is armed for the next boot. The guard then
