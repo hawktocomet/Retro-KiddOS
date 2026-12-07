@@ -1,6 +1,88 @@
 # Personal Christmas factory image integration
 
-## December 7 provisioning repair candidate
+## Current December 7 first-boot reliability candidate
+
+The 4c candidate completed read-back and provisioning, then stopped at the
+second boot logo. The next boot of that initialized card succeeded without
+application-file repair, including Aircrack health. This confirms the stored
+runtime inventory was usable but does not identify which service or startup
+transition blocked the earlier boot.
+
+The disposable card was independently identified on Arch as `/dev/mmcblk0`
+with capacity 7,948,206,080 bytes. Direct read-only file capture was unavailable:
+the desktop had FAT32 and exFAT mounted read-write, `sudo -n` required a
+password, and STORAGE was not readable by the current user. No card files were
+read or changed. The owner-supplied timeline and the access limitation are
+recorded in the ignored
+[`FIELD-EVIDENCE.md`](../../build/factory-diagnostics/20261207-firstboot-reliability/FIELD-EVIDENCE.md).
+
+The source review found a plausible startup race, not a physically confirmed
+cause. The seed service did not wait for `fs-resize.service`, and stock resize
+used `Type=idle`, which systemd considers started as soon as its process is
+launched. An `After=` edge by itself therefore did not wait for resize to finish
+or for its forced reboot request. Stock `userconfig` also could create
+`/storage/.config` while resize was checking whether first-boot initialization
+had already happened.
+
+Commit `f73a778` hardens that transition without adding a reboot. The factory
+image changes resize to a waited oneshot, publishes a volatile `/run` gate
+before the stock script runs, orders stock `userconfig` and KiddOS seeding after
+resize, and suppresses KiddOS services for the resize boot. The next boot clears
+the gate, selects the Aircrack overlay before the native overlay merge, seeds
+and verifies the runtime inventory, then starts hardware, Wi-Fi policy and
+KiddOS. The wireless bootstrap writes only a root-level token during resize so
+it does not create `/storage/.config` before stock expansion. No credentials or
+owner media are injected.
+
+Every image automatically keeps bounded diagnostics at
+`/storage/.kiddos-diagnostics/factory-boot.log`: three 256 KiB log files, with
+0600 file permissions, plus a 128 KiB cap on the early-launcher log. The
+systemd sampler starts during `sysinit`, records changed failed units, pending
+jobs and relevant unit states every 20 seconds for at most 35 minutes, and
+captures resize, stock `userconfig`, provisioning, wireless, hardware, Wi-Fi
+policy, early-launcher and UI transitions. Credential-shaped values are
+redacted.
+
+Native Arch tests passed for fresh provisioning, successful transition,
+interrupted-seed recovery, failed reboot-request gating, reboot-loop prevention,
+ordinary cold boot, disabled Wi-Fi defaults, wireless bootstrap/health
+continuity, persistent diagnostics, and systemd dependency validation. The
+factory audit tests (6), Wi-Fi policy/startup tests, gamepad profile seeder and
+RetroArch input regression also passed. Final packaged tests and image
+structure, FAT32, ext4, SquashFS, Aircrack provenance, payload and gzip checks
+passed. `systemd-analyze verify` reported two stock warnings (the existing
+`sixaxis@.service` alias name and the legacy `systemd-timesyncd` `!!` modifier)
+and no KiddOS unit errors.
+
+| Artifact | Size | SHA-256 |
+| --- | ---: | --- |
+| `kiddos-christmas-2026.img` | 2,197,815,296 bytes | `56de800972cb59ffba550bf038ae23c1c3e969fab04b0219f18ede162226c141` |
+| `kiddos-christmas-2026.img.gz` | 1,942,087,331 bytes | `ffdfdb5c17c2dce027faedee29c5e26c9bb573536c74d02b18dad914aa36f376` |
+
+Artifacts and validation reports are in
+`build/factory-release/20261207-firstboot-reliability/`. `device_bootability`
+remains `not_tested`. The new image has not been flashed and has no physical
+acceptance. The owner’s remaining checks are to verify and flash this image to
+the designated disposable card, allow the resize reboot to finish after one
+power-on, confirm KiddOS Home, perform a normal shutdown/cold boot, and repeat a
+fresh installation. If the stock reboot request itself fails, the `/run` gate
+keeps KiddOS from starting over incomplete storage and diagnostics record the
+failure; a later power cycle clears the gate and permits recovery.
+
+The Linux flash command for this current candidate is:
+
+```sh
+python3 tools/release-image/flash-test-card-linux.py \
+  build/factory-release/20261207-firstboot-reliability/kiddos-christmas-2026.img \
+  56de800972cb59ffba550bf038ae23c1c3e969fab04b0219f18ede162226c141 \
+  /dev/disk/by-id/usb-VERIFIED_DISPOSABLE_READER VERIFIED_READER_SERIAL
+```
+
+Replace the reader placeholders only after independently verifying the
+designated disposable card. Never target Blue, Purple, Green, or a production
+card.
+
+## Previous December 7 provisioning-repair candidate
 
 The prior image passed construction and byte-for-byte flash readback but did
 not reach KiddOS Home. After a manual repair of the disposable card, KiddOS
@@ -10,7 +92,7 @@ writes, forced power-offs, initialization sequencing, and the stock
 `userconfig-setup` marker behavior remain distinct hypotheses. No SD hardware
 fault is established.
 
-The repair is committed on `factory/christmas-final` as `436dc6e`
+That repair was committed on `factory/christmas-final` as `436dc6e`
 (`Repair factory first-boot provisioning`). It hardens stock config copying,
 then runs an inventory-bound, atomic KiddOS seed only after resize, GAMES
 mount, and stock userconfig completion. It validates mandatory runtime
@@ -37,8 +119,9 @@ patched stock initializer passed the simulated initialized-runtime tests;
 these results do not constitute a physical boot or first-boot resize test.
 The new image has not been flashed. Retain it and all prior evidence.
 
-The current guarded Linux flash command, for a later owner-controlled test of
-the verified disposable card only, is:
+The guarded Linux flash command recorded for that earlier candidate is
+historical. Use the current candidate command above for owner-controlled
+testing:
 
 ```sh
 python3 tools/release-image/flash-test-card-linux.py \

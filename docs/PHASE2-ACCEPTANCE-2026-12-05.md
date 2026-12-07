@@ -115,6 +115,13 @@ replacement cards are still planned. Multiplayer remains excluded from the
 Christmas runtime. The wireless USB reset correlated with display teardown is
 deferred; the existing recovery/health guard remains in place.
 
+The December 7 factory first-boot reliability investigation produced a new
+image candidate at `build/factory-release/20261207-firstboot-reliability/`.
+Provisioning recovery, resize ordering, wireless startup continuity, persistent
+diagnostics and image validation pass on the host. The candidate has not been
+flashed; first-boot Home, normal cold boot and repeat fresh-install acceptance
+remain pending with the owner.
+
 ## Current commit series
 
 - e787580 — Add Phase 2 runtime controls and exclude multiplayer.

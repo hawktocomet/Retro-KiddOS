@@ -28,9 +28,17 @@ service therefore waits for both an absent resize marker and a mounted
 `kiddos-storage-seed.service` now explicitly requires and follows
 `userconfig.service`, and it remains before the hardware service and early
 launcher. This prevents KiddOS seeding and startup from racing stock config
-copy. Wireless module selection occurs earlier in boot; the health timer is
-ordered after the seed job and its script defers unless the inventory-bound
-completion marker is valid.
+copy. The December 7 reliability candidate adds a factory drop-in that changes
+`fs-resize.service` to waited `Type=oneshot` and sets a volatile startup gate
+before the stock script. `userconfig.service` and KiddOS seeding are ordered
+after resize; the seed and all KiddOS startup units skip the resize boot while
+the gate exists. The gate clears on the stock reboot and does not cause a later
+ordinary boot to provision or reboot again. Wireless module selection still
+occurs earlier in boot: a root-level bootstrap token preserves stock wireless
+on the resize boot and stages the validated Aircrack module for selection on
+the following boot. The health timer remains ordered after the seed job and
+the health script defers unless the inventory-bound completion marker is
+valid.
 
 ## Architecture selected
 
@@ -68,6 +76,11 @@ user-setting preservation, gamepad mapping preservation, resize gating,
 systemd ordering, ConnMan state matching, provisioning-time health deferral,
 and disabled Wi-Fi policy. `systemd-analyze verify` checks the assembled stock
 and KiddOS units without starting them.
+
+The factory diagnostics test also exercises bounded persistent logs,
+credential filtering, systemd failures and pending jobs, failed resize-reboot
+gating, volatile-gate reset, and wireless state bootstrap across the stock
+resize reboot.
 
 These are host simulations and image-structure checks. They do not replace a
 physical first boot, resize, cold boot, Wi-Fi, display, or gameplay acceptance.
