@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 import zlib
 
 
@@ -1311,12 +1312,20 @@ def verify_filesystem_metadata(storage_raw: Path, games_raw: Path) -> tuple[str,
     if (storage_values.get("TYPE"), storage_values.get("LABEL"), storage_values.get("UUID")) != \
             ("ext4", STORAGE_LABEL, STORAGE_UUID):
         raise ValueError(f"STORAGE UUID/label/type mismatch: {storage_values}")
-    if (games_values.get("TYPE"), games_values.get("LABEL"),
-            games_values.get("UUID", "").lower()) != ("exfat", GAMES_LABEL, GAMES_GUID):
+    if (games_values.get("TYPE"), games_values.get("LABEL")) != ("exfat", GAMES_LABEL):
         raise ValueError(f"GAMES GUID/label/type mismatch: {games_values}")
+    if re.fullmatch(r"[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}", games_values.get("UUID", "")) is None:
+        raise ValueError(f"GAMES exFAT volume serial is malformed: {games_values}")
+    guid_report = run(["dump.exfat", "-r", "--scan-dir=/", games_raw], capture=True)
+    match = re.search(r"VolumeGuid:\s*([0-9A-Fa-f]{32})", guid_report)
+    if match is None:
+        raise ValueError("GAMES exFAT filesystem does not expose its volume GUID")
+    actual_guid = str(uuid.UUID(bytes_le=bytes.fromhex(match.group(1))))
+    if actual_guid != GAMES_GUID:
+        raise ValueError(f"GAMES exFAT volume GUID mismatch: {actual_guid}")
     run(["e2fsck", "-fn", storage_raw])
     run(["fsck.exfat", "-n", games_raw])
-    return storage_values["UUID"], games_values.get("UUID", "")
+    return storage_values["UUID"], actual_guid
 
 
 def verify_ext4_ownership(storage_raw: Path) -> None:

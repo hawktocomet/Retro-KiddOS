@@ -62,6 +62,8 @@ def test() -> None:
             "STORAGE geometry changed")
     require(BUILDER.P3_START == 6324224 and BUILDER.P3_SIZE == 9199616,
             "GAMES geometry changed")
+    require(BUILDER.GAMES_GUID == "2d5d765b-f0b0-4b5d-8e49-2dd77c6d5e5f",
+            "GAMES exFAT volume GUID changed")
     storage_default_test()
 
     source = SCRIPT.read_text(encoding="utf-8")
