@@ -6,13 +6,19 @@ from unittest.mock import patch
 from types import SimpleNamespace
 
 from kiddos_manager.sync import Volume
-from kiddos_manager.volumes import linux_volumes, safe_remove, validate_library_root, verify_binding
+from kiddos_manager.volumes import (
+    linux_volumes,
+    safe_remove,
+    validate_library_root,
+    verify_binding,
+)
 
 
 def inventory(root, *, serial="reader-serial-01", transport="usb", removable=True,
+              device_path="/dev/sdz",
               mount=True, games_uuid="FF77-FE05"):
     return {"blockdevices": [{
-        "type": "disk", "path": "/dev/sdz", "size": 7_948_206_080,
+        "type": "disk", "path": device_path, "size": 7_948_206_080,
         "model": "Test SD reader", "serial": serial, "wwn": None,
         "tran": transport, "rm": removable, "ro": False,
         "children": [
@@ -26,6 +32,24 @@ def inventory(root, *, serial="reader-serial-01", transport="usb", removable=Tru
 
 
 class LinuxVolumeTests(unittest.TestCase):
+    def write_sd_sysfs(self, root, *, card_type="SD",
+                       cid="035344545354303180a1b2c3d400ba01",
+                       serial="0xa1b2c3d4"):
+        attributes = root / "class/block/mmcblk0/device"
+        attributes.mkdir(parents=True)
+        for name, value in (("type", card_type), ("name", "TST01"),
+                            ("cid", cid), ("serial", serial)):
+            (attributes / name).write_text(value + "\n")
+
+    def test_lsblk_inventory_requests_partition_start_sectors(self):
+        response = SimpleNamespace(stdout=json.dumps({"blockdevices": []}))
+        with patch("kiddos_manager.volumes.subprocess.run", return_value=response) as run:
+            linux_volumes()
+        command = run.call_args.args[0]
+        self.assertIn("--tree", command)
+        output_columns = command[command.index("--output") + 1]
+        self.assertIn("START", output_columns.split(","))
+
     def test_only_identifiable_mounted_kiddos_removable_volume_is_returned(self):
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -41,6 +65,33 @@ class LinuxVolumeTests(unittest.TestCase):
             self.assertEqual(linux_volumes(inventory(root, removable=False)), [])
             self.assertEqual(linux_volumes(inventory(root, games_uuid="other-volume")), [])
             self.assertEqual(linux_volumes(inventory(root, transport="nvme", removable=False)), [])
+
+    def test_native_sd_rm_zero_requires_matching_sysfs_cid_and_rejects_emmc(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            sysfs = root / "sys"
+            self.write_sd_sysfs(sysfs)
+            native = inventory(
+                root, serial="0xa1b2c3d4", transport="mmc", removable=False,
+                device_path="/dev/mmcblk0",
+            )
+            result = linux_volumes(native, sysfs_root=sysfs)
+            self.assertEqual(len(result), 1)
+            self.assertIn("035344545354303180a1b2c3d400ba01", result[0].binding)
+
+            self.write_sd_sysfs(sysfs / "emmc", card_type="MMC")
+            emmc = inventory(
+                root, serial="0xa1b2c3d4", transport="mmc", removable=False,
+                device_path="/dev/mmcblk0",
+            )
+            self.assertEqual(linux_volumes(emmc, sysfs_root=sysfs / "emmc"), [])
+
+            cid_path = sysfs / "class/block/mmcblk0/device/cid"
+            cid_path.unlink()
+            self.assertEqual(linux_volumes(native, sysfs_root=sysfs), [])
+
+            self.write_sd_sysfs(sysfs / "mismatch", serial="0x12345678")
+            self.assertEqual(linux_volumes(native, sysfs_root=sysfs / "mismatch"), [])
 
     def test_binding_is_revalidated_and_safe_remove_is_explicit(self):
         with TemporaryDirectory() as temporary:

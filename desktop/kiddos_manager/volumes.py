@@ -6,6 +6,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -57,7 +58,7 @@ def windows_volumes():
 
 
 LSBLK_COLUMNS = (
-    "PATH,TYPE,SIZE,MODEL,SERIAL,TRAN,RM,RO,PKNAME,PARTN,FSTYPE,LABEL,UUID,PARTUUID,"
+    "PATH,TYPE,SIZE,MODEL,SERIAL,TRAN,RM,RO,PKNAME,PARTN,START,FSTYPE,LABEL,UUID,PARTUUID,"
     "MOUNTPOINTS,WWN"
 )
 REMOVABLE_TRANSPORTS = {"usb", "mmc", "sd"}
@@ -77,22 +78,77 @@ def _mountpoints(value):
     return []
 
 
-def linux_volumes(inventory=None):
+def native_sd_identity(disk, *, sysfs_root=Path("/sys")):
+    """Return the validated CID for a native SD card, or reject its identity."""
+    from_device = str(disk.get("path") or "").strip()
+    device_name = Path(from_device).name
+    if not re.fullmatch(r"mmcblk\d+", device_name):
+        raise ValueError("Native SD path is not a whole MMC block device")
+    attributes = Path(sysfs_root) / "class/block" / device_name / "device"
+    try:
+        card_type = (attributes / "type").read_text(encoding="ascii").strip().upper()
+        card_name = (attributes / "name").read_text(encoding="ascii").strip()
+        cid_text = (attributes / "cid").read_text(encoding="ascii").strip().casefold()
+        serial_text = (attributes / "serial").read_text(encoding="ascii").strip().casefold()
+    except (OSError, UnicodeError) as error:
+        raise ValueError("Native MMC device lacks readable SD identity in sysfs") from error
+    if card_type != "SD":
+        raise ValueError("Native MMC device is not positively identified as an SD card")
+    if (not re.fullmatch(r"[A-Za-z0-9._-]{1,32}", card_name)
+            or not re.fullmatch(r"[0-9a-f]{32}", cid_text)):
+        raise ValueError("Native SD device has a missing or malformed hardware CID/name")
+    cid = bytes.fromhex(cid_text)
+    if cid in (bytes(16), bytes([0xff]) * 16) or not cid[15] & 1:
+        raise ValueError("Native SD device has an invalid hardware CID")
+    try:
+        cid_name = cid[3:8].decode("ascii").rstrip(" \x00")
+    except UnicodeDecodeError as error:
+        raise ValueError("Native SD CID has an invalid product name") from error
+    cid_serial = int.from_bytes(cid[9:13], "big")
+    if cid_name != card_name or not cid_serial or cid_serial == 0xffffffff:
+        raise ValueError("Native SD CID does not contain a valid matching name and serial")
+    def serial_number(value):
+        value = str(value).strip().casefold()
+        if value.startswith("0x"):
+            value = value[2:]
+        return int(value, 16) if re.fullmatch(r"[0-9a-f]{8}", value) else None
+
+    if (serial_number(serial_text) != cid_serial
+            or serial_number(disk.get("serial") or "") != cid_serial):
+        raise ValueError("Native SD lsblk, sysfs, and CID serial identities do not match")
+    wwn = str(disk.get("wwn") or "").strip().casefold()
+    if wwn.startswith("0x"):
+        wwn = wwn[2:]
+    if wwn and wwn not in {f"{cid_serial:08x}", cid_text}:
+        raise ValueError("Native SD WWN conflicts with its CID serial")
+    return f"{card_name}|{cid_text}|{cid_serial:08x}"
+
+
+def linux_volumes(inventory=None, *, sysfs_root=Path("/sys")):
     """Return mounted GAMES volumes on identifiable removable KiddOS cards."""
     from .sync import Volume
 
     if inventory is None:
         result = subprocess.run(
-            ["lsblk", "--json", "--bytes", "--output", LSBLK_COLUMNS],
+            ["lsblk", "--json", "--bytes", "--tree", "--output", LSBLK_COLUMNS],
             check=True, capture_output=True, text=True, timeout=15,
         )
         inventory = json.loads(result.stdout)
     volumes = []
     for disk in inventory.get("blockdevices", []):
-        if disk.get("type") != "disk" or disk.get("ro") or not _is_removable(disk.get("rm")):
+        if disk.get("type") != "disk" or disk.get("ro"):
             continue
         transport = str(disk.get("tran") or "").casefold()
         if transport not in REMOVABLE_TRANSPORTS:
+            continue
+        removable = _is_removable(disk.get("rm"))
+        sd_identity = ""
+        if transport == "mmc" or (transport == "sd" and not removable):
+            try:
+                sd_identity = native_sd_identity(disk, sysfs_root=sysfs_root)
+            except ValueError:
+                continue
+        elif not removable:
             continue
         try:
             capacity = int(disk.get("size") or 0)
@@ -130,6 +186,8 @@ def linux_volumes(inventory=None):
         if not root.is_dir():
             continue
         stable = f"{device_id}|{capacity}|{disk.get('model') or ''}|{transport}"
+        if sd_identity:
+            stable += "|" + sd_identity
         token = "linux:" + sha256(stable.encode("utf-8")).hexdigest() + ":" + fs_uuid
         try:
             cluster = os.statvfs(root).f_frsize or 32768

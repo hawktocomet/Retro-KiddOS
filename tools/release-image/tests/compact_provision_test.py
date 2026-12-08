@@ -18,6 +18,77 @@ SPEC.loader.exec_module(PROVISION)
 
 
 class CompactProvisionSafetyTests(unittest.TestCase):
+    def write_sd_sysfs(self, root, *, card_type="SD", name="TST01",
+                       cid="035344545354303180a1b2c3d400ba01", serial="0xa1b2c3d4"):
+        attributes = root / "class/block/mmcblk0/device"
+        attributes.mkdir(parents=True)
+        for attribute, value in (("type", card_type), ("name", name),
+                                 ("cid", cid), ("serial", serial)):
+            (attributes / attribute).write_text(value + "\n")
+
+    def test_native_sd_rm_zero_requires_matching_sysfs_cid_identity(self):
+        with TemporaryDirectory() as temporary:
+            sysfs = Path(temporary)
+            self.write_sd_sysfs(sysfs)
+            identity = PROVISION.target_identity(
+                Path("/dev/disk/by-id/mmc-TST01_0xa1b2c3d4"),
+                Path("/dev/mmcblk0"),
+                {"tran": "mmc", "rm": False, "serial": "0xa1b2c3d4", "wwn": None},
+                sysfs_root=sysfs,
+            )
+            self.assertEqual(identity, "mmc-TST01_0xa1b2c3d4")
+
+    def test_embedded_emmc_and_missing_cid_are_rejected(self):
+        with TemporaryDirectory() as temporary:
+            sysfs = Path(temporary)
+            self.write_sd_sysfs(sysfs, card_type="MMC")
+            args = (Path("/dev/disk/by-id/mmc-TST01_0xa1b2c3d4"), Path("/dev/mmcblk0"))
+            inventory = {"tran": "mmc", "rm": False, "serial": "0xa1b2c3d4"}
+            with self.assertRaisesRegex(ValueError, "embedded eMMC is rejected"):
+                PROVISION.target_identity(*args, inventory, sysfs_root=sysfs)
+
+            (sysfs / "class/block/mmcblk0/device/cid").unlink()
+            with self.assertRaisesRegex(ValueError, "lacks readable SD hardware identity"):
+                PROVISION.target_identity(*args, inventory, sysfs_root=sysfs)
+
+    def test_native_sd_rejects_inconsistent_hardware_and_stable_identities(self):
+        with TemporaryDirectory() as temporary:
+            sysfs = Path(temporary)
+            self.write_sd_sysfs(sysfs)
+            path = Path("/dev/disk/by-id/mmc-TST01_0xa1b2c3d4")
+            device = Path("/dev/mmcblk0")
+            with self.assertRaisesRegex(ValueError, "serial identities do not match"):
+                PROVISION.target_identity(
+                    path, device,
+                    {"tran": "mmc", "rm": False, "serial": "0x12345678"},
+                    sysfs_root=sysfs,
+                )
+            with self.assertRaisesRegex(ValueError, "by-id path does not match"):
+                PROVISION.target_identity(
+                    Path("/dev/disk/by-id/mmc-TST01_0x12345678"), device,
+                    {"tran": "mmc", "rm": False, "serial": "0xa1b2c3d4"},
+                    sysfs_root=sysfs,
+                )
+
+    def test_existing_removable_usb_identity_behavior_is_preserved(self):
+        identity = PROVISION.target_identity(
+            Path("/dev/disk/by-id/usb-Reader_USB123"), Path("/dev/sdz"),
+            {"tran": "usb", "rm": True, "serial": "USB123", "wwn": None},
+        )
+        self.assertEqual(identity, "USB123")
+        with self.assertRaisesRegex(ValueError, "not reported as removable"):
+            PROVISION.target_identity(
+                Path("/dev/disk/by-id/usb-Reader_USB123"), Path("/dev/sdz"),
+                {"tran": "usb", "rm": False, "serial": "USB123"},
+            )
+
+    def test_internal_nvme_is_not_a_removable_target(self):
+        with self.assertRaisesRegex(ValueError, "not reported as removable"):
+            PROVISION.target_identity(
+                Path("/dev/disk/by-id/nvme-eui.001122"), Path("/dev/nvme0n1"),
+                {"tran": "nvme", "rm": False, "serial": "001122"},
+            )
+
     def test_virtual_disk_creation_rejects_insufficient_capacity(self):
         target = PROVISION.VIRTUAL_ROOT / "too-small-test.img"
         with self.assertRaisesRegex(ValueError, "at least"):

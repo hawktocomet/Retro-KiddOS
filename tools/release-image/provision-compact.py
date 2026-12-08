@@ -11,6 +11,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import stat
 import struct
@@ -248,6 +249,71 @@ def protected_system_sources(selected: Path) -> bool:
     return False
 
 
+def _parse_sd_serial(value: str) -> int | None:
+    text = str(value).strip().casefold()
+    if text.startswith("0x"):
+        text = text[2:]
+    if not re.fullmatch(r"[0-9a-f]{8}", text):
+        return None
+    return int(text, 16)
+
+
+def native_sd_identity(path: Path, device: Path, inventory: dict,
+                       *, sysfs_root: Path = Path("/sys")) -> str:
+    """Require sysfs SD type, complete CID, and mutually consistent IDs."""
+    if not re.fullmatch(r"mmcblk\d+", device.name):
+        raise ValueError("Native SD target is not a whole MMC block device")
+    attributes = sysfs_root / "class/block" / device.name / "device"
+    try:
+        card_type = (attributes / "type").read_text(encoding="ascii").strip().upper()
+        card_name = (attributes / "name").read_text(encoding="ascii").strip()
+        cid_text = (attributes / "cid").read_text(encoding="ascii").strip().casefold()
+        sysfs_serial = _parse_sd_serial((attributes / "serial").read_text(encoding="ascii"))
+    except (OSError, UnicodeError) as error:
+        raise ValueError("Native MMC target lacks readable SD hardware identity in sysfs") from error
+    if card_type != "SD":
+        raise ValueError("Native MMC target is not positively identified as an SD card; embedded eMMC is rejected")
+    if (not re.fullmatch(r"[A-Za-z0-9._-]{1,32}", card_name)
+            or not re.fullmatch(r"[0-9a-f]{32}", cid_text)):
+        raise ValueError("Native SD target has a missing or malformed hardware CID/name")
+    cid = bytes.fromhex(cid_text)
+    if cid in (bytes(16), bytes([0xff]) * 16) or not cid[15] & 1:
+        raise ValueError("Native SD target has an invalid hardware CID")
+    try:
+        cid_name = cid[3:8].decode("ascii").rstrip(" \x00")
+    except UnicodeDecodeError as error:
+        raise ValueError("Native SD target CID has an invalid product name") from error
+    cid_serial = int.from_bytes(cid[9:13], "big")
+    if cid_name != card_name or not cid_serial or cid_serial == 0xffffffff:
+        raise ValueError("Native SD target CID does not contain a valid matching name and serial")
+    if sysfs_serial != cid_serial or _parse_sd_serial(inventory.get("serial") or "") != cid_serial:
+        raise ValueError("Native SD target lsblk, sysfs, and CID serial identities do not match")
+    wwn = str(inventory.get("wwn") or "").strip().casefold().removeprefix("0x")
+    if wwn and wwn not in {f"{cid_serial:08x}", cid_text}:
+        raise ValueError("Native SD target WWN conflicts with its CID serial")
+    stable_name = f"mmc-{card_name}_0x{cid_serial:08x}"
+    if path.name.casefold() != stable_name.casefold():
+        raise ValueError("Native SD by-id path does not match its sysfs name and CID serial")
+    return stable_name
+
+
+def target_identity(path: Path, device: Path, inventory: dict,
+                    *, sysfs_root: Path = Path("/sys")) -> str:
+    transport = str(inventory.get("tran") or "").casefold()
+    removable = inventory.get("rm") is True or inventory.get("rm") == 1 or (
+        isinstance(inventory.get("rm"), str) and inventory["rm"].casefold() in {"1", "true"})
+    if transport == "usb" or (transport == "sd" and removable):
+        if not removable:
+            raise ValueError("Selected USB/SD device is not reported as removable")
+        identity = str(inventory.get("wwn") or inventory.get("serial") or "").strip()
+        if not identity:
+            raise ValueError("A stable WWN or serial is required for destructive provisioning")
+        return identity
+    if transport in {"mmc", "sd"}:
+        return native_sd_identity(path, device, inventory, sysfs_root=sysfs_root)
+    raise ValueError("Selected device is not reported as removable USB/MMC/SD storage")
+
+
 def validate_blank_removable(path: Path) -> tuple[Path, int, str]:
     if path.parent != Path("/dev/disk/by-id") or not path.is_symlink():
         raise ValueError("Production target must be an explicit /dev/disk/by-id whole-disk link")
@@ -256,16 +322,9 @@ def validate_blank_removable(path: Path) -> tuple[Path, int, str]:
     if not stat.S_ISBLK(info.st_mode):
         raise ValueError("Production target is not a block device")
     inventory = whole_disk_inventory(device)
-    transport = str(inventory.get("tran") or "").casefold()
-    removable = inventory.get("rm") is True or inventory.get("rm") == 1 or (
-        isinstance(inventory.get("rm"), str) and inventory["rm"].casefold() in {"1", "true"})
-    if not removable or transport not in {"usb", "mmc", "sd"}:
-        raise ValueError("Selected device is not reported as removable USB/MMC/SD storage")
+    identity = target_identity(path, device, inventory)
     if inventory.get("ro") or all_mountpoints(inventory):
         raise ValueError("Every target partition must be writable and unmounted")
-    identity = str(inventory.get("wwn") or inventory.get("serial") or "").strip()
-    if not identity:
-        raise ValueError("A stable WWN or serial is required for destructive provisioning")
     if protected_system_sources(device):
         raise ValueError("The selected disk contains a system, boot, or active swap volume")
     size = int(inventory.get("size") or 0)

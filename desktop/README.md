@@ -53,7 +53,17 @@ identity (WWN or serial), an unmounted card with no recognized disk/filesystem
 signatures, capacity of at least 7,948,206,080 bytes, and an exact destructive
 confirmation. Keep the SD card in a separate reader; do not attach a handheld.
 The provisioner rejects system disks and mounted targets. No physical target
-was used during development.
+has been written or provisioned; a later read-only native SD probe is recorded
+in the [compatibility follow-up](../docs/overnight/2026-12-08-native-sd-reader-fix.md).
+
+USB readers retain the Linux `RM=1` and stable WWN/serial checks. Native MMC
+readers may report `RM=0`; provisioning accepts those only when sysfs reports
+card type `SD` and the full CID, product name, and serial agree with `lsblk`
+and the exact `mmc-<name>_<serial>` by-id link. Embedded eMMC (`type=MMC`),
+NVMe, missing or conflicting identity fields, and ambiguous paths are rejected.
+Media Manager applies the same SD type/CID/name/serial checks when discovering
+a mounted native SD library card and includes its CID in the revalidated card
+binding.
 
 The tested artifact bundle is generated locally by
 `tools/release-image/create-compact-artifacts.py` into
