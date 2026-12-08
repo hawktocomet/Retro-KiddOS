@@ -13,7 +13,8 @@ import sys
 from uuid import UUID, uuid4
 
 from .catalog import WantedFile
-from .library import DEVICES, PLATFORMS, clean_name, digest
+from .errors import OperationCancelled
+from .library import PLATFORMS, clean_name, digest
 
 CONTROL = ".kiddos-media-manager"
 MARKER = f"{CONTROL}/identity.json"
@@ -232,14 +233,19 @@ def validate_map(files):
 
 
 class SyncEngine:
-    def __init__(self, library, enumerate_volumes, free=None, progress=None, fault=None):
+    def __init__(self, library, enumerate_volumes, free=None, progress=None, fault=None, cancelled=None):
         self.library = library
         self.enumerate_volumes = enumerate_volumes
         self.free = free or (lambda root: shutil.disk_usage(root).free)
         self.progress = progress or (lambda message: None)
         self.fault = fault or (lambda step: None)
+        self.cancelled = cancelled or (lambda: False)
         self.library.execute(JOURNAL)
         self.library.execute(INTENTS)
+
+    def check_cancelled(self):
+        if self.cancelled():
+            raise OperationCancelled("Sync stopped at a safe point. Reconnect the same card to review or continue it.")
 
     def candidates(self):
         return list(self.enumerate_volumes())
@@ -263,8 +269,9 @@ class SyncEngine:
         return matches[0]
 
     def register(self, device, token):
-        if device not in DEVICES:
-            raise ValueError("Unknown device")
+        profile = self.library.device(device)
+        if profile["archived_at"] is not None:
+            raise ValueError("Restore this device before registering a card")
         volume = self.find_volume(token, self.candidates())
         from .volumes import verify_binding
         verify_binding(volume)
@@ -285,7 +292,9 @@ class SyncEngine:
                     raise ValueError("Card control directory contains unexpected files")
         else:
             if reservation.exists():
-                raise ValueError("Card control directory already exists")
+                verify_directory(reservation)
+                if any(reservation.iterdir()):
+                    raise ValueError("Card control directory contains unexpected files")
             identity = str(uuid4())
             self.library.execute("INSERT INTO card(device,identity,volume) VALUES (?,?,?)",
                                  (device, identity, token))
@@ -293,7 +302,32 @@ class SyncEngine:
             write_json(path, {"version": 1, "uuid": identity})
         return identity
 
+    def replace_card(self, device, token):
+        """Bind a new, unregistered card while retaining the old card record."""
+        profile = self.library.device(device)
+        if profile["archived_at"] is not None:
+            raise ValueError("Restore this device before replacing its card")
+        old = self.library.rows("SELECT * FROM card WHERE device=?", (device,))
+        if not old:
+            raise ValueError("This device has no registered card to replace")
+        if self.pending(device):
+            raise ValueError("Recover the pending transfer before replacing this card")
+        if old[0]["volume"] == token:
+            raise ValueError("Choose a different card for replacement")
+        volume = self.find_volume(token, self.candidates())
+        from .volumes import verify_binding
+        verify_binding(volume)
+        if self.marker(volume) is not None:
+            raise ValueError("The replacement card already has an identity")
+        if self.library.rows("SELECT 1 FROM card WHERE volume=? AND device<>?", (token, device)):
+            raise ValueError("The replacement card is registered to another device")
+        self.library.replace_card_registration(device)
+        return self.register(device, token)
+
     def resolve(self, device, expected_token=None):
+        profile = self.library.device(device)
+        if profile["archived_at"] is not None:
+            raise ValueError("Restore this device before synchronizing its card")
         rows = self.library.rows("SELECT * FROM card WHERE device=?", (device,))
         if not rows:
             raise ValueError("Register this device's GAMES card first")
@@ -376,6 +410,7 @@ class SyncEngine:
                     required, self.free(volume.root))
 
     def apply(self, plan):
+        self.check_cancelled()
         fresh = self.preview(plan.device, plan.wanted, plan.token)
         if (fresh.identity, fresh.changes, fresh.previous) != (plan.identity, plan.changes, plan.previous):
             raise ValueError("Destination changed after preview. Preview again.")
@@ -405,13 +440,18 @@ class SyncEngine:
             with entry.source.open("rb") as source, target.open("xb") as output:
                 copied = 0
                 next_update = 16 * CHUNK
-                while block := source.read(CHUNK):
+                while True:
+                    self.check_cancelled()
+                    block = source.read(CHUNK)
+                    if not block:
+                        break
                     output.write(block)
                     copied += len(block)
                     if copied >= next_update:
                         self.progress(f"Transferred {copied / 2**20:,.0f} / {entry.size / 2**20:,.0f} MiB")
                         next_update += 16 * CHUNK
                     self.fault("chunk")
+                self.check_cancelled()
                 output.flush()
                 os.fsync(output.fileno())
             self.same_card(volume, identity)
@@ -455,6 +495,7 @@ class SyncEngine:
             self.fault("published")
 
     def resume(self, device, token=None):
+        self.check_cancelled()
         volume, card = self.resolve(device, token)
         body = self.pending(device)
         if not body or body["identity"] != card["identity"]:
@@ -482,6 +523,7 @@ class SyncEngine:
 
         entries = sorted(body["changes"].items())
         for index, (name, change) in enumerate(entries):
+            self.check_cancelled()
             if not change["new"] or self.fingerprint(volume.root, name) == change["new"]:
                 continue
             self.progress(f"Staging {index + 1}/{len(entries)} · {name}")
@@ -489,8 +531,10 @@ class SyncEngine:
             self.stage(volume, identity, f"{base}/{index}.new",
                        WantedFile(Path(source), change["new"], size))
         self.fault("staged")
+        self.check_cancelled()
         self.resolve(device, volume.token)
         for index, (name, change) in enumerate(entries):
+            self.check_cancelled()
             self.same_card(volume, identity)
             self.progress(f"Applying {index + 1}/{len(entries)} · {name}")
             self.publish(volume, body["tx"], name, change, f"{base}/{index}.new", f"{base}/{index}.old")
@@ -508,6 +552,7 @@ class SyncEngine:
         self.library.execute("UPDATE card SET accepted_manifest=? WHERE device=?",
                              (encode(desired).decode("utf-8"), device))
         self.fault("receipt_written")
+        self.check_cancelled()
         for index, (name, change) in enumerate(entries):
             for suffix, expected in (("new", change["new"]), ("old", change["old"])):
                 self.same_card(volume, identity)

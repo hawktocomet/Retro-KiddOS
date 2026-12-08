@@ -62,6 +62,8 @@ class QtGuiAcceptanceTests(unittest.TestCase):
         self.card_root.mkdir()
         self.addCleanup(shutil.rmtree, self.card_root, True)
         self.library = Library(self.temporary / "isolated-library")
+        self.blue_id = self.library.create_device("Blue")
+        self.purple_id = self.library.create_device("Purple")
         self.volume = Volume(
             self.card_root, f"gui-exfat-{uuid4().hex}", "Disposable GAMES",
             os.statvfs(self.card_root).f_frsize,
@@ -147,8 +149,8 @@ class QtGuiAcceptanceTests(unittest.TestCase):
         buttons[0].click()
 
     def select_sync_page(self):
-        self.window.tabs.setCurrentWidget(self.window.sync_page)
-        self.window.sync_device.setCurrentText("Blue")
+        self.window.show_device(self.blue_id)
+        self.window.go_to_sync()
         self.window.refresh_volumes()
         self.settle()
 
@@ -165,7 +167,6 @@ class QtGuiAcceptanceTests(unittest.TestCase):
 
     def test_gui_registration_media_collection_sync_and_reconnection(self):
         self.select_sync_page()
-        self.assertEqual(self.window.sync_device.currentText(), "Blue")
         self.assertEqual(self.window.volume_picker.currentData(), None)
         self.window.volume_picker.setCurrentIndex(self.window.volume_picker.findData(self.volume.token))
         self.assertEqual(self.window.volume_picker.currentData(), self.volume.token)
@@ -195,24 +196,28 @@ class QtGuiAcceptanceTests(unittest.TestCase):
         # Reproduce the owner's interrupted registration: local UUID reserved,
         # empty card control directory, and failed first marker publication.
         with patch("kiddos_manager.sync.write_json", side_effect=OSError("injected publication failure")):
-            self.click_and_confirm("Register selected card", "Register card", "Register")
+            self.click_and_confirm("Register card", "Register KiddOS card", "Register")
         self.assertEqual(len(self.warnings), 1)
         self.warnings.clear()
         self.assertEqual(list((self.card_root / CONTROL).iterdir()), [])
-        self.assertEqual(self.library.rows("SELECT volume,accepted_manifest FROM card WHERE device='Blue'")
-                         [0]["volume"], self.volume.token)
+        self.assertEqual(self.library.rows("SELECT volume,accepted_manifest FROM card WHERE device=?",
+                                           (self.blue_id,))[0]["volume"], self.volume.token)
 
         # The pending reservation stays bound to the same GAMES volume and the
         # retry remains available across refreshes and device-picker changes.
         self.window.refresh_volumes()
         self.settle()
         self.assertEqual(self.window.volume_picker.currentData(), self.volume.token)
-        self.assertIn("Registration pending for Blue", self.window.volume_status.text())
-        self.window.sync_device.setCurrentText("Purple")
+        self.assertIn("Finish registering Blue", self.window.volume_status.text())
+        self.window.show_device(self.purple_id)
+        self.window.go_to_sync()
+        self.settle()
         self.assertIsNone(self.window.volume_picker.currentData())
-        self.window.sync_device.setCurrentText("Blue")
+        self.window.show_device(self.blue_id)
+        self.window.go_to_sync()
+        self.settle()
         self.assertEqual(self.window.volume_picker.currentData(), self.volume.token)
-        self.click_and_confirm("Register selected card", "Register card", "Register")
+        self.click_and_confirm("Finish registration", "Register KiddOS card", "Finish setup")
         self.assertEqual(self.window.volume_status.text(), "Recognized Blue")
         self.assertEqual(self.window.volume_picker.currentData(), self.volume.token)
         self.assertEqual(self.warnings, [])
@@ -241,7 +246,7 @@ class QtGuiAcceptanceTests(unittest.TestCase):
         self.select_media_kind("playlist")
         with patch("kiddos_manager.ui.QInputDialog.getText",
                    return_value=("Synthetic Acceptance Mix", True)):
-            self.button("New playlist / season").click()
+            self.button("Create playlist").click()
         self.assertEqual(self.window.media.count(), 1)
         self.window.media.setCurrentRow(0)
 
@@ -266,11 +271,21 @@ class QtGuiAcceptanceTests(unittest.TestCase):
         with patch("kiddos_manager.ui.QFileDialog.getOpenFileName",
                    return_value=(str(cover), "Images (*.png)")):
             self.button("Replace artwork").click()
-        with patch("kiddos_manager.ui.QInputDialog.getItem", return_value=("Blue", True)):
-            self.button("Add to device collection").click()
-        self.assertEqual([row["id"] for row in self.library.assigned("Blue")], [playlist["id"]])
+        def assign_to_blue(dialog):
+            for index in range(dialog.devices.count()):
+                entry = dialog.devices.item(index)
+                if entry.data(Qt.ItemDataRole.UserRole) == self.blue_id:
+                    entry.setCheckState(Qt.CheckState.Checked)
+            self.click_dialog_button(dialog, "Save")
 
-        self.window.tabs.setCurrentWidget(self.window.collection_page)
+        self.window.current_library_target = self.blue_id
+        self.interact_with_modal("Choose handhelds", assign_to_blue)
+        self.button("Choose devices").click()
+        self.settle()
+        self.assert_modal_interaction()
+        self.assertEqual([row["id"] for row in self.library.assigned(self.blue_id)], [playlist["id"]])
+
+        self.window.show_device(self.blue_id)
         self.assertEqual(self.window.collection_items.count(), 1)
         self.window.collection_items.setCurrentRow(0)
         collection_id = self.window.collection_items.currentItem().data(Qt.ItemDataRole.UserRole)
@@ -283,13 +298,13 @@ class QtGuiAcceptanceTests(unittest.TestCase):
         self.assertEqual(self.window.activity_page.currentItem().data(Qt.ItemDataRole.UserRole), activity_id)
 
         self.select_sync_page()
-        self.click_and_confirm("Preview synchronization", "Confirm synchronization", "Apply changes")
+        self.click_and_confirm("Preview changes", "Review and sync", "Sync this handheld")
         self.assertFalse(self.window.busy)
         installed = self.card_root / "music/Synthetic Acceptance Mix/0001 - Synthetic acceptance track.m4a"
         self.assertTrue(installed.is_file())
         self.assertTrue((installed.parent / "cover.png").is_file())
         self.assertTrue((self.card_root / CONTROL / "manifest.json").is_file())
-        self.assertFalse(self.window.sync.pending("Blue"))
+        self.assertFalse(self.window.sync.pending(self.blue_id))
 
         # Removal clears the selected row; reinsertion of the same registered
         # identity is recognized, while a changed marker clears it again.
@@ -299,7 +314,7 @@ class QtGuiAcceptanceTests(unittest.TestCase):
         self.window.refresh_volumes()
         self.settle()
         self.assertIsNone(self.window.volume_picker.currentData())
-        self.assertIn("unavailable", self.window.volume_status.text())
+        self.assertIn("disconnected", self.window.volume_status.text())
         self.volumes.append(self.volume)
         self.window.refresh_volumes()
         self.settle()
@@ -310,7 +325,7 @@ class QtGuiAcceptanceTests(unittest.TestCase):
         self.window.refresh_volumes()
         self.settle()
         self.assertIsNone(self.window.volume_picker.currentData())
-        self.assertIn("unavailable", self.window.volume_status.text())
+        self.assertIn("disconnected", self.window.volume_status.text())
         identity_path.write_bytes(original_marker)
         self.window.refresh_volumes()
         self.settle()

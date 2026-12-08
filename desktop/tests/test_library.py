@@ -31,6 +31,43 @@ class LibraryTests(unittest.TestCase):
                 library.set_members(playlist, [track, 999])
             self.assertEqual([row["id"] for row in library.members(playlist)], [track])
 
+    def test_removing_shared_item_preserves_originals_and_reused_assets(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            library = Library(root / "library")
+            blue = library.create_device("Blue")
+            purple = library.create_device("Purple")
+            art_path = library.art / "shared-art.png"
+            cache_path = library.cache / "shared-prepared.mp4"
+            art_path.write_bytes(b"synthetic art")
+            cache_path.write_bytes(b"synthetic prepared media")
+            first_source = root / "first.mp4"
+            second_source = root / "second.mp4"
+            first_source.write_bytes(b"original one")
+            second_source.write_bytes(b"original two")
+            first, _ = library.import_file("movie", first_source)
+            second, _ = library.import_file("movie", second_source)
+            for item in (first, second):
+                library.execute("UPDATE item SET artwork=?,prepared=? WHERE id=?",
+                                (art_path.name, cache_path.name, item))
+            library.assign(blue, first)
+            library.assign(purple, second)
+            library.set_featured(blue, first)
+
+            impact = library.remove_item(first)
+
+            self.assertEqual(impact["devices"], ["Blue"])
+            self.assertTrue(first_source.is_file())
+            self.assertTrue(art_path.is_file())
+            self.assertTrue(cache_path.is_file())
+            self.assertEqual(library.assigned(blue), [])
+            self.assertEqual(library.featured_item(blue, "movie"), None)
+            self.assertEqual(library.assigned(purple)[0]["id"], second)
+            library.remove_item(second)
+            self.assertTrue(second_source.is_file())
+            self.assertFalse(art_path.exists())
+            self.assertFalse(cache_path.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,8 +2,10 @@ import os
 from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
+from threading import Event, Timer
 import unittest
 
+from kiddos_manager.errors import OperationCancelled
 from kiddos_manager.library import Library, digest
 from kiddos_manager.prepare import Processor, choose
 
@@ -67,6 +69,20 @@ class PreparationTests(unittest.TestCase):
             track, _ = library.import_file("track", wave)
             processor.prepare(library, track)
             self.assertTrue(library.item(track)["prepared"].endswith("-audio.m4a"))
+
+    def test_running_media_preparation_can_be_cancelled(self):
+        processor = Processor(os.environ["KIDDOS_TEST_FFMPEG"])
+        event = Event()
+        processor.cancelled = event.is_set
+        timer = Timer(0.3, event.set)
+        timer.start()
+        try:
+            with self.assertRaises(OperationCancelled):
+                processor.run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-re",
+                    "-f", "lavfi", "-i", "sine=sample_rate=48000", "-t", "5",
+                    "-f", "null", "-"], 30)
+        finally:
+            timer.cancel()
 
     def test_anamorphic_source_preserves_picture_proportions(self):
         with TemporaryDirectory() as temporary:

@@ -47,6 +47,7 @@ class ExfatPublicationIntegrationTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
         self.library = Library(root / "library")
+        self.device_id = self.library.create_device("Blue")
         token = "exfat-loop-test"
         volume = Volume(self.root, token, "KTEST", os.statvfs(self.root).f_frsize)
         self.engine = SyncEngine(self.library, lambda: [volume])
@@ -72,38 +73,38 @@ class ExfatPublicationIntegrationTests(unittest.TestCase):
         reserved_identity = str(uuid4())
         self.library.execute(
             "INSERT INTO card(device,identity,volume) VALUES (?,?,?)",
-            ("Blue", reserved_identity, "exfat-loop-test"),
+            (self.device_id, reserved_identity, "exfat-loop-test"),
         )
-        identity = self.engine.register("Blue", "exfat-loop-test")
+        identity = self.engine.register(self.device_id, "exfat-loop-test")
         self.assertEqual(identity, reserved_identity)
         self.assertEqual(self.engine.marker(self.engine.find_volume(
             "exfat-loop-test", self.engine.candidates())), identity)
         self.assertTrue((card / MARKER).is_file())
 
         target = card / "movies/Loopback movie.mp4"
-        self.engine.apply(self.engine.preview("Blue", self.wanted()))
+        self.engine.apply(self.engine.preview(self.device_id, self.wanted()))
         self.assertEqual(target.read_bytes(), b"first staged payload")
 
         source = self.sources["movies/Loopback movie.mp4"]
         source.write_bytes(b"incremental replacement payload")
-        plan = self.engine.preview("Blue", self.wanted())
+        plan = self.engine.preview(self.device_id, self.wanted())
         interrupted = SyncEngine(
             self.library, lambda: self.engine.candidates(), fault=self.inject("old_moved")
         )
         with self.assertRaisesRegex(OSError, "injected old_moved"):
             interrupted.apply(plan)
-        body = self.engine.pending("Blue")
+        body = self.engine.pending(self.device_id)
         self.assertTrue((card / CONTROL / body["tx"] / "0.old").is_file())
-        self.engine.resume("Blue")
+        self.engine.resume(self.device_id)
         self.assertEqual(target.read_bytes(), b"incremental replacement payload")
-        self.assertIsNone(self.engine.pending("Blue"))
+        self.assertIsNone(self.engine.pending(self.device_id))
 
         unmanaged = card / "movies/Unmanaged.mp4"
         unmanaged.write_bytes(b"keep this collision")
         extra = self.sources["movies/Loopback movie.mp4"].with_name("collision-source.mp4")
         extra.write_bytes(b"competing content")
         with self.assertRaisesRegex(ValueError, "Unowned"):
-            self.engine.preview("Blue", {
+            self.engine.preview(self.device_id, {
                 **self.wanted(),
                 "movies/Unmanaged.mp4": WantedFile(extra, digest(extra), extra.stat().st_size),
             })
@@ -114,10 +115,10 @@ class ExfatPublicationIntegrationTests(unittest.TestCase):
             self.library, lambda: self.engine.candidates(), fault=self.inject("published")
         )
         with self.assertRaisesRegex(OSError, "injected published"):
-            interrupted.apply(self.engine.preview("Blue", self.wanted()))
-        self.engine.resume("Blue")
+            interrupted.apply(self.engine.preview(self.device_id, self.wanted()))
+        self.engine.resume(self.device_id)
         self.assertEqual(target.read_bytes(), b"recovered after published boundary")
-        self.assertIsNone(self.engine.pending("Blue"))
+        self.assertIsNone(self.engine.pending(self.device_id))
 
         pending = card / f"{CONTROL}/.identity-collision.pending"
         existing = card / f"{CONTROL}/identity-collision.json"

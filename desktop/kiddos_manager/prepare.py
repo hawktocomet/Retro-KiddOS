@@ -7,9 +7,11 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from time import monotonic
 from uuid import uuid4
 
 from .artwork import store_image
+from .errors import OperationCancelled
 from .library import digest
 from .metadata import PublicArtwork, release_cover_url
 
@@ -124,21 +126,39 @@ class Processor:
         candidate = ffmpeg or (bundled if bundled.is_file() else shutil.which("ffmpeg"))
         self.ffmpeg = Path(candidate).resolve() if candidate else None
         self.public_art = PublicArtwork()
+        self.cancelled = lambda: False
 
     def run(self, program, args, timeout):
         if not self.ffmpeg:
             raise ValueError("FFmpeg is missing. Use the packaged application or install FFmpeg and FFprobe.")
         binary = self.ffmpeg if program == "ffmpeg" else self.ffmpeg.with_name(
             "ffprobe" + self.ffmpeg.suffix)
-        try:
-            return subprocess.run([str(binary), *map(str, args)], stdin=subprocess.DEVNULL,
-                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                  encoding="utf-8", errors="replace", timeout=timeout,
-                                  creationflags=NO_WINDOW, check=True).stdout
-        except subprocess.CalledProcessError as error:
-            raise ValueError(f"{program}: {error.stderr.strip()[-750:]}") from error
-        except subprocess.TimeoutExpired as error:
-            raise ValueError(f"{program} timed out") from error
+        process = subprocess.Popen([str(binary), *map(str, args)], stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   text=True, encoding="utf-8", errors="replace",
+                                   creationflags=NO_WINDOW)
+        deadline = monotonic() + timeout
+        while True:
+            if self.cancelled():
+                process.terminate()
+                try:
+                    process.communicate(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.communicate()
+                raise OperationCancelled("Preparation was stopped. The original file is unchanged.")
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                process.kill()
+                _, stderr = process.communicate()
+                raise ValueError(f"{program} timed out: {stderr.strip()[-750:]}")
+            try:
+                stdout, stderr = process.communicate(timeout=min(0.2, remaining))
+            except subprocess.TimeoutExpired:
+                continue
+            if process.returncode:
+                raise ValueError(f"{program}: {stderr.strip()[-750:]}")
+            return stdout
 
     def probe(self, path):
         data = json.loads(self.run("ffprobe", ["-v", "error", *INPUT_OPTIONS, "-show_format",
@@ -266,6 +286,10 @@ class Processor:
                                status='candidate',detail=? WHERE id=?""",
                             (target.name if target != path else None, source_hash, output_hash,
                              PROFILE, detail, item_id))
+        except OperationCancelled:
+            library.execute("UPDATE item SET status='pending',detail='Preparation stopped. Retry when ready.' WHERE id=?",
+                            (item_id,))
+            raise
         except (OSError, ValueError, KeyError) as error:
             library.execute("UPDATE item SET status='error',detail=? WHERE id=?", (str(error), item_id))
             raise

@@ -12,6 +12,9 @@ class CatalogTests(unittest.TestCase):
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             library = Library(root / "library")
+            blue_id = library.create_device("Blue")
+            green_id = library.create_device("Green")
+            purple_id = library.create_device("Purple")
             cover = root / "cover.png"
             cover.write_bytes(b"synthetic artwork payload for layout test")
             art = digest(cover) + ".png"
@@ -35,17 +38,17 @@ class CatalogTests(unittest.TestCase):
             season2 = library.container("season", "Show Season 2", [another], "Show", 2)
             for item in (playlist, season, season2):
                 library.execute("UPDATE item SET artwork=? WHERE id=?", (art, item))
-                library.assign("Blue", item)
-            library.assign("Green", playlist)
+                library.assign(blue_id, item)
+            library.assign(green_id, playlist)
 
-            blue = build_export(library, "Blue")
+            blue = build_export(library, blue_id)
             self.assertIn("music/Favorite/0002 - Échos.mp3.cover.png", blue)
             self.assertIn("tvshows/Show/Season 01/Show - S01E09 - Show S01E09.mp4", blue)
             self.assertEqual(list(blue).count("tvshows/Show/poster.png"), 1)
-            self.assertFalse(build_export(library, "Purple"))
-            self.assertIn("music/Favorite/0001 - Night.m4a", build_export(library, "Green"))
+            self.assertFalse(build_export(library, purple_id))
+            self.assertIn("music/Favorite/0001 - Night.m4a", build_export(library, green_id))
             library.set_members(playlist, [track, other])
-            self.assertIn("music/Favorite/0001 - Échos.mp3", build_export(library, "Blue"))
+            self.assertIn("music/Favorite/0001 - Échos.mp3", build_export(library, blue_id))
 
     def test_header_and_arcade_review(self):
         with TemporaryDirectory() as temporary:

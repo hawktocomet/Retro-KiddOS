@@ -1,6 +1,6 @@
 # KiddOS Media Manager
 
-Cross-platform development source with a Windows x64 personal release candidate. The Windows executable lives in a one-directory package. Keep its adjacent _internal folder with it. On first run select a local fixed NTFS directory for the library, database, artwork and permanent preparation cache. Keep enough free space for preparation and retained media.
+KiddOS Media Manager is a desktop companion for managing shared entertainment and an arbitrary number of KiddOS handhelds. Arch is the primary development host; Windows remains a packaging target. The existing Windows personal release candidate is not rebuilt for the current UX redesign. Its executable lives in a one-directory package; keep the adjacent `_internal` folder with it. On first run select a local fixed directory for the library, database, artwork and preparation cache. Keep enough free space for preparation and retained media.
 
 ## Arch Linux development
 
@@ -34,7 +34,56 @@ QT_QPA_PLATFORM=offscreen PYTHONPATH=desktop KIDDOS_TEST_FFMPEG="$(command -v ff
   build/phase5-arch/venv/bin/python -m unittest discover -s desktop/tests -v
 ```
 
-The offscreen check proves that the Qt application constructs and closes; it does not validate visual behavior on a desktop session. The Windows package and storage adapter still require Windows x64 acceptance. On Linux, removable volumes are discovered read-only and must be identified by stable device properties as well as the GAMES filesystem identity. Never target a physical block device in a test; destructive provisioning tests use assignment-owned regular files, and the optional Media Manager exFAT test uses a verified loop mapping of its own regular file.
+`desktop/tests/test_gui_widgets.py` drives actual Qt controls against an isolated temporary library and disposable regular-file-backed directories. It covers first launch, device registration and lifecycle, six-device layout, media import/preparation and category editing, card identity selection, preview, and synchronization. It does not claim exFAT semantics. The optional service and GUI exFAT suites described below require a disposable loop mount backed by the explicitly supplied image. The offscreen GUI tests verify behavior and rendered widgets, while screenshots are reviewed separately. The Windows package and storage adapter still require Windows x64 acceptance. On Linux, removable volumes are discovered read-only and identified by stable device properties as well as the GAMES filesystem identity. Never target a physical block device in a test; provisioning tests use assignment-owned regular files.
+
+Run the direct Qt widget acceptance tests with:
+
+```sh
+QT_QPA_PLATFORM=offscreen PYTHONPATH=desktop KIDDOS_TEST_FFMPEG="$(command -v ffmpeg)" \
+  build/phase5-arch/venv/bin/python -m unittest desktop.tests.test_gui_widgets -v
+```
+
+The UX test can save synthetic-content screenshots outside Git by setting
+`KIDDOS_UX_SCREENSHOT_DIR=build/ux-acceptance/screenshots` for that command.
+
+## Everyday workflow
+
+The left navigation provides **Overview**, **My Devices**, **Shared Library**,
+**Activity**, and **Settings**. A fresh library starts with no device profiles
+and no entertainment. Import can happen before adding a handheld; a device can
+also be registered before importing media.
+
+1. Insert a compatible KiddOS card. The Overview offers a guided registration; previously registered cards are recognized by their saved device profile and card identity. Name the profile and optionally choose an accent. Device names are editable labels; renaming does not change the card identity or collection.
+2. Add entertainment in **Shared Library**. Import the source once, edit its title or artwork, and choose which handhelds use it. Movies, tracks and episodes are prepared in the background using the compatible default profile. For music, import tracks and create a playlist; for TV, import episodes and create a season. Use **Edit order** to set playlist or episode order.
+3. Open a device from **My Devices**. Its dashboard shows Games, Movies, Music and TV Shows, with counts, featured items, connection state, free storage and sync status. Add content from the shared library, remove only that device's assignment, or choose a featured item.
+4. Select **Sync** on the device dashboard. KiddOS checks the registered card, shows planned additions, updates, removals and available space, then confirms before applying changes. If interrupted, reconnect the same card and use the recovery action. A cancelled transfer keeps its recovery record.
+5. After a verified sync, select **Safely remove card** on Linux and wait for the operating system confirmation. On Windows, use **Safely Remove Hardware**. Reader power-off is reported only when the system confirms it.
+
+To replace a card, open that device's sync page and choose **Replace card**.
+This explicit operation retains the previous card registration and manifest in
+history, keeps the device's collection, and binds only a new unregistered card.
+Removing a device from **My Devices** archives its profile so it can be
+restored in Settings; it does not erase the card or delete shared entertainment.
+
+### Existing library migration and Blue registration retry
+
+The first launch on a schema-version-1 library makes a verified SQLite backup
+beside the database (`library.sqlite3.pre-v2-*.bak`) before a transactional
+migration. Existing profiles inferred from prior device-key records, card
+identity reservations, accepted manifests, collections, featured picks,
+activity, preferences, and pending synchronization recovery are retained. A
+failed migration rolls back and leaves the original schema available. No
+development test uses the owner's real library.
+
+For the owner's pending Blue registration, launch the new application using the
+same library directory so the reserved card identity migrates with the rest of
+the data. Insert Blue's existing GAMES card, open **My Devices** and select the
+migrated Blue profile. If the UI says registration needs finishing, choose
+**Finish registration** and confirm. The retry writes the already-reserved
+identity to the existing empty KiddOS control directory; it does not create a
+new marker manually or format the card. Stop if the UI reports another device,
+a duplicate identity, or an ambiguous card. Preserve the migrated database and
+its pre-v2 backup for review.
 
 Linux card publication uses `renameat2(RENAME_NOREPLACE)`: it atomically moves
 the staged file while refusing an existing destination, without requiring
@@ -66,13 +115,21 @@ QT_QPA_PLATFORM=offscreen PYTHONPATH=desktop \
   build/phase5-arch/venv/bin/python -m unittest desktop.tests.test_gui_acceptance -v
 ```
 
-1. In **Media Library** select a category and import files or a folder. Sources stay in their original locations. Titles, adjacent pictures and supported embedded track art are reused. Edit titles and replace missing or ambiguous artwork in preview. The candidate encoding profile is automatic and needs physical playback qualification.
-2. For **Music · Playlists** create a named playlist, import a folder directly, or use **Edit order** to add existing tracks. For **TV Shows · Seasons** import a season folder or build it from imported episodes. Correct episode titles/order and set show artwork. Changing track order changes ordinal paths and can make a previous handheld listening checkpoint unavailable. The manager does not edit handheld preferences.
-3. Add games, movies, playlists or seasons to one or more device collections. Use **Device Collections** to review and remove assignments. Collection edits leave central media and cache intact. Review uncertain ROMs; arcade remains blocked pending evidence for the installed FBNeo revision and DAT.
-4. Use **SD Card Sync** only with an authorized physical test card until acceptance. Select the device and GAMES volume and explicitly register once. Review additions, replacements, removals, unchanged paths and space before applying. Source changes require re-preparation. Manual and unrelated files remain outside manager ownership. If a transfer is interrupted, reconnect the same card and review the pending transfer. Discard is available for unpublished staging. If published recovery reports a conflict, retain the card and library journal for investigation.
-5. After verified completion, Linux users should select **Safely remove card**; Windows users should use **Safely Remove Hardware** and wait for its completion. Never remove the card while transfer or verification is active.
+Source files remain in their original locations. Prepared output and artwork are
+reused by the shared library when possible. A playlist order change changes its
+installed ordinal filenames and may affect an existing handheld listening
+checkpoint. The manager preserves handheld preferences and saves during media
+sync. Arcade ROMs that cannot be identified remain in review; do not bypass the
+existing platform validation. The candidate encoding profile still requires
+physical playback qualification.
 
-On Linux, the Sync tab adds **Safely remove card**, which asks UDisks to flush and power off the freshly revalidated selected removable disk. Windows continues to use Safely Remove Hardware. The Windows candidate binds registration to a Windows volume GUID and a dedicated on-card logical ID. A reformatted or differently enumerated card can require support. Two observed matching markers block synchronization. A lone exact clone can be indistinguishable if Windows reports identical evidence. This release offers no save backup, networking, or device-settings controls and preserves `slots.conf` and `experience.conf` during media synchronization.
+On Linux, safe removal asks UDisks to flush and remove the freshly revalidated
+selected removable disk. Windows continues to use Safely Remove Hardware. The
+Windows adapter binds registration to a Windows volume GUID and a dedicated
+on-card logical ID. A reformatted or differently enumerated card can require
+support. Two observed matching markers block synchronization. A lone exact
+clone can be indistinguishable if Windows reports identical evidence. The
+application does not back up saves or control handheld settings.
 
 ## Compact factory provisioning on Linux
 

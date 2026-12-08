@@ -24,6 +24,8 @@ class SyntheticMediaAcceptance(unittest.TestCase):
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             library = Library(root / "library")
+            device_id = library.create_device("Blue")
+            purple_id = library.create_device("Purple")
             processor = Processor(os.environ["KIDDOS_TEST_FFMPEG"])
             source_dir = root / "fixtures"
             source_dir.mkdir()
@@ -72,9 +74,9 @@ class SyntheticMediaAcceptance(unittest.TestCase):
             artwork(playlist, "playlist")
 
             for item in (game, movie, season, playlist):
-                library.assign("Blue", item)
-            self.assertEqual(library.assigned("Purple"), [])
-            wanted = build_export(library, "Blue")
+                library.assign(device_id, item)
+            self.assertEqual(library.assigned(purple_id), [])
+            wanted = build_export(library, device_id)
             expected = {
                 "nes/Synthetic Homebrew.nes",
                 "nes/Synthetic Homebrew.png",
@@ -107,8 +109,8 @@ class SyntheticMediaAcceptance(unittest.TestCase):
 
             volume = Volume(card, "virtual-kiddos-games", "GAMES")
             engine = SyncEngine(library, lambda: [volume])
-            engine.register("Blue", volume.token)
-            engine.apply(engine.preview("Blue", wanted))
+            engine.register(device_id, volume.token)
+            engine.apply(engine.preview(device_id, wanted))
             installed = json.loads((card / MANIFEST).read_text())
             self.assertEqual(set(installed["files"]), expected)
             for name, entry in wanted.items():
@@ -126,7 +128,7 @@ class SyntheticMediaAcceptance(unittest.TestCase):
             audio = next(stream for stream in audio_probe["streams"] if stream["codec_type"] == "audio")
             self.assertEqual(audio["codec_name"], "aac")
 
-            no_op = engine.preview("Blue", wanted)
+            no_op = engine.preview(device_id, wanted)
             self.assertEqual(no_op.changes, {})
             engine.apply(no_op)
 
@@ -135,8 +137,8 @@ class SyntheticMediaAcceptance(unittest.TestCase):
             added, _ = library.import_file("game", added_path)
             self.assertEqual(inspect_rom(library, added), "nes")
             artwork(added, "extra")
-            library.assign("Blue", added)
-            expanded = build_export(library, "Blue")
+            library.assign(device_id, added)
+            expanded = build_export(library, device_id)
 
             def interrupt(step):
                 if step == "published":
@@ -144,22 +146,22 @@ class SyntheticMediaAcceptance(unittest.TestCase):
 
             interrupted = SyncEngine(library, lambda: [volume], fault=interrupt)
             with self.assertRaisesRegex(OSError, "synthetic interrupted"):
-                interrupted.apply(interrupted.preview("Blue", expanded))
-            self.assertIsNotNone(engine.pending("Blue"))
-            engine.resume("Blue", volume.token)
-            self.assertIsNone(engine.pending("Blue"))
+                interrupted.apply(interrupted.preview(device_id, expanded))
+            self.assertIsNotNone(engine.pending(device_id))
+            engine.resume(device_id, volume.token)
+            self.assertIsNone(engine.pending(device_id))
             self.assertTrue((card / "nes/Synthetic Extra.nes").is_file())
             self.assertFalse(any((card / CONTROL).glob("*/[0-9]*.new")))
 
-            library.assign("Blue", added, enabled=False)
-            reduced = build_export(library, "Blue")
-            engine.apply(engine.preview("Blue", reduced))
+            library.assign(device_id, added, enabled=False)
+            reduced = build_export(library, device_id)
+            engine.apply(engine.preview(device_id, reduced))
             self.assertFalse((card / "nes/Synthetic Extra.nes").exists())
             self.assertEqual((card / "nes/Existing.srm").read_bytes(), b"user-save-sentinel")
             self.assertEqual((card / "unrelated.txt").read_bytes(), b"user-file-sentinel")
             self.assertEqual(settings.read_text(), "blue=nes/Synthetic Homebrew.nes\n")
             self.assertFalse(any(path.name.endswith(".pending") for path in card.rglob("*")))
-            self.assertEqual(set(engine.manifest(card, engine.resolve("Blue")[1]["identity"])), set(reduced))
+            self.assertEqual(set(engine.manifest(card, engine.resolve(device_id)[1]["identity"])), set(reduced))
 
 
 if __name__ == "__main__":

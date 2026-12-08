@@ -18,6 +18,7 @@ class DesktopIntegration(unittest.TestCase):
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
             library = Library(root / "library")
+            device_id = library.create_device("Blue")
             card = root / "card"
             card.mkdir()
             volume = Volume(card, "simulation", "GAMES")
@@ -44,8 +45,9 @@ class DesktopIntegration(unittest.TestCase):
                 item = library.items("game")[0]
                 self.assertEqual(item["status"], "candidate")
                 self.assertTrue(item["artwork"])
-                library.assign("Blue", item["id"])
-                window.sync.register("Blue", volume.token)
+                library.assign(device_id, item["id"])
+                window.sync.register(device_id, volume.token)
+                window.show_device(device_id)
                 window.tabs.setCurrentWidget(window.sync_page)
                 window.refresh_volumes()
                 settle()
@@ -60,6 +62,6 @@ class DesktopIntegration(unittest.TestCase):
                 settle()
                 self.assertEqual(target.read_bytes(), source.read_bytes())
                 self.assertTrue(target.with_suffix(".png").is_file())
-                self.assertFalse(window.sync.pending("Blue"))
+                self.assertFalse(window.sync.pending(device_id))
                 warnings.assert_not_called()
             window.close()
