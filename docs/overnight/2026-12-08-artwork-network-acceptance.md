@@ -1,5 +1,11 @@
 # Artwork and network-source acceptance — 2026-12-08
 
+> **Historical report:** this records the earlier preview-only acceptance and
+> the Openverse implementation that was later found to return irrelevant
+> images. Openverse was removed from automatic cover acquisition. Use the
+> [artwork relevance correction report](2026-12-08-artwork-relevance-acceptance.md)
+> for the current provider behavior and evidence.
+
 **Branch:** `ux/dynamic-managed-devices-2026-12-08`
 **Test scope:** live artwork retrieval and Qt rendering, SMB-style source references, shared library and cross-platform core behavior.
 

@@ -8,7 +8,8 @@ from unittest.mock import patch
 
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtGui import QImage
-from PySide6.QtWidgets import QApplication, QDialog, QLineEdit, QPushButton, QSpinBox
+from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QLabel,
+                               QLineEdit, QPushButton, QSpinBox)
 
 from kiddos_manager.artwork import store_image
 from kiddos_manager.artwork_providers import ArtworkMatch
@@ -16,7 +17,8 @@ from kiddos_manager.catalog import build_export
 from kiddos_manager.library import Library, digest
 from kiddos_manager.prepare import Processor, PROFILE
 from kiddos_manager.sync import MANIFEST, Volume
-from kiddos_manager.ui import ArtworkMatchDialog, MainWindow
+from kiddos_manager.ui import (ArtworkMatchDialog, ArtworkProviderSettingsDialog,
+                               MainWindow)
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),
@@ -48,9 +50,9 @@ class ArtworkQtAcceptanceTests(unittest.TestCase):
         self.matches = {
             "game": [ArtworkMatch("Synthetic Homebrew", "Libretro thumbnails",
                                   "https://images.example/game.png", confident=True)],
-            "movie": [ArtworkMatch("Wrong Poster", "Openverse", "https://images.example/wrong.png",
+            "movie": [ArtworkMatch("Wrong Poster", "TMDB", "https://image.tmdb.org/t/p/w500/wrong.png",
                                    creator="Creator A", license_name="CC BY 4.0"),
-                      ArtworkMatch("Correct Poster", "Openverse", "https://images.example/movie.png",
+                      ArtworkMatch("Correct Poster", "TMDB", "https://image.tmdb.org/t/p/w500/movie.png",
                                    page_url="https://source.example/movie", creator="Creator B",
                                    license_name="CC0 1.0")],
             "track": [ArtworkMatch("Synthetic Album", "Cover Art Archive",
@@ -125,6 +127,41 @@ class ArtworkQtAcceptanceTests(unittest.TestCase):
         self.assertIn("search again", dialog.preview.text())
         self.assertTrue(dialog.manual_button.isEnabled())
         self.assertTrue(dialog.search_button.isEnabled())
+
+    def test_artwork_dialog_names_source_media_beside_provider_matches(self):
+        match = ArtworkMatch("The Matrix (1999)", "TMDB", "https://image.tmdb.org/t/p/w500/test.jpg")
+        dialog = ArtworkMatchDialog([match], source_title="The Matrix (1999)")
+        self.addCleanup(dialog.close)
+        self.assertIn("The Matrix (1999)", dialog.findChild(QLabel).text())
+
+    def test_provider_settings_never_prefill_saved_secrets(self):
+        class MemoryCredentials:
+            def __init__(self):
+                self.values = {"tmdb_api_read_token": "secret-value"}
+
+            def available(self):
+                return True
+
+            def set(self, key, value):
+                if value:
+                    self.values[key] = value
+                else:
+                    self.values.pop(key, None)
+
+        credentials = MemoryCredentials()
+        dialog = ArtworkProviderSettingsDialog(credentials)
+        self.addCleanup(dialog.close)
+        self.assertEqual(dialog.tmdb_token.text(), "")
+        self.assertNotIn("secret-value", dialog.status.text())
+        dialog.tmdb_token.setText("private-test-token")
+        dialog.ss_devid.setText("test-dev-id")
+        dialog.ss_devpassword.setText("test-dev-password")
+        save = dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Save)
+        save.click()
+        self.assertEqual(dialog.result(), QDialog.DialogCode.Accepted)
+        self.assertEqual(credentials.values["tmdb_api_read_token"], "private-test-token")
+        self.assertEqual(credentials.values["screenscraper_devid"], "test-dev-id")
+        self.assertEqual(credentials.values["screenscraper_devpassword"], "test-dev-password")
 
     def settle(self, timeout=30):
         deadline = monotonic() + timeout
@@ -306,7 +343,7 @@ class ArtworkQtAcceptanceTests(unittest.TestCase):
         movie_path = source_dir / "Unlisted Movie (2001).mkv"
         shutil.copyfile(raw_video, movie_path)
         queries = []
-        replacement = ArtworkMatch("Corrected title", "Openverse", "https://images.example/corrected.png",
+        replacement = ArtworkMatch("Corrected title", "TMDB", "https://image.tmdb.org/t/p/w500/corrected.png",
                                     confident=True)
 
         def search(_library, _item_id, kind, query, **_kwargs):
@@ -333,7 +370,7 @@ class ArtworkQtAcceptanceTests(unittest.TestCase):
         self.import_files("game", [unavailable])
         game = self.library.items("game")[0]
         self.assertFalse(game["artwork"])
-        self.assertIn("No confident artwork match", " ".join(
+        self.assertIn("No verified cover artwork was found", " ".join(
             row["message"] for row in self.library.rows("SELECT message FROM activity")))
         with patch("kiddos_manager.ui.QFileDialog.getOpenFileName",
                    return_value=(str(self.image_path), "")):

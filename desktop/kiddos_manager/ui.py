@@ -8,9 +8,10 @@ from tempfile import TemporaryDirectory
 from threading import Event
 
 from PySide6.QtCore import QSettings, QLockFile, QStandardPaths, QSize, Qt, QSignalBlocker, Signal, QTimer
-from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtGui import QIcon, QPainter, QPixmap
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QFrame,
+    QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QFrame,
     QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
     QMainWindow, QMessageBox, QPushButton, QPlainTextEdit, QProgressBar, QScrollArea,
     QStackedWidget, QSpinBox, QVBoxLayout, QWidget,
@@ -18,6 +19,7 @@ from PySide6.QtWidgets import (
 
 from .artwork import find_sidecar, store_image
 from .artwork_providers import ArtworkMatch, ArtworkProviders, media_title_year
+from .credentials import CredentialStore
 from .catalog import build_export, episode_number, inspect_rom
 from .errors import OperationCancelled
 from .library import ASSIGNABLE, PLATFORMS, Library
@@ -118,14 +120,17 @@ class DeviceAssignmentDialog(QDialog):
 
 class ArtworkMatchDialog(QDialog):
     """Let the parent confirm an uncertain artwork result with a local preview."""
-    def __init__(self, matches, parent=None):
+    def __init__(self, matches, parent=None, *, source_title=""):
         super().__init__(parent)
         self.setWindowTitle("Choose artwork")
         self.setMinimumSize(620, 440)
         self.matches = matches
         self.action = {"action": "cancel"}
         layout = QVBoxLayout(self)
-        intro = QLabel("Choose the image that best matches this entertainment. Provider and license details are shown below.")
+        intro_text = (f'Artwork for “{source_title}”. Choose a verified cover that matches this title. '
+                      "Provider and source details are shown below." if source_title else
+                      "Choose the verified cover that matches this entertainment. Provider and source details are shown below.")
+        intro = QLabel(intro_text)
         intro.setWordWrap(True)
         layout.addWidget(intro)
         columns = QHBoxLayout()
@@ -206,6 +211,87 @@ class ArtworkMatchDialog(QDialog):
             self.accept()
 
 
+class ArtworkProviderSettingsDialog(QDialog):
+    """Edit optional artwork credentials without showing saved secret values."""
+    TMDB_KEYS = ("tmdb_api_read_token",)
+    SCREENSCRAPER_KEYS = ("screenscraper_devid", "screenscraper_devpassword",
+                          "screenscraper_user", "screenscraper_password")
+
+    def __init__(self, credential_store, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Artwork providers")
+        self.setMinimumWidth(520)
+        self.credentials = credential_store
+        layout = QVBoxLayout(self)
+        intro = QLabel("Movie posters use The Movie Database. Arcade fallback artwork uses ScreenScraper. Secrets are saved in your operating-system keyring; they are never stored in the media library.")
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+        tmdb_help = QLabel("Get a TMDB read token from <a href='https://www.themoviedb.org/settings/api'>Account Settings → API</a> after you sign in and accept TMDB's terms.")
+        tmdb_help.setWordWrap(True)
+        tmdb_help.setOpenExternalLinks(True)
+        layout.addWidget(tmdb_help)
+        screenscraper_help = QLabel("ScreenScraper fallback needs a free account and developer ID/password requested through the <a href='https://www.screenscraper.fr/forums/'>ScreenScraper forum</a>. The optional account login can raise its request quota.")
+        screenscraper_help.setWordWrap(True)
+        screenscraper_help.setOpenExternalLinks(True)
+        layout.addWidget(screenscraper_help)
+        form = QFormLayout()
+        self.tmdb_token = QLineEdit()
+        self.tmdb_token.setEchoMode(QLineEdit.EchoMode.Password)
+        self.tmdb_token.setPlaceholderText("Leave blank to keep the saved token")
+        form.addRow("TMDB API Read Access Token", self.tmdb_token)
+        self.ss_devid = QLineEdit()
+        self.ss_devid.setPlaceholderText("Developer ID")
+        form.addRow("ScreenScraper developer ID", self.ss_devid)
+        self.ss_devpassword = QLineEdit()
+        self.ss_devpassword.setEchoMode(QLineEdit.EchoMode.Password)
+        self.ss_devpassword.setPlaceholderText("Leave blank to keep the saved password")
+        form.addRow("ScreenScraper developer password", self.ss_devpassword)
+        self.ss_user = QLineEdit()
+        self.ss_user.setPlaceholderText("Optional ScreenScraper account")
+        form.addRow("ScreenScraper username", self.ss_user)
+        self.ss_password = QLineEdit()
+        self.ss_password.setEchoMode(QLineEdit.EchoMode.Password)
+        self.ss_password.setPlaceholderText("Leave blank to keep the saved password")
+        form.addRow("ScreenScraper password", self.ss_password)
+        layout.addLayout(form)
+        self.clear_tmdb = QCheckBox("Remove the saved TMDB token")
+        self.clear_screenscraper = QCheckBox("Remove saved ScreenScraper credentials")
+        layout.addWidget(self.clear_tmdb)
+        layout.addWidget(self.clear_screenscraper)
+        self.status = QLabel()
+        self.status.setWordWrap(True)
+        self.status.setObjectName("muted")
+        try:
+            self.status.setText("Secure keyring available." if credential_store.available() else
+                                "An operating-system keyring is unavailable. Enable Secret Service, KDE Wallet, Windows Credential Manager, or macOS Keychain to save credentials.")
+        except Exception:
+            self.status.setText("An operating-system keyring is unavailable. Credentials cannot be saved as plain text.")
+        layout.addWidget(self.status)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel |
+                                   QDialogButtonBox.StandardButton.Save)
+        buttons.accepted.connect(self.save)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def save(self):
+        try:
+            if self.clear_tmdb.isChecked():
+                self.credentials.set(self.TMDB_KEYS[0], "")
+            elif self.tmdb_token.text().strip():
+                self.credentials.set(self.TMDB_KEYS[0], self.tmdb_token.text().strip())
+            values = (self.ss_devid.text().strip(), self.ss_devpassword.text(),
+                      self.ss_user.text().strip(), self.ss_password.text())
+            if self.clear_screenscraper.isChecked():
+                for key in self.SCREENSCRAPER_KEYS:
+                    self.credentials.set(key, "")
+            else:
+                for key, value in zip(self.SCREENSCRAPER_KEYS, values):
+                    if value:
+                        self.credentials.set(key, value)
+            self.accept()
+        except (RuntimeError, OSError) as error:
+            self.status.setText(str(error))
+
 class SeasonDetailsDialog(QDialog):
     def __init__(self, show, number, parent=None):
         super().__init__(parent)
@@ -242,7 +328,9 @@ class MainWindow(QMainWindow):
         self.processor = processor or Processor()
         self.cancel_event = Event()
         self.processor.cancelled = self.cancel_event.is_set
-        self.artwork_providers = ArtworkProviders()
+        self.credential_store = CredentialStore()
+        self.artwork_providers = ArtworkProviders(credential_store=self.credential_store)
+        self.artwork_providers.expire_tmdb_cache(self.library)
         self.current_device_id = None
         self._collection_device = None
         self.current_library_target = None
@@ -638,6 +726,12 @@ class MainWindow(QMainWindow):
         self.storage_usage = QLabel()
         library_layout.addWidget(self.storage_usage)
         layout.addWidget(library_card)
+        artwork_card = QFrame()
+        artwork_layout = QVBoxLayout(artwork_card)
+        artwork_layout.addWidget(QLabel("Automatic artwork"))
+        artwork_layout.addWidget(QLabel("Configure a private TMDB token for movie posters or optional ScreenScraper credentials for arcade artwork."))
+        self.button(artwork_layout, "Artwork provider settings…", self.open_artwork_provider_settings)
+        layout.addWidget(artwork_card)
         archive_card = QFrame()
         archive_card.setObjectName("card")
         archive_layout = QVBoxLayout(archive_card)
@@ -837,14 +931,29 @@ class MainWindow(QMainWindow):
         return control
 
     def about(self):
-        QMessageBox.about(self, "KiddOS Media Manager",
-                          "KiddOS Media Manager · Christmas 2026\n\n"
-                          "Artwork search uses Libretro thumbnails, Openverse, MusicBrainz and the Cover Art Archive, "
-                          "and TVmaze. This application uses the Openverse API but is not endorsed or certified "
-                          "by Openverse. Credits and license details are shown with acquired artwork. "
-                          "TVmaze metadata is provided under CC BY-SA and attributed to "
-                          "<a href='https://www.tvmaze.com/'>TVmaze</a>. "
-                          "Original artwork remains owned by its respective rights holders.")
+        dialog = QMessageBox(self)
+        dialog.setWindowTitle("KiddOS Media Manager")
+        dialog.setTextFormat(Qt.TextFormat.RichText)
+        logo = QPixmap(120, 86)
+        logo.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(logo)
+        QSvgRenderer(str(Path(__file__).with_name("assets") / "tmdb-logo.svg")).render(painter)
+        painter.end()
+        dialog.setIconPixmap(logo)
+        dialog.setText("<b>KiddOS Media Manager · Christmas 2026</b>")
+        dialog.setInformativeText(
+            "Artwork search uses Libretro and ScreenScraper for games, The Movie Database (TMDB) for movie posters, "
+            "MusicBrainz and the Cover Art Archive for album covers, and TVmaze for television.<br><br>"
+            "<b>This product uses the TMDB API but is not endorsed or certified by TMDB.</b> "
+            "<a href='https://www.themoviedb.org/'>The Movie Database</a> is the source of its movie data and images. "
+            "TMDB logo attribution: Travis Bell, <a href='https://creativecommons.org/licenses/by-sa/4.0/'>CC BY-SA 4.0</a>. "
+            "<br>TVmaze metadata is CC BY-SA and attributed to <a href='https://www.tvmaze.com/'>TVmaze</a>. "
+            "Original artwork remains owned by its respective rights holders.")
+        dialog.exec()
+
+    def open_artwork_provider_settings(self):
+        dialog = ArtworkProviderSettingsDialog(self.credential_store, self)
+        dialog.exec()
 
     def handle(self, step):
         try:
@@ -1606,7 +1715,11 @@ class MainWindow(QMainWindow):
 
     def resolve_artwork_prompt(self, request):
         item_id, matches, decision, completed = request
-        dialog = ArtworkMatchDialog(matches, self)
+        row = self.library.item(item_id)
+        source_title = row["group_name"] or row["title"]
+        if row["kind"] == "game" and row["source"]:
+            source_title += f' · {Path(row["source"]).name}'
+        dialog = ArtworkMatchDialog(matches, self, source_title=source_title)
         if dialog.exec():
             decision.update(dialog.action)
         else:
@@ -1784,8 +1897,8 @@ class MainWindow(QMainWindow):
                 self.library.log("Artwork search", f"{row['title']}: {error}")
                 return False
             if not matches:
-                self.library.log("Artwork search", f"No confident artwork match for {row['title']}. "
-                                 "Choose Search again or select an image from your computer.")
+                self.library.log("Artwork search", f"No verified cover artwork was found for {row['title']}. "
+                                 "No unrelated image was selected. Correct the title and search again, or use Replace artwork to choose an image.")
                 return False
             if len(matches) == 1 and matches[0].confident:
                 try:

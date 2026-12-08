@@ -1,0 +1,919 @@
+{
+  "created_at": "2026-12-08T21:30:00.126103+00:00",
+  "source_media": "Synthetic metadata-only files; no entertainment payloads were used.",
+  "tmdb_status": "not configured",
+  "cases": [
+    {
+      "kind": "game",
+      "source_title": "bublbobl · bublbobl.zip",
+      "matched_title": "Bubble Bobble (Japan, Ver 0.1)",
+      "provider": "Libretro thumbnails",
+      "subtitle": "Arcade box art · resolved ROM title",
+      "image_url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/Bubble%20Bobble%20%28Japan%2C%20Ver%200.1%29.png",
+      "preview_url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/Bubble%20Bobble%20%28Japan%2C%20Ver%200.1%29.png",
+      "confident": true,
+      "screenshot": "game-bublbobl.png",
+      "preview_failures": [],
+      "persisted": {
+        "artwork": "07eade00841a54cc7169c8a772481f7a6216627a5d917f2c5177370ba94abbb1.png",
+        "width": 512,
+        "height": 727,
+        "sha256": "07eade00841a54cc7169c8a772481f7a6216627a5d917f2c5177370ba94abbb1"
+      }
+    },
+    {
+      "kind": "game",
+      "source_title": "twinbee · twinbee.zip",
+      "matched_title": "TwinBee (ROM version)",
+      "provider": "Libretro thumbnails",
+      "subtitle": "Arcade box art · resolved ROM title",
+      "image_url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/TwinBee%20%28ROM%20version%29.png",
+      "preview_url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/TwinBee%20%28ROM%20version%29.png",
+      "confident": true,
+      "screenshot": "game-twinbee.png",
+      "preview_failures": [],
+      "persisted": {
+        "artwork": "1139b3a908d18eab0846b923f4e31b64b221caab6530c83de3ada198cb668a9b.png",
+        "width": 512,
+        "height": 367,
+        "sha256": "1139b3a908d18eab0846b923f4e31b64b221caab6530c83de3ada198cb668a9b"
+      }
+    },
+    {
+      "kind": "game",
+      "source_title": "tmnt · tmnt.zip",
+      "matched_title": "Teenage Mutant Ninja Turtles (World 4 Players, version X)",
+      "provider": "Libretro thumbnails",
+      "subtitle": "Arcade box art · resolved ROM title",
+      "image_url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/Teenage%20Mutant%20Ninja%20Turtles%20%28World%204%20Players%2C%20version%20X%29.png",
+      "preview_url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/Teenage%20Mutant%20Ninja%20Turtles%20%28World%204%20Players%2C%20version%20X%29.png",
+      "confident": true,
+      "screenshot": "game-tmnt.png",
+      "preview_failures": [],
+      "persisted": {
+        "artwork": "9cf970f9c3c227de8fc8f42bde92198622c8426c2a8c7dd0a53af8b0f37f4816.png",
+        "width": 512,
+        "height": 676,
+        "sha256": "9cf970f9c3c227de8fc8f42bde92198622c8426c2a8c7dd0a53af8b0f37f4816"
+      }
+    },
+    {
+      "kind": "game",
+      "source_title": "sailormn · sailormn.zip",
+      "matched_title": "Pretty Soldier Sailor Moon (ver. 95_03_22B, Europe)",
+      "provider": "Libretro thumbnails",
+      "subtitle": "Arcade box art · resolved ROM title",
+      "image_url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/Pretty%20Soldier%20Sailor%20Moon%20%28ver.%2095_03_22B%2C%20Europe%29.png",
+      "preview_url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/Pretty%20Soldier%20Sailor%20Moon%20%28ver.%2095_03_22B%2C%20Europe%29.png",
+      "confident": true,
+      "screenshot": "game-sailormn.png",
+      "preview_failures": [],
+      "persisted": {
+        "artwork": "fff062ae28b600c2e51da1cfd3ef2b83efd956d4c617d08cf65df70bfe8b52e8.png",
+        "width": 512,
+        "height": 739,
+        "sha256": "fff062ae28b600c2e51da1cfd3ef2b83efd956d4c617d08cf65df70bfe8b52e8"
+      }
+    },
+    {
+      "kind": "music",
+      "source_title": "The Beatles — Abbey Road · The Beatles - Abbey Road.mp3",
+      "matched_title": "Abbey Road",
+      "provider": "Cover Art Archive",
+      "subtitle": "MusicBrainz release ID · exact album release",
+      "image_url": "https://coverartarchive.org/release/ed787f95-6668-4767-889c-0e4a720c739f/front-500",
+      "preview_url": "https://coverartarchive.org/release/ed787f95-6668-4767-889c-0e4a720c739f/front-500",
+      "confident": true,
+      "screenshot": "music-album-1.png",
+      "preview_failures": [],
+      "persisted": {
+        "artwork": "40614bde76e1efa1816c61b53c47cca5ddc6d58948be55c2c08f9d83c3009a18.png",
+        "width": 500,
+        "height": 493,
+        "sha256": "40614bde76e1efa1816c61b53c47cca5ddc6d58948be55c2c08f9d83c3009a18"
+      },
+      "artist": "The Beatles",
+      "release_mbid": "ed787f95-6668-4767-889c-0e4a720c739f",
+      "identification": "tagged MusicBrainz release ID"
+    },
+    {
+      "kind": "music",
+      "source_title": "Pink Floyd — The Dark Side of the Moon · Pink Floyd - The Dark Side of the Moon.mp3",
+      "matched_title": "The Dark Side of the Moon",
+      "provider": "Cover Art Archive",
+      "subtitle": "MusicBrainz release ID · exact album release",
+      "image_url": "https://coverartarchive.org/release/25fbfbb4-b1ee-4448-aadf-ae3bc2e2dd27/front-500",
+      "preview_url": "https://coverartarchive.org/release/25fbfbb4-b1ee-4448-aadf-ae3bc2e2dd27/front-500",
+      "confident": true,
+      "screenshot": "music-album-2.png",
+      "preview_failures": [],
+      "persisted": {
+        "artwork": "5d10052582c394bd0803e0e17fd560c8f52f9593a645b9b36a90bbab6b16dff8.png",
+        "width": 500,
+        "height": 492,
+        "sha256": "5d10052582c394bd0803e0e17fd560c8f52f9593a645b9b36a90bbab6b16dff8"
+      },
+      "artist": "Pink Floyd",
+      "release_mbid": "25fbfbb4-b1ee-4448-aadf-ae3bc2e2dd27",
+      "identification": "tagged MusicBrainz release ID"
+    },
+    {
+      "kind": "music",
+      "source_title": "Michael Jackson — Thriller · Michael Jackson - Thriller.mp3",
+      "matched_title": "Thriller",
+      "provider": "Cover Art Archive",
+      "subtitle": "Michael Jackson · 1982-12-01",
+      "image_url": "https://coverartarchive.org/release/959272f9-97ae-4179-aebe-950eef64ed93/front-500",
+      "preview_url": "https://coverartarchive.org/release/959272f9-97ae-4179-aebe-950eef64ed93/front-500",
+      "confident": false,
+      "screenshot": "music-album-3.png",
+      "preview_failures": [
+        "Cover Art Archive Thriller: This image is no longer available. Try another result or search again.",
+        "Cover Art Archive Thriller: This image is no longer available. Try another result or search again."
+      ],
+      "persisted": {
+        "artwork": "ed0a75b275390a801ac4fa39b9901e71ac28c95d1be0fa08795627e7d5bf4167.png",
+        "width": 500,
+        "height": 494,
+        "sha256": "ed0a75b275390a801ac4fa39b9901e71ac28c95d1be0fa08795627e7d5bf4167"
+      },
+      "artist": "Michael Jackson",
+      "release_mbid": "resolved by MusicBrainz title/artist search",
+      "identification": "live MusicBrainz title/artist search"
+    },
+    {
+      "kind": "tv",
+      "source_title": "Friends · Season 1",
+      "matched_title": "Friends · Season 1",
+      "provider": "TVmaze",
+      "subtitle": "Friends · 1994 · season artwork",
+      "image_url": "https://static.tvmaze.com/uploads/images/original_untouched/229/572675.jpg",
+      "preview_url": "https://static.tvmaze.com/uploads/images/original_untouched/229/572675.jpg",
+      "confident": false,
+      "screenshot": "tv-season-1.png",
+      "preview_failures": [],
+      "persisted": {
+        "artwork": "ab6991158c90ab320ff8d11317dcd3d76295c3334dba12f141eddbbfe24fb454.png",
+        "width": 662,
+        "height": 1024,
+        "sha256": "ab6991158c90ab320ff8d11317dcd3d76295c3334dba12f141eddbbfe24fb454"
+      }
+    },
+    {
+      "kind": "tv",
+      "source_title": "Breaking Bad · Season 1",
+      "matched_title": "Breaking Bad · Season 1",
+      "provider": "TVmaze",
+      "subtitle": "Breaking Bad · 2008 · season artwork",
+      "image_url": "https://static.tvmaze.com/uploads/images/original_untouched/405/1012791.jpg",
+      "preview_url": "https://static.tvmaze.com/uploads/images/original_untouched/405/1012791.jpg",
+      "confident": true,
+      "screenshot": "tv-season-2.png",
+      "preview_failures": [],
+      "persisted": {
+        "artwork": "393ed16bf974811571ac85106e69eaa75375bf3927109d8ff14a5a86fcefa29f.png",
+        "width": 682,
+        "height": 1024,
+        "sha256": "393ed16bf974811571ac85106e69eaa75375bf3927109d8ff14a5a86fcefa29f"
+      }
+    },
+    {
+      "kind": "tv",
+      "source_title": "Stranger Things · Season 4",
+      "matched_title": "Stranger Things · Season 4",
+      "provider": "TVmaze",
+      "subtitle": "Stranger Things · 2016 · season artwork",
+      "image_url": "https://static.tvmaze.com/uploads/images/original_untouched/398/996916.jpg",
+      "preview_url": "https://static.tvmaze.com/uploads/images/original_untouched/398/996916.jpg",
+      "confident": true,
+      "screenshot": "tv-season-3.png",
+      "preview_failures": [],
+      "persisted": {
+        "artwork": "eca3e4ad03f4c201e8e04ff930425e76771dbe9ce23ba91d68030cbc648a8a46.png",
+        "width": 691,
+        "height": 1024,
+        "sha256": "eca3e4ad03f4c201e8e04ff930425e76771dbe9ce23ba91d68030cbc648a8a46"
+      }
+    }
+  ],
+  "http": {
+    "provider_requests": [
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/Bubble%20Bobble%20%28Japan%2C%20Ver%200.1%29.png",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/Bubble%20Bobble%20%28Japan%2C%20Ver%200.1%29.png",
+        "final_url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/Bubble%20Bobble%20%28Japan%2C%20Ver%200.1%29.png",
+        "content_type": "image/png",
+        "content_length": "527566",
+        "body_bytes": 527566
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/Bubble%20Bobble%20%28Japan%2C%20Ver%200.1%29.png",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/Bubble%20Bobble%20%28Japan%2C%20Ver%200.1%29.png",
+        "final_url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/Bubble%20Bobble%20%28Japan%2C%20Ver%200.1%29.png",
+        "content_type": "image/png",
+        "content_length": "527566",
+        "body_bytes": 527566
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/TwinBee%20%28ROM%20version%29.png",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/TwinBee%20%28ROM%20version%29.png",
+        "final_url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/TwinBee%20%28ROM%20version%29.png",
+        "content_type": "image/png",
+        "content_length": "229474",
+        "body_bytes": 229474
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/TwinBee%20%28ROM%20version%29.png",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/TwinBee%20%28ROM%20version%29.png",
+        "final_url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/TwinBee%20%28ROM%20version%29.png",
+        "content_type": "image/png",
+        "content_length": "229474",
+        "body_bytes": 229474
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/Teenage%20Mutant%20Ninja%20Turtles%20%28World%204%20Players%2C%20version%20X%29.png",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/Teenage%20Mutant%20Ninja%20Turtles%20%28World%204%20Players%2C%20version%20X%29.png",
+        "final_url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/Teenage%20Mutant%20Ninja%20Turtles%20%28World%204%20Players%2C%20version%20X%29.png",
+        "content_type": "image/png",
+        "content_length": "567675",
+        "body_bytes": 567675
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/Teenage%20Mutant%20Ninja%20Turtles%20%28World%204%20Players%2C%20version%20X%29.png",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/Teenage%20Mutant%20Ninja%20Turtles%20%28World%204%20Players%2C%20version%20X%29.png",
+        "final_url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/Teenage%20Mutant%20Ninja%20Turtles%20%28World%204%20Players%2C%20version%20X%29.png",
+        "content_type": "image/png",
+        "content_length": "567675",
+        "body_bytes": 567675
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/Pretty%20Soldier%20Sailor%20Moon%20%28ver.%2095_03_22B%2C%20Europe%29.png",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/Pretty%20Soldier%20Sailor%20Moon%20%28ver.%2095_03_22B%2C%20Europe%29.png",
+        "final_url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/Pretty%20Soldier%20Sailor%20Moon%20%28ver.%2095_03_22B%2C%20Europe%29.png",
+        "content_type": "image/png",
+        "content_length": "805531",
+        "body_bytes": 805531
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/Pretty%20Soldier%20Sailor%20Moon%20%28ver.%2095_03_22B%2C%20Europe%29.png",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/Pretty%20Soldier%20Sailor%20Moon%20%28ver.%2095_03_22B%2C%20Europe%29.png",
+        "final_url": "https://raw.githubusercontent.com/libretro-thumbnails/FBNeo_-_Arcade_Games/master/Named_Boxarts/Pretty%20Soldier%20Sailor%20Moon%20%28ver.%2095_03_22B%2C%20Europe%29.png",
+        "content_type": "image/png",
+        "content_length": "805531",
+        "body_bytes": 805531
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://musicbrainz.org/ws/2/release/",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "application/json"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://musicbrainz.org/ws/2/release/",
+        "final_url": "https://musicbrainz.org/ws/2/release/",
+        "content_type": "application/json",
+        "content_length": "6220",
+        "body_bytes": 6220
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://api.tvmaze.com/search/shows",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "application/json"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://api.tvmaze.com/search/shows",
+        "final_url": "https://api.tvmaze.com/search/shows",
+        "content_type": "application/json; charset=UTF-8",
+        "content_length": null,
+        "body_bytes": 14649
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://api.tvmaze.com/shows/431/seasons",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "application/json"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://api.tvmaze.com/shows/431/seasons",
+        "final_url": "https://api.tvmaze.com/shows/431/seasons",
+        "content_type": "application/json; charset=UTF-8",
+        "content_length": null,
+        "body_bytes": 5893
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://api.tvmaze.com/shows/46948/seasons",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "application/json"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://api.tvmaze.com/shows/46948/seasons",
+        "final_url": "https://api.tvmaze.com/shows/46948/seasons",
+        "content_type": "application/json; charset=UTF-8",
+        "content_length": null,
+        "body_bytes": 423
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://api.tvmaze.com/shows/53703/seasons",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "application/json"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://api.tvmaze.com/shows/53703/seasons",
+        "final_url": "https://api.tvmaze.com/shows/53703/seasons",
+        "content_type": "application/json; charset=UTF-8",
+        "content_length": null,
+        "body_bytes": 417
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://api.tvmaze.com/shows/30774/seasons",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "application/json"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://api.tvmaze.com/shows/30774/seasons",
+        "final_url": "https://api.tvmaze.com/shows/30774/seasons",
+        "content_type": "application/json; charset=UTF-8",
+        "content_length": null,
+        "body_bytes": 414
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://static.tvmaze.com/uploads/images/original_untouched/229/572675.jpg",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://static.tvmaze.com/uploads/images/original_untouched/229/572675.jpg",
+        "final_url": "https://static.tvmaze.com/uploads/images/original_untouched/229/572675.jpg",
+        "content_type": "image/jpeg",
+        "content_length": "213808",
+        "body_bytes": 213808
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://static.tvmaze.com/uploads/images/original_untouched/229/572675.jpg",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://static.tvmaze.com/uploads/images/original_untouched/229/572675.jpg",
+        "final_url": "https://static.tvmaze.com/uploads/images/original_untouched/229/572675.jpg",
+        "content_type": "image/jpeg",
+        "content_length": "213808",
+        "body_bytes": 213808
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://api.tvmaze.com/search/shows",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "application/json"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://api.tvmaze.com/search/shows",
+        "final_url": "https://api.tvmaze.com/search/shows",
+        "content_type": "application/json; charset=UTF-8",
+        "content_length": null,
+        "body_bytes": 12221
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://api.tvmaze.com/shows/169/seasons",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "application/json"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://api.tvmaze.com/shows/169/seasons",
+        "final_url": "https://api.tvmaze.com/shows/169/seasons",
+        "content_type": "application/json; charset=UTF-8",
+        "content_length": null,
+        "body_bytes": 4940
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://static.tvmaze.com/uploads/images/original_untouched/405/1012791.jpg",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://static.tvmaze.com/uploads/images/original_untouched/405/1012791.jpg",
+        "final_url": "https://static.tvmaze.com/uploads/images/original_untouched/405/1012791.jpg",
+        "content_type": "image/jpeg",
+        "content_length": "368063",
+        "body_bytes": 368063
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://static.tvmaze.com/uploads/images/original_untouched/405/1012791.jpg",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://static.tvmaze.com/uploads/images/original_untouched/405/1012791.jpg",
+        "final_url": "https://static.tvmaze.com/uploads/images/original_untouched/405/1012791.jpg",
+        "content_type": "image/jpeg",
+        "content_length": "368063",
+        "body_bytes": 368063
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://api.tvmaze.com/search/shows",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "application/json"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://api.tvmaze.com/search/shows",
+        "final_url": "https://api.tvmaze.com/search/shows",
+        "content_type": "application/json; charset=UTF-8",
+        "content_length": null,
+        "body_bytes": 11565
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://api.tvmaze.com/shows/2993/seasons",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "application/json"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://api.tvmaze.com/shows/2993/seasons",
+        "final_url": "https://api.tvmaze.com/shows/2993/seasons",
+        "content_type": "application/json; charset=UTF-8",
+        "content_length": null,
+        "body_bytes": 4382
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://static.tvmaze.com/uploads/images/original_untouched/398/996916.jpg",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://static.tvmaze.com/uploads/images/original_untouched/398/996916.jpg",
+        "final_url": "https://static.tvmaze.com/uploads/images/original_untouched/398/996916.jpg",
+        "content_type": "image/jpeg",
+        "content_length": "1120046",
+        "body_bytes": 1120046
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://static.tvmaze.com/uploads/images/original_untouched/398/996916.jpg",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://static.tvmaze.com/uploads/images/original_untouched/398/996916.jpg",
+        "final_url": "https://static.tvmaze.com/uploads/images/original_untouched/398/996916.jpg",
+        "content_type": "image/jpeg",
+        "content_length": "1120046",
+        "body_bytes": 1120046
+      }
+    ],
+    "archive_image_requests": [
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://coverartarchive.org/release/ed787f95-6668-4767-889c-0e4a720c739f/front-500",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "redirect",
+        "status": 307,
+        "from": "https://coverartarchive.org/release/ed787f95-6668-4767-889c-0e4a720c739f/front-500",
+        "to": "https://archive.org/download/mbid-ed787f95-6668-4767-889c-0e4a720c739f/mbid-ed787f95-6668-4767-889c-0e4a720c739f-11935649112_thumb500.jpg"
+      },
+      {
+        "type": "redirect",
+        "status": 302,
+        "from": "https://archive.org/download/mbid-ed787f95-6668-4767-889c-0e4a720c739f/mbid-ed787f95-6668-4767-889c-0e4a720c739f-11935649112_thumb500.jpg",
+        "to": "https://dn710705.ca.archive.org/0/items/mbid-ed787f95-6668-4767-889c-0e4a720c739f/mbid-ed787f95-6668-4767-889c-0e4a720c739f-11935649112_thumb500.jpg"
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://coverartarchive.org/release/ed787f95-6668-4767-889c-0e4a720c739f/front-500",
+        "final_url": "https://dn710705.ca.archive.org/0/items/mbid-ed787f95-6668-4767-889c-0e4a720c739f/mbid-ed787f95-6668-4767-889c-0e4a720c739f-11935649112_thumb500.jpg",
+        "content_type": "image/jpeg",
+        "content_length": "96949",
+        "body_bytes": 96949
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://coverartarchive.org/release/ed787f95-6668-4767-889c-0e4a720c739f/front-500",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "redirect",
+        "status": 307,
+        "from": "https://coverartarchive.org/release/ed787f95-6668-4767-889c-0e4a720c739f/front-500",
+        "to": "https://archive.org/download/mbid-ed787f95-6668-4767-889c-0e4a720c739f/mbid-ed787f95-6668-4767-889c-0e4a720c739f-11935649112_thumb500.jpg"
+      },
+      {
+        "type": "redirect",
+        "status": 302,
+        "from": "https://archive.org/download/mbid-ed787f95-6668-4767-889c-0e4a720c739f/mbid-ed787f95-6668-4767-889c-0e4a720c739f-11935649112_thumb500.jpg",
+        "to": "https://dn710705.ca.archive.org/0/items/mbid-ed787f95-6668-4767-889c-0e4a720c739f/mbid-ed787f95-6668-4767-889c-0e4a720c739f-11935649112_thumb500.jpg"
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://coverartarchive.org/release/ed787f95-6668-4767-889c-0e4a720c739f/front-500",
+        "final_url": "https://dn710705.ca.archive.org/0/items/mbid-ed787f95-6668-4767-889c-0e4a720c739f/mbid-ed787f95-6668-4767-889c-0e4a720c739f-11935649112_thumb500.jpg",
+        "content_type": "image/jpeg",
+        "content_length": "96949",
+        "body_bytes": 96949
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://coverartarchive.org/release/25fbfbb4-b1ee-4448-aadf-ae3bc2e2dd27/front-500",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "redirect",
+        "status": 307,
+        "from": "https://coverartarchive.org/release/25fbfbb4-b1ee-4448-aadf-ae3bc2e2dd27/front-500",
+        "to": "https://archive.org/download/mbid-25fbfbb4-b1ee-4448-aadf-ae3bc2e2dd27/mbid-25fbfbb4-b1ee-4448-aadf-ae3bc2e2dd27-22462761470_thumb500.jpg"
+      },
+      {
+        "type": "redirect",
+        "status": 302,
+        "from": "https://archive.org/download/mbid-25fbfbb4-b1ee-4448-aadf-ae3bc2e2dd27/mbid-25fbfbb4-b1ee-4448-aadf-ae3bc2e2dd27-22462761470_thumb500.jpg",
+        "to": "https://dn710308.ca.archive.org/0/items/mbid-25fbfbb4-b1ee-4448-aadf-ae3bc2e2dd27/mbid-25fbfbb4-b1ee-4448-aadf-ae3bc2e2dd27-22462761470_thumb500.jpg"
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://coverartarchive.org/release/25fbfbb4-b1ee-4448-aadf-ae3bc2e2dd27/front-500",
+        "final_url": "https://dn710308.ca.archive.org/0/items/mbid-25fbfbb4-b1ee-4448-aadf-ae3bc2e2dd27/mbid-25fbfbb4-b1ee-4448-aadf-ae3bc2e2dd27-22462761470_thumb500.jpg",
+        "content_type": "image/jpeg",
+        "content_length": "15754",
+        "body_bytes": 15754
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://coverartarchive.org/release/25fbfbb4-b1ee-4448-aadf-ae3bc2e2dd27/front-500",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "redirect",
+        "status": 307,
+        "from": "https://coverartarchive.org/release/25fbfbb4-b1ee-4448-aadf-ae3bc2e2dd27/front-500",
+        "to": "https://archive.org/download/mbid-25fbfbb4-b1ee-4448-aadf-ae3bc2e2dd27/mbid-25fbfbb4-b1ee-4448-aadf-ae3bc2e2dd27-22462761470_thumb500.jpg"
+      },
+      {
+        "type": "redirect",
+        "status": 302,
+        "from": "https://archive.org/download/mbid-25fbfbb4-b1ee-4448-aadf-ae3bc2e2dd27/mbid-25fbfbb4-b1ee-4448-aadf-ae3bc2e2dd27-22462761470_thumb500.jpg",
+        "to": "https://dn710308.ca.archive.org/0/items/mbid-25fbfbb4-b1ee-4448-aadf-ae3bc2e2dd27/mbid-25fbfbb4-b1ee-4448-aadf-ae3bc2e2dd27-22462761470_thumb500.jpg"
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://coverartarchive.org/release/25fbfbb4-b1ee-4448-aadf-ae3bc2e2dd27/front-500",
+        "final_url": "https://dn710308.ca.archive.org/0/items/mbid-25fbfbb4-b1ee-4448-aadf-ae3bc2e2dd27/mbid-25fbfbb4-b1ee-4448-aadf-ae3bc2e2dd27-22462761470_thumb500.jpg",
+        "content_type": "image/jpeg",
+        "content_length": "15754",
+        "body_bytes": 15754
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://coverartarchive.org/release/680da302-ccde-453d-8f55-639421540d86/front-500",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "response_error",
+        "status": 404,
+        "url": "https://coverartarchive.org/release/680da302-ccde-453d-8f55-639421540d86/front-500",
+        "reason": "NOT FOUND"
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://coverartarchive.org/release/959272f9-97ae-4179-aebe-950eef64ed93/front-500",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "redirect",
+        "status": 307,
+        "from": "https://coverartarchive.org/release/959272f9-97ae-4179-aebe-950eef64ed93/front-500",
+        "to": "https://archive.org/download/mbid-959272f9-97ae-4179-aebe-950eef64ed93/mbid-959272f9-97ae-4179-aebe-950eef64ed93-2700090127_thumb500.jpg"
+      },
+      {
+        "type": "redirect",
+        "status": 302,
+        "from": "https://archive.org/download/mbid-959272f9-97ae-4179-aebe-950eef64ed93/mbid-959272f9-97ae-4179-aebe-950eef64ed93-2700090127_thumb500.jpg",
+        "to": "https://dn710702.ca.archive.org/0/items/mbid-959272f9-97ae-4179-aebe-950eef64ed93/mbid-959272f9-97ae-4179-aebe-950eef64ed93-2700090127_thumb500.jpg"
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://coverartarchive.org/release/959272f9-97ae-4179-aebe-950eef64ed93/front-500",
+        "final_url": "https://dn710702.ca.archive.org/0/items/mbid-959272f9-97ae-4179-aebe-950eef64ed93/mbid-959272f9-97ae-4179-aebe-950eef64ed93-2700090127_thumb500.jpg",
+        "content_type": "image/jpeg",
+        "content_length": "51233",
+        "body_bytes": 51233
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://coverartarchive.org/release/747647c7-f8da-451e-9d79-f7fa1b198db2/front-500",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "redirect",
+        "status": 307,
+        "from": "https://coverartarchive.org/release/747647c7-f8da-451e-9d79-f7fa1b198db2/front-500",
+        "to": "https://archive.org/download/mbid-747647c7-f8da-451e-9d79-f7fa1b198db2/mbid-747647c7-f8da-451e-9d79-f7fa1b198db2-34158449268_thumb500.jpg"
+      },
+      {
+        "type": "redirect",
+        "status": 302,
+        "from": "https://archive.org/download/mbid-747647c7-f8da-451e-9d79-f7fa1b198db2/mbid-747647c7-f8da-451e-9d79-f7fa1b198db2-34158449268_thumb500.jpg",
+        "to": "https://dn721805.ca.archive.org/0/items/mbid-747647c7-f8da-451e-9d79-f7fa1b198db2/mbid-747647c7-f8da-451e-9d79-f7fa1b198db2-34158449268_thumb500.jpg"
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://coverartarchive.org/release/747647c7-f8da-451e-9d79-f7fa1b198db2/front-500",
+        "final_url": "https://dn721805.ca.archive.org/0/items/mbid-747647c7-f8da-451e-9d79-f7fa1b198db2/mbid-747647c7-f8da-451e-9d79-f7fa1b198db2-34158449268_thumb500.jpg",
+        "content_type": "image/jpeg",
+        "content_length": "15065",
+        "body_bytes": 15065
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://coverartarchive.org/release/bc0cc120-24ed-47cf-abdb-bab8f581fb41/front-500",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "response_error",
+        "status": 404,
+        "url": "https://coverartarchive.org/release/bc0cc120-24ed-47cf-abdb-bab8f581fb41/front-500",
+        "reason": "NOT FOUND"
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://coverartarchive.org/release/031c1f26-ab8b-488c-b793-e34a9340d245/front-500",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "redirect",
+        "status": 307,
+        "from": "https://coverartarchive.org/release/031c1f26-ab8b-488c-b793-e34a9340d245/front-500",
+        "to": "https://archive.org/download/mbid-031c1f26-ab8b-488c-b793-e34a9340d245/mbid-031c1f26-ab8b-488c-b793-e34a9340d245-17226171124_thumb500.jpg"
+      },
+      {
+        "type": "redirect",
+        "status": 302,
+        "from": "https://archive.org/download/mbid-031c1f26-ab8b-488c-b793-e34a9340d245/mbid-031c1f26-ab8b-488c-b793-e34a9340d245-17226171124_thumb500.jpg",
+        "to": "https://dn710809.ca.archive.org/0/items/mbid-031c1f26-ab8b-488c-b793-e34a9340d245/mbid-031c1f26-ab8b-488c-b793-e34a9340d245-17226171124_thumb500.jpg"
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://coverartarchive.org/release/031c1f26-ab8b-488c-b793-e34a9340d245/front-500",
+        "final_url": "https://dn710809.ca.archive.org/0/items/mbid-031c1f26-ab8b-488c-b793-e34a9340d245/mbid-031c1f26-ab8b-488c-b793-e34a9340d245-17226171124_thumb500.jpg",
+        "content_type": "image/jpeg",
+        "content_length": "53795",
+        "body_bytes": 53795
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://coverartarchive.org/release/959272f9-97ae-4179-aebe-950eef64ed93/front-500",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "redirect",
+        "status": 307,
+        "from": "https://coverartarchive.org/release/959272f9-97ae-4179-aebe-950eef64ed93/front-500",
+        "to": "https://archive.org/download/mbid-959272f9-97ae-4179-aebe-950eef64ed93/mbid-959272f9-97ae-4179-aebe-950eef64ed93-2700090127_thumb500.jpg"
+      },
+      {
+        "type": "redirect",
+        "status": 302,
+        "from": "https://archive.org/download/mbid-959272f9-97ae-4179-aebe-950eef64ed93/mbid-959272f9-97ae-4179-aebe-950eef64ed93-2700090127_thumb500.jpg",
+        "to": "https://dn710702.ca.archive.org/0/items/mbid-959272f9-97ae-4179-aebe-950eef64ed93/mbid-959272f9-97ae-4179-aebe-950eef64ed93-2700090127_thumb500.jpg"
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://coverartarchive.org/release/959272f9-97ae-4179-aebe-950eef64ed93/front-500",
+        "final_url": "https://dn710702.ca.archive.org/0/items/mbid-959272f9-97ae-4179-aebe-950eef64ed93/mbid-959272f9-97ae-4179-aebe-950eef64ed93-2700090127_thumb500.jpg",
+        "content_type": "image/jpeg",
+        "content_length": "51233",
+        "body_bytes": 51233
+      }
+    ]
+  },
+  "screenshots": {
+    "game-bublbobl.png": "b67c0575869fc23a04bf35d8e848cffda5f40f2c63555e0e4ea4ed8d6d0d5463",
+    "game-sailormn.png": "188a5d58a28bd49797fe8cba3b4c57a29081ff033113cf6784378deb40ae14ec",
+    "game-tmnt.png": "715d1a32a5883d6d46efa955c5dfe3cfb18b06448027b9c6bb2c199d2339d8db",
+    "game-twinbee.png": "55e920ab1c4c7aae7d16208095ca2187fda7057bf5402d7cfc148d0027120108",
+    "music-album-1.png": "5bc0a83f11ecf4195ed052a41fef0b1c5c3ae3130916dd7eb07df06d0dd06743",
+    "music-album-2.png": "93765f7dd818c93eefa7f0059f62aef88eb8359275014303e180d9f833e2f3cb",
+    "music-album-3.png": "5bf7c5202f9877d23c387950bbbcaaf4e3672e58dfc69d640da8f77f12964a53",
+    "tv-season-1.png": "c987d89451a992d222c284f0133a6bd09936e36df4416704cb09ee5056d59e6a",
+    "tv-season-2.png": "47e4dd2cfe605e5c36ac3f7a58c3d1987c874806d5d058a2327de94764b4e41f",
+    "tv-season-3.png": "dbdc6c5e2308717dca61e9989508852b59517fe8dda2e3146a85ac4670192487"
+  }
+}

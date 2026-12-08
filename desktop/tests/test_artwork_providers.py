@@ -1,5 +1,6 @@
 """Deterministic provider matching, cache and attribution regressions."""
 from io import BytesIO
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -43,6 +44,14 @@ class Opener:
         return Response(self.data)
 
 
+class FakeCredentials:
+    def __init__(self, **values):
+        self.values = values
+
+    def get(self, name):
+        return self.values.get(name)
+
+
 class ArtworkProviderTests(unittest.TestCase):
     def setUp(self):
         self.temporary = TemporaryDirectory(prefix="kiddos-artwork-")
@@ -64,22 +73,140 @@ class ArtworkProviderTests(unittest.TestCase):
         self.assertEqual(media_title_year("1917 (2019).mkv"), ("1917", "2019"))
         self.assertEqual(media_title_year("Super_Mario_Bros_(USA).nes"), ("Super Mario Bros", ""))
 
-    def test_openverse_candidates_retain_credits_and_require_parent_confirmation(self):
-        provider = ArtworkProviders()
-        result = {"results": [{"title": "The Wizard of Oz", "url": "https://images.example/art.png",
-                               "thumbnail": "https://api.openverse.org/v1/images/test-id/thumb/",
-                               "foreign_landing_url": "https://source.example/item",
-                               "creator": "A Photographer", "license": "by-sa", "license_version": "4.0",
-                               "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
-                               "attribution": "Credit A Photographer", "tags": [{"name": "movie poster"}]}]}
-        with patch.object(provider, "_json", return_value=result):
-            matches = provider._openverse_matches(self.library, "Wizard of Oz 1939 poster", "movie poster",
-                                                   kind="movie", exact_title="The Wizard of Oz")
+    def test_movie_provider_uses_tmdb_and_requires_exact_title_and_year(self):
+        path = self.root / "The Matrix (1999).mp4"
+        path.write_bytes(b"synthetic source")
+        movie, _ = self.library.import_file("movie", path)
+        self.library.execute("UPDATE item SET title=? WHERE id=?", ("The Matrix (1999)", movie))
+        provider = ArtworkProviders(credential_store=FakeCredentials(tmdb_api_read_token="private-test-token"))
+        calls = []
+
+        def response(_library, cache_key, url, _ttl, **kwargs):
+            calls.append((cache_key, url, kwargs.get("headers", {})))
+            if cache_key == "tmdb:configuration":
+                return {"images": {"secure_base_url": "https://image.tmdb.org/t/p/",
+                                    "poster_sizes": ["w342", "w500", "original"]}}
+            return {"results": [
+                {"id": 603, "title": "The Matrix", "release_date": "1999-03-31",
+                 "poster_path": "/matrix-poster.jpg"},
+                {"id": 900, "title": "The Matrix Revolutions", "release_date": "2003-11-05",
+                 "poster_path": "/wrong-poster.jpg"},
+                {"id": 2, "title": "The Matrix", "release_date": "2026-01-01",
+                 "poster_path": "/wrong-year.jpg"},
+            ]}
+
+        with patch.object(provider, "_json", side_effect=response):
+            matches = provider.search(self.library, movie, "movie")
         self.assertEqual(len(matches), 1)
-        self.assertFalse(matches[0].confident)
-        self.assertEqual(matches[0].creator, "A Photographer")
-        self.assertEqual(matches[0].license_name, "BY-SA 4.0")
-        self.assertEqual(matches[0].page_url, "https://source.example/item")
+        self.assertTrue(matches[0].confident)
+        self.assertEqual(matches[0].provider, "TMDB")
+        self.assertEqual(matches[0].title, "The Matrix (1999)")
+        self.assertEqual(matches[0].image_url, "https://image.tmdb.org/t/p/w500/matrix-poster.jpg")
+        self.assertTrue(all(call[2].get("Authorization") == "Bearer private-test-token" for call in calls))
+        self.assertTrue(all("private-test-token" not in call[1] for call in calls))
+
+    def test_movie_search_without_tmdb_token_gives_clear_setup_guidance(self):
+        path = self.root / "Alien (1979).mp4"
+        path.write_bytes(b"synthetic source")
+        movie, _ = self.library.import_file("movie", path)
+        self.library.execute("UPDATE item SET title=? WHERE id=?", ("Alien (1979)", movie))
+        provider = ArtworkProviders(credential_store=FakeCredentials())
+        with self.assertRaisesRegex(ValueError, "TMDB API Read Access Token"):
+            provider.search(self.library, movie, "movie")
+
+    def test_movie_duplicate_exact_title_and_year_matches_require_a_choice(self):
+        path = self.root / "Dune (2021).mp4"
+        path.write_bytes(b"synthetic source")
+        movie, _ = self.library.import_file("movie", path)
+        self.library.execute("UPDATE item SET title=? WHERE id=?", ("Dune (2021)", movie))
+        provider = ArtworkProviders(credential_store=FakeCredentials(tmdb_api_read_token="test-token"))
+
+        def response(_library, cache_key, _url, _ttl, **_kwargs):
+            if cache_key == "tmdb:configuration":
+                return {"images": {"secure_base_url": "https://image.tmdb.org/t/p/",
+                                    "poster_sizes": ["w500"]}}
+            return {"results": [
+                {"id": 1, "title": "Dune", "release_date": "2021-10-22", "poster_path": "/one.jpg"},
+                {"id": 2, "title": "Dune", "release_date": "2021-10-22", "poster_path": "/two.jpg"},
+                {"id": 3, "title": "Dune", "release_date": "1984-12-14", "poster_path": "/old.jpg"},
+            ]}
+
+        with patch.object(provider, "_json", side_effect=response):
+            matches = provider.search(self.library, movie, "movie")
+        self.assertEqual([match.image_url.rsplit("/", 1)[-1] for match in matches], ["one.jpg", "two.jpg"])
+        self.assertFalse(any(match.confident for match in matches))
+
+    def test_expired_tmdb_art_is_removed_without_touching_manual_or_fresh_art(self):
+        provider = ArtworkProviders(credential_store=FakeCredentials())
+        now = datetime(2026, 12, 8, tzinfo=timezone.utc)
+        old_time = (now - timedelta(days=151)).isoformat()
+        current_time = (now - timedelta(days=20)).isoformat()
+
+        def item(name):
+            path = self.root / f"{name}.mp4"
+            path.write_bytes(b"synthetic source")
+            return self.library.import_file("movie", path)[0]
+
+        expired_item = item("expired-art")
+        manual_item = item("manual-art")
+        current_item = item("current-art")
+        (self.library.art / "expired.png").write_bytes(self.image_data)
+        (self.library.art / "manual.png").write_bytes(self.image_data)
+        (self.library.art / "current.png").write_bytes(self.image_data)
+        self.library.execute("UPDATE item SET artwork='expired.png',artwork_name='TMDB' WHERE id=?",
+                             (expired_item,))
+        self.library.execute("UPDATE item SET artwork='manual.png',artwork_name='Manual' WHERE id=?",
+                             (manual_item,))
+        self.library.execute("UPDATE item SET artwork='current.png',artwork_name='TMDB' WHERE id=?",
+                             (current_item,))
+        old_url, current_url = "https://image.tmdb.org/old.jpg", "https://image.tmdb.org/current.jpg"
+        self.library.record_artwork(old_url, "expired.png", "TMDB", item=expired_item)
+        self.library.record_artwork(current_url, "current.png", "TMDB", item=current_item)
+        self.library.execute("UPDATE acquired_art SET cached_at=? WHERE source_url=?", (old_time, old_url))
+        self.library.execute("UPDATE acquired_art SET cached_at=? WHERE source_url=?", (current_time, current_url))
+        self.library.cache_search("tmdb:movie:expired:2020", "{}", old_time)
+        self.library.cache_search("tmdb:movie:current:2020", "{}", (now + timedelta(days=1)).isoformat())
+
+        with patch.object(provider, "_now", return_value=now):
+            provider.expire_tmdb_cache(self.library)
+
+        self.assertIsNone(self.library.item(expired_item)["artwork"])
+        self.assertFalse((self.library.art / "expired.png").exists())
+        self.assertEqual(self.library.item(manual_item)["artwork"], "manual.png")
+        self.assertTrue((self.library.art / "manual.png").is_file())
+        self.assertEqual(self.library.item(current_item)["artwork"], "current.png")
+        self.assertTrue((self.library.art / "current.png").is_file())
+        self.assertIsNone(self.library.cached_artwork(old_url))
+        self.assertIsNotNone(self.library.cached_artwork(current_url))
+        self.assertIsNone(self.library.cached_search("tmdb:movie:expired:2020"))
+        self.assertIsNotNone(self.library.cached_search("tmdb:movie:current:2020"))
+
+    def test_screenscraper_prefers_exact_box_art_and_uses_flyers_only_as_fallback(self):
+        provider = ArtworkProviders(credential_store=FakeCredentials(
+            screenscraper_devid="dev-id", screenscraper_devpassword="dev-pass"))
+        result = {"response": {"jeux": [
+            {"id": "1", "nom": "Bubble Bobble", "noms": {"nom_en": "Bubble Bobble"},
+             "medias": {"media_boitiers_2d": {
+                 "media_boitier_2d_us": "https://cdn.screenscraper.fr/box.png"},
+                 "media_flyer": {"media_flyer_us": "https://cdn.screenscraper.fr/flyer.png"}}},
+            {"id": "2", "nom": "Bubble Bobble Again", "noms": {"nom_en": "Bubble Bobble Again"},
+             "medias": {"media_flyer": {"media_flyer_us": "https://cdn.screenscraper.fr/wrong.png"}}},
+        ]}}
+        with patch.object(provider, "_json", return_value=result):
+            matches = provider._screenscraper_matches(self.library, "Bubble Bobble", "arcade")
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0].image_url, "https://cdn.screenscraper.fr/box.png")
+        self.assertTrue(matches[0].confident)
+        result["response"]["jeux"][0]["medias"] = {
+            "media_flyer": {"media_flyer_us": "https://cdn.screenscraper.fr/flyer.png"}}
+        with patch.object(provider, "_json", return_value=result):
+            matches = provider._screenscraper_matches(self.library, "Bubble Bobble", "arcade")
+        self.assertEqual(matches[0].image_url, "https://cdn.screenscraper.fr/flyer.png")
+
+    def test_generic_image_search_host_is_rejected(self):
+        provider = ArtworkProviders()
+        with self.assertRaisesRegex(ValueError, "not one of the selected providers"):
+            provider._download("https://api.openverse.org/v1/images/not-allowed")
 
     def test_tvmaze_uses_season_art_and_marks_duplicate_show_names_ambiguous(self):
         season = self.library.container("season", "Friends Season 01", [], "Friends", 1)
@@ -118,6 +245,7 @@ class ArtworkProviderTests(unittest.TestCase):
         self.assertEqual(len(matches), 1)
         self.assertTrue(matches[0].confident)
         self.assertEqual(urlparse(matches[0].image_url).hostname, "coverartarchive.org")
+        self.assertEqual(matches[0].subtitle, "MusicBrainz release ID · exact album release")
 
     def test_arcade_shortname_uses_optional_local_mame_metadata(self):
         archive = self.root / "pacman.zip"
@@ -134,7 +262,28 @@ class ArtworkProviderTests(unittest.TestCase):
         self.assertEqual(run.call_args.args[0], [r"C:\MAME\mame.exe", "-listfull", "pacman"])
         artwork = ArtworkProviders()._libretro_match(self.library.item(item), title)
         self.assertIn("Pac-Man%20%28Midway%29.png", artwork.image_url)
-        self.assertIn("pacman.png", artwork.fallback_urls[0])
+        self.assertFalse(artwork.fallback_urls)
+
+    def test_requested_arcade_shortnames_resolve_to_named_libretro_box_art(self):
+        cases = {
+            "bublbobl": ("Bubble Bobble", "Bubble%20Bobble"),
+            "twinbee": ("TwinBee", "TwinBee"),
+            "tmnt": ("Teenage Mutant Ninja Turtles", "Teenage%20Mutant%20Ninja%20Turtles"),
+            "sailormn": ("Pretty Soldier Sailor Moon", "Pretty%20Soldier%20Sailor%20Moon"),
+        }
+        for shortname, (expected_title, expected_path) in cases.items():
+            with self.subTest(shortname=shortname):
+                row = dict(self.library.item(self.item))
+                row.update(source=f"/synthetic/{shortname}.zip", platform="arcade")
+                title = ArtworkProviders._arcade_title(row, shortname)
+                self.assertIn(expected_title, title)
+                match = ArtworkProviders()._libretro_match(row, title)
+                self.assertIn(expected_path, match.image_url)
+
+    def test_unresolved_arcade_slug_never_becomes_a_guessed_image_name(self):
+        row = dict(self.library.item(self.item))
+        row.update(source="/synthetic/unknownboard.zip", platform="arcade")
+        self.assertIsNone(ArtworkProviders()._libretro_match(row, "unknownboard"))
 
     def test_network_failure_is_actionable_and_untrusted_image_hosts_are_rejected(self):
         class FailedOpener:
@@ -143,7 +292,7 @@ class ArtworkProviderTests(unittest.TestCase):
 
         provider = ArtworkProviders(opener=FailedOpener())
         with self.assertRaisesRegex(ValueError, "Artwork search is unavailable"):
-            provider._json(self.library, "provider-failure", "https://api.openverse.org/v1/images/?q=test", 10)
+            provider._json(self.library, "provider-failure", "https://api.themoviedb.org/3/search/movie?q=test", 10)
         with self.assertRaisesRegex(ValueError, "not one of the selected providers"):
             provider._download("https://images.example/untrusted.png")
         match = ArtworkMatch("Offline image", "TVmaze", "https://static.tvmaze.com/image.jpg")
@@ -155,8 +304,8 @@ class ArtworkProviderTests(unittest.TestCase):
                 raise HTTPError(request.full_url, 406, "Not Acceptable", {}, None)
 
         rejecting = ArtworkProviders(opener=NotAcceptableOpener())
-        rejected_match = ArtworkMatch("Rejected image", "Openverse",
-                                      "https://api.openverse.org/v1/images/rejected/thumb/")
+        rejected_match = ArtworkMatch("Rejected image", "TMDB",
+                                      "https://image.tmdb.org/t/p/w500/rejected.jpg")
         self.assertEqual(rejecting.preview(self.library, rejected_match), "")
         self.assertIn("provider cannot serve", rejected_match.preview_error)
 
@@ -189,9 +338,9 @@ class ArtworkProviderTests(unittest.TestCase):
 
     def test_provider_redirect_policy_allows_same_host_and_rejects_host_changes(self):
         redirect = _SameHostRedirect()
-        request = Request("https://api.openverse.org/v1/images/test")
+        request = Request("https://api.themoviedb.org/3/search/movie")
         same_host = redirect.redirect_request(request, None, 302, "Found", {},
-                                              "https://api.openverse.org/v1/images/target")
+                                              "https://api.themoviedb.org/3/search/target")
         other_host = redirect.redirect_request(request, None, 302, "Found", {},
                                                "https://images.example/target")
         self.assertIsNotNone(same_host)
@@ -206,21 +355,21 @@ class ArtworkProviderTests(unittest.TestCase):
         provider = ArtworkProviders()
         opener = Opener(self.image_data)
         provider.direct = opener
-        match = ArtworkMatch("Artwork test", "Openverse",
-                             "https://api.openverse.org/v1/images/test-id/thumb/",
-                             "https://source.example/item", "A Photographer", "CC0 1.0",
-                             "https://creativecommons.org/publicdomain/zero/1.0/", "Credit A Photographer")
+        match = ArtworkMatch("Artwork test", "TVmaze",
+                             "https://static.tvmaze.com/test-cover.png",
+                             "https://www.tvmaze.com/shows/1", "TVmaze", "CC BY-SA",
+                             "https://creativecommons.org/licenses/by-sa/4.0/", "TVmaze attribution")
         self.assertTrue(provider.apply(self.library, self.item, match))
         first_art = self.library.item(self.item)["artwork"]
         credit = self.library.artwork_credit(item=self.item)
-        self.assertEqual(credit["creator"], "A Photographer")
-        self.assertEqual(credit["license"], "CC0 1.0")
+        self.assertEqual(credit["creator"], "TVmaze")
+        self.assertEqual(credit["license"], "CC BY-SA")
         self.assertEqual(opener.requests[0].get_header("Accept"), "*/*")
 
         second, _ = self.library.import_file("game", self._make_game("Second.nes"))
         self.assertTrue(provider.apply(self.library, second, match))
         self.assertEqual(self.library.item(second)["artwork"], first_art)
-        self.assertEqual(self.library.artwork_credit(item=second)["creator"], "A Photographer")
+        self.assertEqual(self.library.artwork_credit(item=second)["creator"], "TVmaze")
         self.assertEqual(len(opener.calls), 1)
 
     def test_exact_game_artwork_tries_alternate_catalog_name_after_a_miss(self):

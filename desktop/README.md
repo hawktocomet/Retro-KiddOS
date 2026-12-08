@@ -77,31 +77,35 @@ the share returns. No SMB client or share credential manager is bundled.
 ### Automatic artwork
 
 Artwork search starts during individual imports and when a playlist or season
-is completed. It uses exact ROM filename matches from Libretro's thumbnail
-repository, Openverse's openly licensed image search, MusicBrainz/Cover Art
-Archive release IDs and album tags, and TVmaze show/season metadata. Arcade
-short names are resolved with the optional locally installed MAME metadata
-command; MAME is not a dependency. No provider account, API token, or internet
-connection is required to use the rest of the application.
+is completed. Games use exact `Named_Boxarts` entries from Libretro; MAME's
+local game list and an arcade short-name alias table expand common ROM names,
+with ScreenScraper available as an exact-title box-art/flyer fallback. Movies
+use TMDB title-and-year matches. Music uses embedded covers first, then tagged
+MusicBrainz release IDs or exact album/artist matches through Cover Art Archive.
+TV uses TVmaze show and season metadata. No general-purpose image search is
+used for covers.
 
-Confident exact matches are cached automatically. Openverse movie/game results
-and duplicate show, release, or title matches open an artwork-choice dialog
-with previews, creator/license details, **Search again**, and a local image
-fallback. Embedded music covers are used first; a single-album playlist uses
-its album cover, while mixed playlists create a local collage from available
-track covers. Artwork is stored once in the shared local cache and reused by
-all assigned devices. Per-item source credits and license details remain
-visible in the library and are copied to playlist collages where needed.
+TMDB needs a personal API Read Access Token. Get one by signing into TMDB,
+opening account **Settings → API**, and applying for the free developer API key;
+the read token is listed in that API settings page after accepting TMDB's terms.
+Open **Settings → Artwork provider settings…** and paste the token. KiddOS saves
+it to the operating-system keyring and sends it only as a TLS Bearer header.
+ScreenScraper arcade fallback needs a free ScreenScraper account plus developer
+ID/password requested through its forum; enter those in the same settings
+dialog. ScreenScraper account login is optional. Do not put these credentials
+in support messages or repository files. The rest of Media Manager remains
+usable without provider credentials or an internet connection.
 
-Openverse requests are limited to a single content import and use its image
-thumbnail endpoint. Its service terms require visible Openverse attribution
-and proper attribution to individual works; Openverse warns that reported
-licenses can be inaccurate, so review the result before using it outside a
-personal library. Libretro assets have per-image rights; TVmaze's metadata is
-CC BY-SA and attributed in **About**; Cover Art Archive images remain subject
-to their owners' rights. The app fetches per-user artwork only and does not
-bundle provider images. Provider searches use only names, years, and local
-MusicBrainz tags, never source media. See the [provider assessment](../docs/desktop-artwork-and-network-sources.md).
+Only exact title/year or exact release/name results are eligible for automatic
+selection. Duplicate editions remain in the artwork-choice dialog with the
+source media title, preview, provider details, **Search again**, and a local
+image fallback. If no suitable cover exists, the app reports that no verified
+match was found. Mixed music playlists create a local collage from available
+album covers. Acquired artwork is stored once in the shared local cache and
+reused by assigned devices. Provider attribution and rights remain associated
+with each item. TMDB's attribution is shown in **About**; its API use is free
+only for non-commercial use with attribution, and a commercial release needs a
+separate license. See the [provider assessment](../docs/desktop-artwork-and-network-sources.md).
 
 To replace a card, open that device's sync page and choose **Replace card**.
 This explicit operation retains the previous card registration and manifest in

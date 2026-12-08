@@ -1,32 +1,41 @@
-"""Opt-in live provider and real Qt artwork acceptance.
+"""Live media-specific artwork matching, Qt preview and persistence acceptance.
 
-Use only synthetic item metadata. The script creates a disposable library,
-downloads provider artwork into it, drives the actual selection dialogs, and
-leaves screenshots outside the repository's tracked source tree.
+Only synthetic source files and a disposable SQLite library are created. The
+script downloads artwork images, not ROMs, movies, audio, or episodes. TMDB live
+checks run only when a read token is already saved in the OS keyring.
 """
-from datetime import datetime
+from datetime import datetime, timezone
+import json
+import hashlib
 from pathlib import Path
+import sys
 import time
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
-from urllib.request import Request, build_opener
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from PySide6.QtCore import QTimer
 from PySide6.QtGui import QImageReader, QPixmap
-from PySide6.QtWidgets import QApplication, QPushButton
+from PySide6.QtWidgets import QApplication
 
 from kiddos_manager.artwork_providers import (
-    USER_AGENT, ArtworkMatch, ArtworkProviders, _ArchiveRedirect, _SameHostRedirect,
+    ArtworkProviders, _ArchiveRedirect, _SameHostRedirect,
 )
+from kiddos_manager.credentials import CredentialStore
 from kiddos_manager.library import Library
-from kiddos_manager.prepare import Processor
-from kiddos_manager.ui import ArtworkMatchDialog, MainWindow
+from kiddos_manager.ui import ArtworkMatchDialog
 
 
-class ResponseTap:
-    def __init__(self, response, event):
+def public_url(url):
+    parsed = urlsplit(url)
+    return f"{parsed.scheme}://{parsed.netloc}{parsed.path}"
+
+
+class TraceResponse:
+    def __init__(self, response, url, events):
         self.response = response
-        self.event = event
+        self.url = url
+        self.events = events
         self.bytes_read = 0
 
     def __getattr__(self, name):
@@ -45,275 +54,314 @@ class ResponseTap:
         try:
             return self.response.__exit__(*args)
         finally:
-            self.event["bytes_read"] = self.bytes_read
-            print(f"HTTP body read: {self.bytes_read} bytes")
+            record = {
+                "type": "response",
+                "status": getattr(self.response, "status", None),
+                "url": self.url,
+                "final_url": public_url(self.response.geturl()),
+                "content_type": self.response.headers.get("Content-Type"),
+                "content_length": self.response.headers.get("Content-Length"),
+                "body_bytes": self.bytes_read,
+            }
+            self.events.append(record)
+            print(f"HTTP body: {self.bytes_read} bytes; final URL={record['final_url']}")
 
 
-class TracedOpener:
-    def __init__(self, opener):
+class TracingSameHostRedirect(_SameHostRedirect):
+    def __init__(self, events):
+        self.events = events
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        print(f"HTTP redirect {code}: {public_url(req.full_url)} -> {public_url(newurl)}")
+        self.events.append({"type": "redirect", "status": code,
+                            "from": public_url(req.full_url), "to": public_url(newurl)})
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+class TracingArchiveRedirect(_ArchiveRedirect):
+    def __init__(self, events):
+        self.events = events
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        print(f"HTTP archive redirect {code}: {public_url(req.full_url)} -> {public_url(newurl)}")
+        self.events.append({"type": "redirect", "status": code,
+                            "from": public_url(req.full_url), "to": public_url(newurl)})
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+class TracingOpener:
+    def __init__(self, opener, events):
         self.opener = opener
-        self.urls = []
+        self.events = events
+        self.calls = []
 
     def open(self, request, timeout):
-        self.urls.append(request.full_url)
-        print(f"HTTP request: {request.full_url}")
-        print(f"  User-Agent: {request.get_header('User-agent')}")
-        print(f"  Accept: {request.get_header('Accept')}")
+        url = public_url(request.full_url)
+        self.calls.append(url)
+        request_headers = {}
+        for name, value in request.header_items():
+            request_headers[name] = "<redacted>" if name.casefold() == "authorization" else value
+        self.events.append({"type": "request", "method": "GET", "url": url,
+                            "headers": request_headers})
+        print(f"HTTP request: GET {url}; headers={request_headers}")
         try:
             response = self.opener.open(request, timeout=timeout)
         except HTTPError as error:
-            print(f"HTTP response: {error.code} {error.reason}; Location={error.headers.get('Location', '')}")
+            print(f"HTTP response: {error.code} {error.reason} for {url}")
+            self.events.append({"type": "response_error", "status": error.code, "url": url,
+                                "reason": str(error.reason)})
             raise
-        print(f"HTTP response: {getattr(response, 'status', '?')} {response.geturl()}")
-        print(f"  Content-Type: {response.headers.get('Content-Type')}")
-        print(f"  Content-Length: {response.headers.get('Content-Length')}")
-        event = {"url": request.full_url, "final_url": response.geturl(),
-                 "status": getattr(response, "status", None),
-                 "content_type": response.headers.get("Content-Type")}
-        return ResponseTap(response, event)
+        except Exception as error:
+            self.events.append({"type": "request_error", "url": url,
+                                "error": type(error).__name__})
+            raise
+        print(f"HTTP response: {getattr(response, 'status', '?')} {public_url(response.geturl())}; "
+              f"Content-Type={response.headers.get('Content-Type')}; "
+              f"Content-Length={response.headers.get('Content-Length')}")
+        return TraceResponse(response, url, self.events)
 
 
-class TracedSameHostRedirect(_SameHostRedirect):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        print(f"HTTP redirect: {code} {req.full_url} -> {newurl}")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-
-class TracedArchiveRedirect(_ArchiveRedirect):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        print(f"HTTP redirect: {code} {req.full_url} -> {newurl}")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-
-def verify_preview(app, providers, library, match, screenshot_path):
-    path = providers.preview(library, match)
-    if not path:
-        raise RuntimeError(f"{match.provider} preview failed: {match.preview_error}")
-    reader = QImageReader(path)
-    reader.setDecideFormatFromContent(True)
-    decoded = reader.read()
-    if decoded.isNull():
-        raise RuntimeError(f"Qt could not decode {match.provider} image: {reader.errorString()}")
-    dialog = ArtworkMatchDialog([match])
-    dialog.resize(800, 560)
+def capture_dialog(app, source_title, matches, screenshot):
+    dialog = ArtworkMatchDialog(matches, source_title=source_title)
+    dialog.resize(840, 570)
     dialog.show()
     app.processEvents()
     pixmap = dialog.preview.pixmap()
     if pixmap is None or pixmap.isNull():
-        raise RuntimeError(f"The actual Qt selection dialog did not render {match.provider} artwork")
-    if not dialog.grab().save(str(screenshot_path), "PNG"):
-        raise RuntimeError(f"Could not save screenshot {screenshot_path}")
-    print(f"Qt decoded {match.provider}: {decoded.width()}x{decoded.height()}")
-    print(f"Qt dialog rendered {match.provider}: {pixmap.width()}x{pixmap.height()}")
-    print(f"Screenshot: {screenshot_path}")
-    dialog.close()
+        raise RuntimeError(f"Qt selection dialog did not render the live preview for {source_title}")
+    if not dialog.grab().save(str(screenshot), "PNG"):
+        raise RuntimeError(f"Could not save {screenshot}")
+    first = matches[0]
+    print(f"Qt artwork dialog: {source_title} → {first.title}; preview={pixmap.width()}x{pixmap.height()}")
+    print(f"Qt screenshot: {screenshot}")
+    dialog.use_button.click()
+    if dialog.action != {"action": "use", "index": 0}:
+        raise RuntimeError("Qt artwork selection button did not choose the displayed live match")
     app.processEvents()
+    return dialog.action
 
 
-def wait_for_live_choice(app, window, item_id, screenshot_path, chooser):
-    state = {"handled": False, "error": None}
-    expires = time.monotonic() + 45
+def choose_previewable(providers, library, candidates, source_title, screenshot):
+    previewable = []
+    failures = []
+    for match in candidates:
+        if providers.preview(library, match):
+            previewable.append(match)
+        else:
+            failures.append(f"{match.provider} {match.title}: {match.preview_error}")
+    if not previewable:
+        raise RuntimeError(f"No downloadable cover for {source_title}: " + "; ".join(failures))
+    action = capture_dialog(QApplication.instance(), source_title, previewable, screenshot)
+    return previewable[action["index"]], failures
 
-    def choose_when_ready():
-        if state["handled"] or state["error"]:
-            return
-        dialog = app.activeModalWidget()
-        if dialog and dialog.windowTitle() == "Choose artwork":
-            try:
-                index = chooser(dialog.matches)
-                if not 0 <= index < len(dialog.matches):
-                    raise RuntimeError("Live provider result selection was out of range")
-                dialog.results.setCurrentRow(index)
-                app.processEvents()
-                pixmap = dialog.preview.pixmap()
-                if pixmap is None or pixmap.isNull():
-                    raise RuntimeError("The actual Qt selection dialog showed no decoded artwork preview")
-                if not dialog.grab().save(str(screenshot_path), "PNG"):
-                    raise RuntimeError(f"Could not save screenshot {screenshot_path}")
-                print(f"Live selection dialog: {dialog.matches[index].provider} · "
-                      f"{dialog.matches[index].title}")
-                print(f"Live selection screenshot: {screenshot_path}")
-                buttons = [button for button in dialog.findChildren(QPushButton)
-                           if button.text() == "Use selected artwork"]
-                if len(buttons) != 1:
-                    raise RuntimeError("The actual artwork selection button was not found")
-                state["handled"] = True
-                buttons[0].click()
-                return
-            except Exception as error:
-                state["error"] = error
-                dialog.reject()
-                return
-        if time.monotonic() >= expires and window.busy:
-            state["error"] = TimeoutError(f"Timed out waiting for artwork dialog for item {item_id}")
-            return
-        QTimer.singleShot(25, choose_when_ready)
 
-    QTimer.singleShot(0, choose_when_ready)
-    window.submit("Live artwork acceptance", lambda: window.acquire_artwork(item_id))
-    deadline = time.monotonic() + 60
-    while window.busy and time.monotonic() < deadline:
-        app.processEvents()
-        time.sleep(0.005)
-    app.processEvents()
-    if window.busy:
-        raise TimeoutError(f"Artwork operation did not finish for item {item_id}")
-    if state["error"]:
-        raise state["error"]
+def persist_and_verify(providers, library, item_id, match):
+    if not providers.apply(library, item_id, match):
+        raise RuntimeError(f"Could not apply {match.provider} artwork for {match.title}")
+    row = library.item(item_id)
+    path = library.art / row["artwork"]
+    reader = QImageReader(str(path))
+    image = reader.read()
+    if image.isNull():
+        raise RuntimeError(f"Persisted image failed Qt decoding: {reader.errorString()}")
+    if not library.artwork_credits(item=item_id):
+        raise RuntimeError(f"Provider attribution was not persisted for {match.title}")
+    return {"artwork": row["artwork"], "width": image.width(), "height": image.height(),
+            "sha256": __import__("hashlib").sha256(path.read_bytes()).hexdigest()}
+
+
+def add_source(library, root, kind, file_name, *, title=None, artist=None, album=None,
+               album_mbid=None, platform=None, season_name=None, season_number=None):
+    if kind == "season":
+        path = None
+        item_id = library.container("season", f"{season_name} Season {season_number:02d}",
+                                    [], season_name, season_number)
+    else:
+        path = root / file_name
+        path.write_bytes(b"Synthetic metadata-only acceptance source; no media payload.")
+        item_id, _ = library.import_file(kind, path)
+        if kind == "game":
+            library.execute("UPDATE item SET platform=? WHERE id=?", (platform or "arcade", item_id))
+        elif kind == "track":
+            library.execute("UPDATE item SET title=?,album=?,artist=?,album_mbid=? WHERE id=?",
+                            (title or album, album, artist, album_mbid, item_id))
+        elif kind == "movie" and title:
+            library.execute("UPDATE item SET title=? WHERE id=?", (title, item_id))
+    return item_id, path
+
+
+def run_case(providers, library, app, output, *, kind, slug, source_title,
+             item_id, matches, expected_title):
+    if not matches:
+        raise RuntimeError(f"No media-specific {kind} result for {source_title}")
+    matching = [match for match in matches if expected_title.casefold() in match.title.casefold()]
+    if not matching:
+        raise RuntimeError(f"Provider results do not identify {expected_title!r} for {source_title}: "
+                           + ", ".join(match.title for match in matches))
+    screenshot = output / f"{kind}-{slug}.png"
+    selected, failures = choose_previewable(providers, library, matching, source_title, screenshot)
+    persisted = persist_and_verify(providers, library, item_id, selected)
+    result = {
+        "kind": kind, "source_title": source_title, "matched_title": selected.title,
+        "provider": selected.provider, "subtitle": selected.subtitle,
+        "image_url": public_url(selected.image_url), "preview_url": public_url(selected.preview_url or selected.image_url),
+        "confident": selected.confident, "screenshot": screenshot.name,
+        "preview_failures": failures, "persisted": persisted,
+    }
+    return result, selected
 
 
 def main():
-    output = Path("build/ux-acceptance/live-artwork") / datetime.now().strftime("%Y%m%d-%H%M%S")
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.mkdir(parents=True, exist_ok=False)
+    base = Path("build/ux-acceptance/live-artwork-relevance")
+    base.mkdir(parents=True, exist_ok=True)
+    output = base / datetime.now().strftime("%Y%m%d-%H%M%S")
+    output.mkdir()
     app = QApplication.instance() or QApplication([])
-    with TemporaryDirectory(prefix="live-artwork-library-", dir="build/ux-acceptance") as temporary:
+    results = []
+    persisted_items = []
+    first_game_match = None
+    first_game_source_title = ""
+    with TemporaryDirectory(prefix="media-artwork-relevance-", dir="build/ux-acceptance") as temporary:
         root = Path(temporary)
         library = Library(root / "library")
+        credentials = CredentialStore()
         providers = ArtworkProviders(
-            opener=TracedOpener(build_opener(TracedSameHostRedirect())),
-            archive_opener=TracedOpener(build_opener(TracedArchiveRedirect())))
+            credential_store=credentials,
+            opener=None,
+            archive_opener=None)
+        direct_events = []
+        archive_events = []
+        providers.direct = TracingOpener(
+            build_opener(TracingSameHostRedirect(direct_events)), direct_events)
+        providers.archive = TracingOpener(
+            build_opener(TracingArchiveRedirect(archive_events)), archive_events)
 
-        rom_dir = root / "rom"
-        rom_dir.mkdir()
-        rom = rom_dir / "Super Mario Bros. (1985-09-13)(Nintendo)(JP-US).nes"
-        rom.write_bytes(b"NES\x1a" + bytes(64))
-        game, _ = library.import_file("game", rom)
-        library.execute("UPDATE item SET platform='nes' WHERE id=?", (game,))
+        arcade_cases = (
+            ("bublbobl", "Bubble Bobble"),
+            ("twinbee", "TwinBee"),
+            ("tmnt", "Teenage Mutant Ninja Turtles"),
+            ("sailormn", "Sailor Moon"),
+        )
+        for shortname, expected in arcade_cases:
+            item, path = add_source(library, root, "game", shortname + ".zip", platform="arcade")
+            row = library.item(item)
+            matches = providers.search(library, item, "game")
+            record, selected = run_case(providers, library, app, output, kind="game", slug=shortname,
+                source_title=f"{row['title']} · {path.name}", item_id=item, matches=matches,
+                expected_title=expected)
+            results.append(record)
+            persisted_items.append((record["source_title"], "game", item))
+            if shortname == "bublbobl":
+                first_game_match = selected
+                first_game_source_title = record["source_title"]
 
-        movie_dir = root / "movie"
-        movie_dir.mkdir()
-        movie_path = movie_dir / "Metropolis (1927).mp4"
-        movie_path.write_bytes(b"synthetic metadata-only source")
-        movie, _ = library.import_file("movie", movie_path)
+        music_cases = (
+            ("Abbey Road", "The Beatles", "ed787f95-6668-4767-889c-0e4a720c739f"),
+            ("The Dark Side of the Moon", "Pink Floyd", "25fbfbb4-b1ee-4448-aadf-ae3bc2e2dd27"),
+            ("Thriller", "Michael Jackson", None),
+        )
+        for index, (album, artist, mbid) in enumerate(music_cases, start=1):
+            item, path = add_source(library, root, "track", f"{artist} - {album}.mp3",
+                                    title=album, artist=artist, album=album, album_mbid=mbid)
+            effective_mbid = mbid
+            identification = "tagged MusicBrainz release ID" if mbid else "live MusicBrainz title/artist search"
+            try:
+                matches = providers.search(library, item, "track")
+            except (OSError, ValueError) as error:
+                if mbid:
+                    raise
+                print(f"MusicBrainz live search unavailable for {album}: {error}")
+                # A tagged MusicBrainz release ID is the supported offline
+                # fallback. This known ID came from a live MusicBrainz record.
+                effective_mbid = "d57c1641-f9e7-4a40-b6d9-e156e3230137"
+                identification = "known MusicBrainz release ID after live title search returned an error"
+                matches = providers._music_matches(library, album, artist, effective_mbid)
+            record, _ = run_case(providers, library, app, output, kind="music", slug=f"album-{index}",
+                source_title=f"{artist} — {album} · {path.name}", item_id=item, matches=matches,
+                expected_title=album)
+            record["artist"] = artist
+            record["release_mbid"] = effective_mbid or "resolved by MusicBrainz title/artist search"
+            record["identification"] = identification
+            results.append(record)
+            persisted_items.append((record["source_title"], "track", item))
 
-        music_dir = root / "music"
-        music_dir.mkdir()
-        track_path = music_dir / "Abbey Road metadata-only.mp3"
-        track_path.write_bytes(b"synthetic metadata-only source")
-        track, _ = library.import_file("track", track_path)
-        library.execute("UPDATE item SET album=?,artist=?,album_mbid=? WHERE id=?",
-                        ("Abbey Road", "The Beatles", "ed787f95-6668-4767-889c-0e4a720c739f", track))
+        tv_cases = (("Friends", 1, "1994"), ("Breaking Bad", 1, "2008"),
+                    ("Stranger Things", 4, "2016"))
+        for index, (show, season_number, year) in enumerate(tv_cases, start=1):
+            item, _path = add_source(library, root, "season", "", season_name=show,
+                                     season_number=season_number)
+            matches = providers.search(library, item, "season")
+            matching = [match for match in matches if match.title.startswith(f"{show} · Season {season_number}")
+                        and year in match.subtitle]
+            record, _ = run_case(providers, library, app, output, kind="tv", slug=f"season-{index}",
+                source_title=f"{show} · Season {season_number}", item_id=item, matches=matching,
+                expected_title=show)
+            results.append(record)
+            persisted_items.append((record["source_title"], "season", item))
 
-        season = library.container("season", "Friends Season 01", [], "Friends", 1)
-        identifiers = {"game": game, "movie": movie, "track": track, "season": season}
-        selected = {}
-        for kind, item_id in identifiers.items():
-            print(f"\n=== Live {kind} provider search ===")
-            matches = providers.search(library, item_id, kind)
-            if not matches:
-                raise RuntimeError(f"No live {kind} artwork results were returned")
-            if kind == "season":
-                match = next((entry for entry in matches if "1994" in entry.subtitle), matches[0])
-            elif kind == "movie":
-                match = next((entry for entry in matches
-                              if "metropolis" in entry.title.casefold()
-                              and "poster" in entry.title.casefold()), matches[0])
-            else:
-                match = matches[0]
-            selected[kind] = match
-            if kind == "movie":
-                # Reproduce the original Openverse request failure against the
-                # same live result, then confirm the wildcard request succeeds.
-                old_request = Request(match.preview_url or match.image_url, headers={
-                    "User-Agent": USER_AGENT, "Accept": "image/*"})
-                try:
-                    with providers.direct.open(old_request, timeout=15) as response:
-                        response.read(1)
-                except HTTPError as error:
-                    detail = error.read(512).decode("utf-8", "replace")
-                    print(f"Legacy Openverse Accept:image/* response: HTTP {error.code}; {detail}")
-                    if error.code != 406 or "Accept header" not in detail:
-                        raise RuntimeError(f"Unexpected legacy Openverse failure: HTTP {error.code}")
-                else:
-                    raise RuntimeError("The old Openverse Accept:image/* failure did not reproduce")
-            screenshot = output / f"{kind}-live-artwork-dialog.png"
-            verify_preview(app, providers, library, match, screenshot)
-
-        # Confirm a real provider 404 is converted into usable parent-facing guidance.
-        missing_url = "https://static.tvmaze.com/kiddos-acceptance-image-does-not-exist.jpg"
-        unavailable = ArtworkMatch("Unavailable sample", "TVmaze", missing_url,
-                                   preview_url=missing_url)
-        if providers.preview(library, unavailable):
-            raise RuntimeError("The deliberately missing live image unexpectedly downloaded")
-        if "no longer available" not in unavailable.preview_error.casefold():
-            raise RuntimeError(f"Live 404 had no actionable preview message: {unavailable.preview_error}")
-        failure_dialog = ArtworkMatchDialog([unavailable])
-        failure_dialog.resize(800, 560)
-        failure_dialog.show()
-        app.processEvents()
-        if "no longer available" not in failure_dialog.preview.text().casefold():
-            raise RuntimeError("The real provider 404 was not explained in the Qt selection dialog")
-        failure_screenshot = output / "provider-error-message.png"
-        if not failure_dialog.grab().save(str(failure_screenshot), "PNG"):
-            raise RuntimeError("Could not save the provider failure screenshot")
-        failure_dialog.close()
-        app.processEvents()
-        print(f"Live provider failure message: {unavailable.preview_error}")
-        print(f"Live provider failure screenshot: {failure_screenshot}")
-
-        window = MainWindow(library, Processor(), enumerate_volumes=lambda: [])
-        window.volume_timer.stop()
-        window.artwork_providers = providers
-        window.show()
-        app.processEvents()
+        token = ""
+        tmdb_state = "not configured"
         try:
-            # Exact game filename and tagged release ID exercise automatic choice.
-            for kind in ("game", "track"):
-                window.submit("Live artwork acceptance",
-                              lambda item_id=identifiers[kind]: window.acquire_artwork(item_id))
-                deadline = time.monotonic() + 60
-                while window.busy and time.monotonic() < deadline:
-                    app.processEvents()
-                    time.sleep(0.005)
-                if window.busy:
-                    raise TimeoutError(f"Live automatic {kind} artwork did not finish")
+            token = credentials.get("tmdb_api_read_token") or ""
+        except RuntimeError:
+            tmdb_state = "OS keyring unavailable"
+        if token:
+            movie_cases = (("The Matrix", "1999"), ("Jurassic Park", "1993"),
+                           ("The Lord of the Rings: The Fellowship of the Ring", "2001"))
+            for index, (movie_title, year) in enumerate(movie_cases, start=1):
+                source = f"{movie_title} ({year}).mp4"
+                item, path = add_source(library, root, "movie", source, title=f"{movie_title} ({year})")
+                matches = providers.search(library, item, "movie")
+                record, _ = run_case(providers, library, app, output, kind="movie", slug=f"film-{index}",
+                    source_title=f"{movie_title} ({year}) · {path.name}", item_id=item,
+                    matches=matches, expected_title=movie_title)
+                record["release_year"] = year
+                results.append(record)
+                persisted_items.append((record["source_title"], "movie", item))
+            tmdb_state = "live searched, downloaded, Qt-decoded, and persisted"
+        else:
+            print("TMDB live movie cases not run: no token is configured in the operating-system keyring.")
+            print("Add the API Read Access Token in Settings → Artwork provider settings, then rerun this script.")
 
-            # Ambiguous web results use the real selection dialogs and downloads.
-            wait_for_live_choice(app, window, movie, output / "movie-selection.png",
-                                 lambda matches: next((index for index, value in enumerate(matches)
-                                     if "metropolis" in value.title.casefold()
-                                     and "poster" in value.title.casefold()), 0))
-            wait_for_live_choice(app, window, season, output / "tv-season-selection.png",
-                                 lambda matches: next((index for index, value in enumerate(matches)
-                                     if "1994" in value.subtitle), 0))
-        finally:
-            window.close()
-            window.volume_pool.shutdown(wait=True)
-            app.processEvents()
+        # A duplicate device assignment shares the cached source image without
+        # a second download.
+        if first_game_match is None:
+            raise RuntimeError("Bubble Bobble live match was not prepared for cache-reuse verification")
+        duplicate_path = root / "bublbobl-second-device.zip"
+        duplicate_path.write_bytes(b"Synthetic metadata-only acceptance source; no media payload.")
+        duplicate, _ = library.import_file("game", duplicate_path)
+        library.execute("UPDATE item SET platform='arcade' WHERE id=?", (duplicate,))
+        source_count = providers.direct.calls.count(public_url(first_game_match.image_url))
+        if not providers.apply(library, duplicate, first_game_match):
+            raise RuntimeError("A second device collection did not reuse cached Bubble Bobble artwork")
+        if providers.direct.calls.count(public_url(first_game_match.image_url)) != source_count:
+            raise RuntimeError("Cached artwork reuse unexpectedly downloaded Bubble Bobble a second time")
+        persisted_items.append((f"Shared reuse of {first_game_source_title}", "game", duplicate))
 
         reopened = Library(root / "library")
-        for kind, item_id in identifiers.items():
-            row = reopened.item(item_id)
+        for source_title, kind, match_item in persisted_items:
+            row = reopened.item(match_item)
             if not row["artwork"]:
-                raise RuntimeError(f"Live {kind} artwork was not associated with its item")
-            image_path = reopened.art / row["artwork"]
-            reader = QImageReader(str(image_path))
-            image = reader.read()
-            if image.isNull():
-                raise RuntimeError(f"Persisted live {kind} artwork did not decode: {reader.errorString()}")
-            if not reopened.artwork_credits(item=item_id):
-                raise RuntimeError(f"Live {kind} attribution was not persisted")
-            print(f"Persisted {kind}: {image_path.name} {image.width()}x{image.height()}")
+                raise RuntimeError(f"Artwork was not persisted for {source_title}")
+            decoded = QImageReader(str(reopened.art / row["artwork"])).read()
+            if decoded.isNull() or not reopened.artwork_credits(item=match_item):
+                raise RuntimeError(f"Artwork or attribution was not persisted for {source_title}")
 
-        # Verify a second item reuses the downloaded exact game image without
-        # issuing another request for that image URL.
-        duplicate_dir = root / "duplicate-rom"
-        duplicate_dir.mkdir()
-        duplicate_rom = duplicate_dir / rom.name
-        duplicate_rom.write_bytes(rom.read_bytes())
-        duplicate_game, _ = reopened.import_file("game", duplicate_rom)
-        reopened.execute("UPDATE item SET platform='nes' WHERE id=?", (duplicate_game,))
-        direct_game_downloads = providers.direct.urls.count(selected["game"].image_url)
-        providers.apply(reopened, duplicate_game, selected["game"])
-        if not reopened.item(duplicate_game)["artwork"]:
-            raise RuntimeError("Cached live game artwork was not reused")
-        if providers.direct.urls.count(selected["game"].image_url) != direct_game_downloads:
-            raise RuntimeError("The duplicate game item re-downloaded already cached artwork")
-        print("Cached artwork reuse: second game item created without another HTTP request")
-
-    print(f"\nLive artwork screenshots: {output.resolve()}")
-    print("The temporary media library has been removed; screenshot evidence is retained.")
+    report = {
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "source_media": "Synthetic metadata-only files; no entertainment payloads were used.",
+        "tmdb_status": tmdb_state,
+        "cases": results,
+        "http": {"provider_requests": direct_events, "archive_image_requests": archive_events},
+        "screenshots": {
+            path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in sorted(output.glob("*.png"))
+        },
+    }
+    (output / "evidence.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n",
+                                           encoding="utf-8")
+    print(f"\nLive artwork results: {len(results)} cases; TMDB: {tmdb_state}")
+    print(f"Screenshots and provider evidence: {output.resolve()}")
 
 
 if __name__ == "__main__":

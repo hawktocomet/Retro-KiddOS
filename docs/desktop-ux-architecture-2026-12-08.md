@@ -108,28 +108,28 @@ dynamic-device migration. The migration has fixture coverage and never uses
 the owner's actual database in development.
 
 Artwork requests run in the existing background task pool. Provider URLs are
-restricted to selected HTTPS services; Openverse downloads use its image
-thumbnail endpoint, and Cover Art Archive redirects are limited to the
-Internet Archive host family. The GUI applies a sole confident exact match,
-and prompts with previews for ambiguous or less certain results. Manual image
-selection remains available offline. Search responses are cached in SQLite,
-downloads are converted into the existing local PNG store, and identical
-assets are reused across items and devices. Artwork provenance is associated
-with each item rather than only the image hash, so identical image bytes from
-different providers do not display the wrong credit. Playlist collages retain
-the credits of their constituent images.
+restricted to dedicated media services. Game art uses exact Libretro
+`Named_Boxarts` paths first, with local MAME title resolution and exact-title
+ScreenScraper box art or flyer fallback. Movie art uses title-and-year results
+from TMDB. Music uses embedded art first, then tagged Cover Art Archive IDs or
+an exact MusicBrainz album/artist result. TVmaze exact show/season matches use
+season images with show-art fallback. A single-album playlist inherits its
+album cover; mixed playlists can use a locally generated collage. Broad image
+search has been removed from automatic and ordinary cover searches.
 
-ROM game art uses the exact imported filename in the Libretro thumbnails
-repository. If that entry is missing, Openverse offers user-confirmed results.
-Arcade short-name resolution uses `mame -listfull` only when MAME is already
-installed locally; no MAME package is required. Movies use the anonymous
-Openverse API because TMDB requires an API key and its terms impose additional
-application attribution requirements. TVmaze exact show/season matches use
-season images with a show-art fallback. Music uses embedded art first, then
-tagged Cover Art Archive IDs or an exact MusicBrainz album/artist result. A
-single-album playlist inherits its album cover; mixed playlists can use a
-locally generated collage. Openverse matches remain parent-confirmed because
-its own terms state that license metadata may be inaccurate.
+TMDB and ScreenScraper credentials are optional and stored only in the host
+operating-system credential store via `keyring`; plaintext fallback backends
+are rejected. TMDB receives its token only in an HTTPS Bearer authorization
+header. ScreenScraper's documented API requires developer credentials in its
+query parameters, so KiddOS sends them only to the official HTTPS API host and
+never includes them in cache keys, logs, or the library database. Provider
+search responses expire. TMDB responses and artwork are refreshed within 150
+days, under the six-month maximum in its terms. The GUI applies a sole
+confident exact match and prompts with previews for ambiguous results. Manual
+image selection remains available offline. Downloads are converted into the
+existing local PNG store and identical assets are reused across items and
+devices. Per-item provenance prevents identical bytes from displaying the
+wrong credit. Playlist collages retain constituent credits.
 
 Import dialogs keep source paths as `pathlib.Path` references. Linux CIFS
 mount paths, Windows UNC paths and mapped drives go through the host Qt file

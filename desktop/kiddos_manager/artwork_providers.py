@@ -7,6 +7,7 @@ MusicBrainz identifiers already present in local tags.
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import json
+import hashlib
 from pathlib import Path
 import re
 import shutil
@@ -21,6 +22,7 @@ from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QImage, QImageReader, QPainter
 
 from .artwork import store_image
+from .credentials import CredentialStore
 from .library import digest
 from .metadata import normalize
 
@@ -28,9 +30,26 @@ USER_AGENT = "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/Ki
 MAX_JSON = 2 * 1024 * 1024
 MAX_ART = 8 * 1024 * 1024
 MAX_PREVIEW = 2 * 1024 * 1024
-OPENVERSE = "https://api.openverse.org/v1/images/"
 MUSICBRAINZ = "https://musicbrainz.org/ws/2/release/"
 TVMAZE = "https://api.tvmaze.com"
+TMDB = "https://api.themoviedb.org/3"
+SCREENSCRAPER = "https://api.screenscraper.fr/api2/jeuRecherche.php"
+SCREENSCRAPER_SOFTNAME = "KiddOS Media Manager"
+
+SCREENSCRAPER_SYSTEMS = {
+    "arcade": 75, "nes": 3, "gb": 9, "gbc": 10, "gba": 12,
+    "snes": 4, "genesis": 1, "ngp": 25, "ngpc": 82,
+}
+
+# Short ROM names have no useful spelling information. These aliases come
+# from the MAME game list and are kept here for machines without a local MAME
+# installation; other names are resolved by MAME or ScreenScraper metadata.
+ARCADE_TITLES = {
+    "bublbobl": "Bubble Bobble (Japan, Ver 0.1)",
+    "twinbee": "TwinBee (ROM version)",
+    "tmnt": "Teenage Mutant Ninja Turtles (World 4 Players, version X)",
+    "sailormn": "Pretty Soldier Sailor Moon (ver. 95_03_22B, Europe)",
+}
 
 LIBRETRO_REPOS = {
     "gb": "Nintendo - Game Boy", "gbc": "Nintendo - Game Boy Color",
@@ -146,16 +165,48 @@ class _SameHostRedirect(HTTPRedirectHandler):
 
 class ArtworkProviders:
     """Search public providers and cache validated artwork in the local library."""
-    def __init__(self, opener=None, archive_opener=None):
+    def __init__(self, opener=None, archive_opener=None, credential_store=None):
         self.direct = opener or build_opener(_SameHostRedirect())
         self.archive = archive_opener or build_opener(_ArchiveRedirect())
+        self.credentials = credential_store or CredentialStore()
         self.musicbrainz_retry_at = 0.0
 
     @staticmethod
     def _now():
         return datetime.now(timezone.utc)
 
-    def _json(self, library, cache_key, url, ttl, *, musicbrainz=False):
+    def expire_tmdb_cache(self, library):
+        """Expire TMDB metadata and image files before their six-month limit."""
+        now = self._now()
+        cutoff = now - timedelta(days=150)
+        expired = library.rows("SELECT source_url,artwork,cached_at FROM acquired_art WHERE provider='TMDB'")
+        for record in expired:
+            try:
+                cached_at = datetime.fromisoformat(record["cached_at"])
+                if cached_at.tzinfo is None:
+                    cached_at = cached_at.replace(tzinfo=timezone.utc)
+            except (TypeError, ValueError):
+                cached_at = datetime.min.replace(tzinfo=timezone.utc)
+            if cached_at >= cutoff:
+                continue
+            owners = library.rows("SELECT item FROM item_artwork_source WHERE source_url=?",
+                                  (record["source_url"],))
+            library.execute("DELETE FROM item_artwork_source WHERE source_url=?",
+                            (record["source_url"],))
+            for owner in owners:
+                rows = library.rows("SELECT artwork,artwork_name FROM item WHERE id=?", (owner["item"],))
+                if rows and rows[0]["artwork"] == record["artwork"] and rows[0]["artwork_name"] == "TMDB":
+                    library.execute("UPDATE item SET artwork=NULL,artwork_name=NULL WHERE id=?",
+                                    (owner["item"],))
+            library.execute("DELETE FROM acquired_art WHERE source_url=?", (record["source_url"],))
+            still_used = library.rows("SELECT 1 FROM item WHERE artwork=? LIMIT 1", (record["artwork"],))
+            artwork_name = str(record["artwork"] or "")
+            if not still_used and artwork_name and Path(artwork_name).name == artwork_name:
+                (library.art / artwork_name).unlink(missing_ok=True)
+        library.execute("DELETE FROM artwork_cache WHERE cache_key LIKE 'tmdb:%' AND expires_at<=?",
+                        (now.isoformat(),))
+
+    def _json(self, library, cache_key, url, ttl, *, musicbrainz=False, headers=None):
         cached = library.cached_search(cache_key)
         if cached is not None:
             return json.loads(cached)
@@ -164,15 +215,26 @@ class ArtworkProviders:
             if delay > 0:
                 sleep(min(delay, 1.1))
             self.musicbrainz_retry_at = monotonic() + 1.1
-        request = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+        request_headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+        if headers:
+            request_headers.update(headers)
+        request = Request(url, headers=request_headers)
         try:
             with self.direct.open(request, timeout=10) as response:
                 data = response.read(MAX_JSON + 1)
         except HTTPError as error:
             retry = error.headers.get("Retry-After", "")
-            if musicbrainz and error.code in {429, 503}:
+            status = error.code
+            error.close()
+            if musicbrainz and status in {429, 503}:
                 self.musicbrainz_retry_at = monotonic() + (float(retry) if retry.isdecimal() else 5.0)
-            raise ValueError(f"Artwork search service returned HTTP {error.code}.") from None
+            if status in {401, 403}:
+                raise ValueError("The artwork provider rejected its saved credentials or access. Check Settings → Artwork provider settings.") from None
+            if status == 429:
+                raise ValueError("The artwork provider is busy or rate-limited. Wait briefly, then search again.") from None
+            if status in {500, 502, 503, 504}:
+                raise ValueError("The artwork provider is temporarily unavailable. Try again later.") from None
+            raise ValueError(f"Artwork search service returned HTTP {status}.") from None
         except (OSError, URLError) as error:
             raise ValueError("Artwork search is unavailable. You can choose artwork from your computer.") from error
         if len(data) > MAX_JSON:
@@ -197,13 +259,12 @@ class ArtworkProviders:
                 direct = self._libretro_match(row, title)
                 if direct:
                     return [direct]
-            return self._openverse_matches(library, title, "video game box art", kind="game")
+            return self._screenscraper_matches(library, title, row["platform"])
         if kind == "movie":
+            self.expire_tmdb_cache(library)
             title, inferred_year = media_title_year(query or row["title"])
             year = year or inferred_year
-            query_text = f"{title} {year} movie poster".strip()
-            return self._openverse_matches(library, query_text, "movie poster", kind="movie",
-                                           exact_title=title)
+            return self._tmdb_matches(library, title, year)
         if kind == "season":
             return self._tvmaze_matches(library, item_id, query)
         if kind == "track":
@@ -220,42 +281,148 @@ class ArtworkProviders:
                 return self._music_matches(library, album, artist, mbid)
         return []
 
-    def _openverse_matches(self, library, query, category, *, kind, exact_title=""):
-        parameters = urlencode({"q": query, "page_size": 6, "mature": "false"})
-        result = self._json(library, f"openverse:{category}:{normalize(query)}", OPENVERSE + "?" + parameters,
-                            24 * 3600)
+    def _tmdb_matches(self, library, title, year=""):
+        token = self.credentials.get("tmdb_api_read_token")
+        if not token:
+            raise ValueError("Movie poster search needs a TMDB API Read Access Token. Add it in Settings → Artwork providers; KiddOS stores it in your operating-system keyring.")
+        if not title:
+            return []
+        headers = {"Authorization": f"Bearer {token}"}
+        config = self._json(library, "tmdb:configuration", f"{TMDB}/configuration", 30 * 24 * 3600,
+                            headers=headers)
+        images = config.get("images", {}) if isinstance(config, dict) else {}
+        base = str(images.get("secure_base_url") or "")
+        sizes = images.get("poster_sizes") or []
+        if not _safe_url(base) or (urlparse(base).hostname or "").casefold() != "image.tmdb.org":
+            raise ValueError("TMDB did not provide a secure poster image address.")
+        size = next((candidate for candidate in ("w500", "w342", "original") if candidate in sizes), "")
+        if not size:
+            raise ValueError("TMDB did not provide a supported poster size.")
+        parameters = {"query": title, "include_adult": "false", "language": "en-US"}
+        if year:
+            parameters["primary_release_year"] = year
+        url = f"{TMDB}/search/movie?{urlencode(parameters)}"
+        cache_key = f"tmdb:movie:{normalize(title)}:{year or 'any'}"
+        result = self._json(library, cache_key, url, 30 * 24 * 3600, headers=headers)
         matches = []
-        for item in result.get("results", []) if isinstance(result, dict) else []:
-            if not isinstance(item, dict):
+        exact = []
+        for entry in result.get("results", []) if isinstance(result, dict) else []:
+            if not isinstance(entry, dict):
                 continue
-            image = item.get("thumbnail")
-            title = item.get("title")
-            if (not _safe_url(image) or urlparse(image).hostname != "api.openverse.org"
-                or not isinstance(title, str) or not title.strip()):
+            name = str(entry.get("title") or "").strip()
+            poster = str(entry.get("poster_path") or "")
+            released = str(entry.get("release_date") or "")[:4]
+            if not name or normalize(name) != normalize(title) or not poster.startswith("/"):
                 continue
-            license_code = str(item.get("license") or "").upper()
-            license_version = str(item.get("license_version") or "")
-            license_name = (f"{license_code} {license_version}").strip()
-            creator = str(item.get("creator") or "Unknown creator")[:200]
-            page = item.get("foreign_landing_url") or item.get("detail_url") or ""
-            license_url = item.get("license_url") or ""
-            attribution = item.get("attribution") or ""
-            title_exact = normalize(title) == normalize(exact_title) if exact_title else False
-            useful_tags = {normalize(tag.get("name", "")) for tag in item.get("tags", [])
-                           if isinstance(tag, dict)}
-            # Openverse does not provide reliable release-year metadata. Keep
-            # candidate art in a choice dialog even for a title-only match.
-            confident = False
-            subtitle = " · ".join(part for part in (creator, license_name or "license not stated") if part)
-            matches.append(ArtworkMatch(title.strip(), "Openverse", image, str(page), creator,
-                                        license_name, str(license_url), str(attribution), subtitle,
-                                        image, confident))
-        matches.sort(key=lambda match: (
-            normalize(match.title) != normalize(exact_title) if exact_title else False,
-            not ("poster" in normalize(match.title) or "poster" in match.subtitle.casefold()),
-            match.license_name.casefold() not in {"cc0 1.0", "pdm"},
-            match.title.casefold()))
+            if year and released != str(year):
+                continue
+            poster = poster.lstrip("/")
+            if ".." in poster.split("/"):
+                continue
+            exact.append((entry, name, released, f"{base.rstrip('/')}/{size}/{poster}"))
+        for entry, name, released, image in exact[:6]:
+            poster = entry["poster_path"]
+            tmdb_id = entry.get("id")
+            page = f"https://www.themoviedb.org/movie/{tmdb_id}" if isinstance(tmdb_id, int) else "https://www.themoviedb.org/"
+            matches.append(ArtworkMatch(
+                f"{name} ({released or 'year unknown'})", "TMDB", image, page,
+                "The Movie Database", "TMDB terms apply", "https://www.themoviedb.org/api-terms-of-use",
+                f"TMDB movie match · poster {poster}", f"The Movie Database · {released or 'year unknown'} · official poster",
+                image, confident=bool(exact) and len(exact) == 1 and bool(year) and released == str(year)))
+        return matches
+
+    def _screenscraper_matches(self, library, title, platform):
+        credentials = {name: self.credentials.get(name) or "" for name in (
+            "screenscraper_devid", "screenscraper_devpassword",
+            "screenscraper_user", "screenscraper_password")}
+        if not credentials["screenscraper_devid"] or not credentials["screenscraper_devpassword"]:
+            return []
+        system_id = SCREENSCRAPER_SYSTEMS.get(platform)
+        if not system_id or not title:
+            return []
+        params = {
+            "devid": credentials["screenscraper_devid"],
+            "devpassword": credentials["screenscraper_devpassword"],
+            "softname": SCREENSCRAPER_SOFTNAME,
+            "output": "json",
+            "systemeid": str(system_id),
+            "recherche": title,
+        }
+        if credentials["screenscraper_user"] and credentials["screenscraper_password"]:
+            params.update(ssid=credentials["screenscraper_user"],
+                          sspassword=credentials["screenscraper_password"])
+        secret_fingerprint = hashlib.sha256("\0".join(credentials.values()).encode()).hexdigest()[:16]
+        cache_key = f"screenscraper:{secret_fingerprint}:{system_id}:{normalize(title)}"
+        url = SCREENSCRAPER + "?" + urlencode(params)
+        result = self._json(library, cache_key, url, 6 * 3600)
+        root = result.get("response", result) if isinstance(result, dict) else {}
+        games = root.get("jeux", root.get("jeu", [])) if isinstance(root, dict) else []
+        if isinstance(games, dict):
+            games = games.get("jeu", [games])
+        if not isinstance(games, list):
+            return []
+        matches = []
+        for game in games:
+            if not isinstance(game, dict):
+                continue
+            names = [str(game.get("nom") or "")]
+            regional = game.get("noms")
+            if isinstance(regional, dict):
+                names.extend(str(value) for value in regional.values() if isinstance(value, str))
+            elif isinstance(regional, list):
+                for value in regional:
+                    if isinstance(value, dict):
+                        names.extend(str(part) for part in value.values() if isinstance(part, str))
+            if not any(normalize(candidate) == normalize(title) for candidate in names):
+                continue
+            image_urls = self._screenscraper_media_urls(game.get("medias"))
+            if not image_urls:
+                continue
+            game_id = game.get("id")
+            label = next((candidate for candidate in names if normalize(candidate) == normalize(title)), title)
+            page = f"https://www.screenscraper.fr/jeu/{game_id}" if str(game_id).isdigit() else "https://www.screenscraper.fr/"
+            matches.append(ArtworkMatch(label, "ScreenScraper", image_urls[0], page,
+                "ScreenScraper contributors", "ScreenScraper artwork terms apply", "https://www.screenscraper.fr/",
+                "Exact title · box art preferred; authentic flyer fallback",
+                "ScreenScraper game artwork", image_urls[0], confident=len(matches) == 0,
+                fallback_urls=tuple(image_urls[1:])))
+        # A result is only automatic when one exactly named title has a usable
+        # box or flyer URL. Multiple regional editions remain parent-confirmed.
+        if len(matches) == 1:
+            matches[0].confident = True
+        else:
+            for match in matches:
+                match.confident = False
         return matches[:6]
+
+    @staticmethod
+    def _screenscraper_media_urls(media):
+        boxes, flyers = [], []
+        preferred_regions = ("wor", "us", "eu", "fr", "jp")
+
+        def walk(value):
+            if isinstance(value, dict):
+                for key, item in value.items():
+                    key_lower = str(key).casefold()
+                    if isinstance(item, str) and item.startswith("https://"):
+                        if "boitier_2d" in key_lower or "box_2d" in key_lower:
+                            boxes.append((key_lower, item))
+                        elif "flyer" in key_lower:
+                            flyers.append((key_lower, item))
+                    else:
+                        walk(item)
+            elif isinstance(value, list):
+                for item in value:
+                    walk(item)
+        walk(media)
+
+        def ordered(entries):
+            rank = {region: index for index, region in enumerate(preferred_regions)}
+            entries.sort(key=lambda entry: min((rank[region] for region in preferred_regions
+                                                if region in entry[0]), default=len(rank)))
+            return [url for _, url in entries if _safe_url(url)
+                    and (urlparse(url).hostname or "").casefold().endswith("screenscraper.fr")]
+        return ordered(boxes) or ordered(flyers)
 
     def _tvmaze_matches(self, library, item_id, query=None):
         row = library.item(item_id)
@@ -273,6 +440,8 @@ class ArtworkProviders:
             if not show_name:
                 continue
             exact = normalize(show_name) == normalize(title)
+            if not exact:
+                continue
             season_image = ""
             try:
                 seasons = self._json(library, f"tvmaze:seasons:{show['id']}",
@@ -314,7 +483,7 @@ class ArtworkProviders:
                                      "MusicBrainz contributors", "Rights remain with artwork owners",
                                      "https://musicbrainz.org/doc/Cover_Art_Archive",
                                      "Cover Art Archive release cover",
-                                     "Embedded release identifier; exact album release", confident=True)]
+                                     "MusicBrainz release ID · exact album release", confident=True)]
         if not album or not artist:
             return []
         query = f'release:"{album}" AND artist:"{artist}"'
@@ -352,14 +521,21 @@ class ArtworkProviders:
         if not system:
             return None
         source_stem = Path(row["source"]).stem
-        # Libretro's public thumbnail database is keyed by exact playlist names.
-        # The imported basename is the strongest key; the cleaned title is a
-        # second conventional form for arcade sets and hand-renamed cartridges.
+        # Console paths may use exact imported basenames. Arcade paths require
+        # a resolved human title so a short ROM slug can never select a
+        # coincidentally named unrelated image.
         clean = INVALID_THUMBNAIL.sub("_", title).strip()
         source_name = source_stem + ".png"
-        title_name = clean + ".png" if clean else ""
-        names = ([title_name, source_name] if platform == "arcade"
-                 else [source_name, title_name])
+        title_names = [clean + ".png"] if clean else []
+        if platform == "arcade":
+            alias = ARCADE_TITLES.get(source_stem.casefold(), "")
+            alias_name = INVALID_THUMBNAIL.sub("_", alias).strip() + ".png" if alias else ""
+            if normalize(title) == normalize(source_stem) and not alias:
+                return None
+            title_names.extend([alias_name] if alias_name else [])
+            names = list(dict.fromkeys(title_names))
+        else:
+            names = [source_name, *title_names]
         names = list(dict.fromkeys(name for name in names if name))
         repo = system.replace(" ", "_")
         urls = tuple("https://raw.githubusercontent.com/libretro-thumbnails/" + quote(repo, safe="_")
@@ -372,7 +548,8 @@ class ArtworkProviders:
                             "Libretro thumbnail contributors", "Per-image rights vary",
                             "https://github.com/libretro-thumbnails/libretro-thumbnails",
                             "Libretro thumbnail repository; original artwork rights remain with their owners",
-                            f"{system} · exact ROM filename", urls[0], confident=True,
+                            ("Arcade box art · resolved ROM title" if platform == "arcade"
+                             else f"{system} · exact ROM filename"), urls[0], confident=True,
                             fallback_urls=urls[1:])
 
     @staticmethod
@@ -383,19 +560,19 @@ class ArtworkProviders:
         if not ARCADE_SHORTNAME.fullmatch(shortname):
             return title
         executable = shutil.which("mame") or shutil.which("mame.exe")
-        if not executable:
-            return title
-        try:
-            result = subprocess.run([executable, "-listfull", shortname], capture_output=True,
-                                    text=True, timeout=4, check=False)
-        except (OSError, subprocess.TimeoutExpired):
-            return title
-        if result.returncode:
-            return title
-        for line in result.stdout.splitlines():
-            match = re.match(r"^\s*" + re.escape(shortname) + r"\s+\"?(.+?)\"?\s*$", line)
-            if match and match.group(1).strip().casefold() != shortname.casefold():
-                return match.group(1).strip()[:200]
+        if executable:
+            try:
+                result = subprocess.run([executable, "-listfull", shortname], capture_output=True,
+                                        text=True, timeout=4, check=False)
+            except (OSError, subprocess.TimeoutExpired):
+                result = None
+            if result and result.returncode == 0:
+                for line in result.stdout.splitlines():
+                    match = re.match(r"^\s*" + re.escape(shortname) + r"\s+\"?(.+?)\"?\s*$", line)
+                    if match and match.group(1).strip().casefold() != shortname.casefold():
+                        return match.group(1).strip()[:200]
+        if shortname.casefold() in ARCADE_TITLES:
+            return ARCADE_TITLES[shortname.casefold()]
         return title
 
     def _download(self, url, *, limit=MAX_ART, archive=False):
@@ -403,21 +580,21 @@ class ArtworkProviders:
             raise ValueError("Artwork provider returned an unsafe image URL.")
         host = (urlparse(url).hostname or "").lower()
         allowed = (host == "coverartarchive.org" or host.endswith(".coverartarchive.org")
-                   or host == "api.openverse.org" or host == "raw.githubusercontent.com"
-                   or host == "static.tvmaze.com")
+                   or host == "raw.githubusercontent.com" or host == "static.tvmaze.com"
+                   or host == "image.tmdb.org" or host == "api.screenscraper.fr"
+                   or host.endswith(".screenscraper.fr"))
         if not allowed:
             raise ValueError("Artwork image host is not one of the selected providers.")
         opener = self.archive if archive else self.direct
-        # Openverse's image endpoint rejects image/* with HTTP 406 even when
-        # the resource is a valid JPEG. A wildcard lets the provider choose
-        # its image format; the byte signature below still rejects non-images.
         request = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
         try:
             with opener.open(request, timeout=15) as response:
                 mime = (response.headers.get("Content-Type") or "").split(";", 1)[0].lower()
                 data = response.read(limit + 1)
         except HTTPError as error:
-            raise ValueError(f"Artwork image is unavailable (HTTP {error.code}).") from None
+            status = error.code
+            error.close()
+            raise ValueError(f"Artwork image is unavailable (HTTP {status}).") from None
         except (OSError, URLError):
             raise ValueError("Artwork image could not be downloaded. You can try another match.") from None
         if len(data) > limit:
@@ -482,7 +659,14 @@ class ArtworkProviders:
         last_error = None
         for url in (match.image_url, *match.fallback_urls):
             cached = library.cached_artwork(url)
-            if cached and (library.art / cached["artwork"]).is_file():
+            cache_is_fresh = True
+            if cached and match.provider == "TMDB":
+                try:
+                    cached_at = datetime.fromisoformat(cached["cached_at"]).replace(tzinfo=timezone.utc)
+                    cache_is_fresh = self._now() - cached_at < timedelta(days=150)
+                except (TypeError, ValueError):
+                    cache_is_fresh = False
+            if cached and cache_is_fresh and (library.art / cached["artwork"]).is_file():
                 if replace:
                     library.execute("DELETE FROM item_artwork_source WHERE item=?", (item_id,))
                 library.execute("UPDATE item SET artwork=?,artwork_name=? WHERE id=?",
