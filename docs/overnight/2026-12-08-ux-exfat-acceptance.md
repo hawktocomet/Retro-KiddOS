@@ -51,9 +51,9 @@ All three Qt exFAT acceptance tests passed:
 
 The complete desktop suite ran **55 tests: 53 passed, 2 skipped**. The two
 skips were the Windows-only junction test and the opt-in transfer above 4 GiB.
-Both exFAT test suites ran rather than skipping. No application defect was
-demonstrated. A test-harness variable/reference issue found while strengthening
-the service case was corrected before the passing run.
+Both exFAT test suites ran rather than skipping. Expanded runs exposed test
+harness issues that were corrected before the final passing run; no application
+functional defect was demonstrated.
 
 Run the current desktop and exFAT acceptance suite from the repository root
 with a disposable loop image mounted at the supplied exFAT root:
