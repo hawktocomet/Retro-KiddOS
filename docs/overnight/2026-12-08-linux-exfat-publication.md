@@ -70,16 +70,18 @@ PYTHONPATH=desktop build/phase5-arch/venv/bin/python desktop/main.py \
 Then:
 
 1. In **SD Card Sync**, select **Blue** and refresh the card list.
-2. Select the previously used card's **GAMES** volume. Since its marker is
-   missing, the status may say Blue is unavailable and the picker may not
-   select it automatically; choose the matching GAMES volume explicitly.
+2. The GUI stabilization fix now reports **Registration pending for Blue** and
+   selects the unique GAMES volume matching the existing reservation when its
+   identity marker is absent. Verify that it is the previously used card.
+   See the [GUI stabilization report](2026-12-08-gui-stabilization.md) for the
+   diagnosed dropdown reset and automated Qt recovery evidence.
 3. Choose **Register selected card** and confirm that this is Blue's card.
 4. Confirm the status changes to **Recognized Blue**. The retry reuses the
    reserved UUID and publishes `identity.json`; the empty control directory is
    expected.
 5. Do not delete database rows or card files, reformat the card, or register it
-   to another device. Stop if registration still fails and preserve the exact
-   error for diagnosis.
+   to another device. Stop if the volume is not recognized as pending or
+   registration still fails, and preserve the exact error for diagnosis.
 
 After registration is recognized, use **Safely remove card** before unplugging.
 The separate full functional and four-category media acceptance is still

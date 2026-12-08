@@ -50,6 +50,22 @@ the loop device maps to the exact supplied file before running. Do not run this
 test against a physical device; run the Python test process as the normal
 desktop user.
 
+`desktop/tests/test_gui_acceptance.py` drives the Qt device and volume pickers,
+registration and retry dialogs, media import/preparation, collection
+assignment, sync confirmation, and removal/reconnection workflow. It requires
+the same explicit exFAT mount/image variables plus `KIDDOS_TEST_FFMPEG`; it
+verifies the mount maps to the supplied loop image and writes only within its
+own temporary directory on that volume. Run as the normal desktop user with
+`QT_QPA_PLATFORM=offscreen`:
+
+```sh
+QT_QPA_PLATFORM=offscreen PYTHONPATH=desktop \
+  KIDDOS_EXFAT_TEST_ROOT=/path/to/disposable/exfat/mount \
+  KIDDOS_EXFAT_TEST_IMAGE=/absolute/path/to/the/matching-loop-image \
+  KIDDOS_TEST_FFMPEG=/usr/bin/ffmpeg \
+  build/phase5-arch/venv/bin/python -m unittest desktop.tests.test_gui_acceptance -v
+```
+
 1. In **Media Library** select a category and import files or a folder. Sources stay in their original locations. Titles, adjacent pictures and supported embedded track art are reused. Edit titles and replace missing or ambiguous artwork in preview. The candidate encoding profile is automatic and needs physical playback qualification.
 2. For **Music · Playlists** create a named playlist, import a folder directly, or use **Edit order** to add existing tracks. For **TV Shows · Seasons** import a season folder or build it from imported episodes. Correct episode titles/order and set show artwork. Changing track order changes ordinal paths and can make a previous handheld listening checkpoint unavailable. The manager does not edit handheld preferences.
 3. Add games, movies, playlists or seasons to one or more device collections. Use **Device Collections** to review and remove assignments. Collection edits leave central media and cache intact. Review uncertain ROMs; arcade remains blocked pending evidence for the installed FBNeo revision and DAT.

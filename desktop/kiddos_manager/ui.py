@@ -5,7 +5,7 @@ import argparse
 import sys
 from tempfile import TemporaryDirectory
 
-from PySide6.QtCore import QSettings, QLockFile, QSize, Qt, Signal, QTimer
+from PySide6.QtCore import QSettings, QLockFile, QSize, Qt, QSignalBlocker, Signal, QTimer
 from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout, QInputDialog, QLabel,
@@ -23,6 +23,7 @@ from .volumes import host_volumes, safe_remove, validate_library_root
 
 LABELS = {"game": "Games", "movie": "Movies", "playlist": "Music · Playlists",
           "track": "Music · Tracks", "season": "TV Shows · Seasons", "episode": "TV Shows · Episodes"}
+_KEEP_VOLUME_SELECTION = object()
 
 
 class MainWindow(QMainWindow):
@@ -95,6 +96,7 @@ class MainWindow(QMainWindow):
         collection = QVBoxLayout(self.collection_page)
         self.device = QComboBox()
         self.device.addItems(DEVICES)
+        self._collection_device = self.device.currentText()
         self.device.currentTextChanged.connect(self.refresh_collection)
         collection.addWidget(self.device)
         self.collection_items = QListWidget()
@@ -144,6 +146,12 @@ class MainWindow(QMainWindow):
         if not hasattr(self, "media"):
             return
         current = self.current()
+        activity_selected = self.activity_page.currentItem()
+        activity_selected_id = (activity_selected.data(Qt.ItemDataRole.UserRole)
+                                if activity_selected else None)
+        activity_top = self.activity_page.itemAt(1, 1)
+        activity_top_id = activity_top.data(Qt.ItemDataRole.UserRole) if activity_top else None
+        activity_scroll = self.activity_page.verticalScrollBar().value()
         self.media.clear()
         for row in self.library.items(self.category.currentData()):
             item = QListWidgetItem(row["title"])
@@ -155,18 +163,39 @@ class MainWindow(QMainWindow):
                 self.media.setCurrentItem(item)
         self.activity_page.clear()
         for row in self.library.rows("SELECT * FROM activity ORDER BY id DESC LIMIT 500"):
-            self.activity_page.addItem(f'{row["time"]}  {row["operation"]}  {row["message"]}')
+            item = QListWidgetItem(f'{row["time"]}  {row["operation"]}  {row["message"]}')
+            item.setData(Qt.ItemDataRole.UserRole, row["id"])
+            self.activity_page.addItem(item)
+            if row["id"] == activity_selected_id:
+                self.activity_page.setCurrentItem(item)
+        restored_activity_position = False
+        if activity_top_id is not None:
+            top = next((self.activity_page.item(index)
+                        for index in range(self.activity_page.count())
+                        if self.activity_page.item(index).data(Qt.ItemDataRole.UserRole) == activity_top_id), None)
+            if top is not None:
+                self.activity_page.scrollToItem(top, QListWidget.ScrollHint.PositionAtTop)
+                restored_activity_position = True
+        if not restored_activity_position:
+            self.activity_page.verticalScrollBar().setValue(activity_scroll)
         cached_bytes = sum(path.stat().st_size for path in self.library.cache.iterdir() if path.is_file())
         self.storage.setText(f"Prepared cache: {cached_bytes / 2**20:,.1f} MiB")
         self.refresh_collection()
         self.preview()
 
     def refresh_collection(self):
+        current_device = self.device.currentText()
+        selected = self.collection_items.currentItem()
+        selected_id = (selected.data(Qt.ItemDataRole.UserRole)
+                       if selected and current_device == self._collection_device else None)
+        self._collection_device = current_device
         self.collection_items.clear()
-        for row in self.library.assigned(self.device.currentText()):
+        for row in self.library.assigned(current_device):
             item = QListWidgetItem(f'{row["title"]}  ·  {row["kind"].capitalize()}')
             item.setData(Qt.ItemDataRole.UserRole, row["id"])
             self.collection_items.addItem(item)
+            if row["id"] == selected_id:
+                self.collection_items.setCurrentItem(item)
 
     def assign(self):
         row = self.current()
@@ -188,7 +217,7 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(self.sync_page)
         self.sync_device = QComboBox()
         self.sync_device.addItems(DEVICES)
-        self.sync_device.currentTextChanged.connect(self.render_volumes)
+        self.sync_device.currentTextChanged.connect(self.sync_device_changed)
         layout.addWidget(self.sync_device)
         self.volume_picker = QComboBox()
         layout.addWidget(self.volume_picker)
@@ -237,6 +266,7 @@ class MainWindow(QMainWindow):
         self.volume_pool.submit(scan).add_done_callback(self.volume_done.emit)
 
     def update_volumes(self, future):
+        previous = self.selected_volume_snapshot()
         self.inventory_running = False
         try:
             self.inventory = future.result()
@@ -244,12 +274,28 @@ class MainWindow(QMainWindow):
         except Exception as error:
             self.inventory = []
             self.inventory_error = str(error)
-        self.render_volumes()
+        self.render_volumes(previous=previous)
 
-    def render_volumes(self, *_):
+    def selected_volume_snapshot(self):
+        token = self.volume_picker.currentData()
+        if not token:
+            return None
+        matches = [(volume, marker) for volume, marker in self.inventory if volume.token == token]
+        if len(matches) != 1:
+            return None
+        volume, marker = matches[0]
+        return volume.token, volume.binding, marker
+
+    def sync_device_changed(self, *_):
+        # A volume explicitly chosen for another handheld must be selected again.
+        self.render_volumes(previous=None)
+
+    def render_volumes(self, *_, previous=_KEEP_VOLUME_SELECTION):
         device = self.sync_device.currentText()
         registered = self.library.rows("SELECT * FROM card WHERE device=?", (device,))
-        previous = self.volume_picker.currentData()
+        if previous is _KEEP_VOLUME_SELECTION:
+            previous = self.selected_volume_snapshot()
+        blocker = QSignalBlocker(self.volume_picker)
         self.volume_picker.clear()
         self.volume_picker.addItem("Select a GAMES volume", None)
         recognized = []
@@ -262,18 +308,38 @@ class MainWindow(QMainWindow):
             self.volume_picker.addItem(text, volume.token)
             if registered and marker == registered[0]["identity"]:
                 recognized.append(volume.token)
+        selected_token = None
         if self.inventory_error:
-            status = "Windows storage inventory failed. Check the card reader and try Refresh cards."
+            status = "Storage inventory failed. Check the card reader and try Refresh cards."
         elif registered:
-            device_token = registered[0]["volume"]
+            card = registered[0]
+            device_token = card["volume"]
             if recognized == [device_token]:
                 status = f"Recognized {device}"
-                self.volume_picker.setCurrentIndex(self.volume_picker.findData(device_token))
+                selected_token = device_token
+            elif (card["accepted_manifest"] == "{}" and not self.sync.pending(device)
+                  and sum(volume.token == device_token and marker is None
+                          for volume, marker in self.inventory) == 1):
+                status = f"Registration pending for {device}. Retry on this reserved GAMES volume."
+                selected_token = device_token
             else:
                 status = f"{device} card unavailable or identity ambiguous."
         else:
             status = f"No card registered for {device}."
-            self.volume_picker.setCurrentIndex(max(0, self.volume_picker.findData(previous)))
+
+        if selected_token is None and previous is not None and not registered and not self.inventory_error:
+            token, binding, marker = previous
+            matches = [(volume, current_marker) for volume, current_marker in self.inventory
+                       if volume.token == token]
+            if (len(matches) == 1 and matches[0][0].binding == binding
+                    and matches[0][1] == marker):
+                selected_token = token
+
+        if selected_token:
+            index = self.volume_picker.findData(selected_token)
+            if index > 0:
+                self.volume_picker.setCurrentIndex(index)
+        del blocker
         self.volume_status.setText(status)
 
     def destination(self):
