@@ -25,6 +25,10 @@ class PlaintextBackend:
     __module__ = "keyrings.alt.file"
 
 
+class WindowsCredentialManagerBackend(SecureBackend):
+    __module__ = "keyring.backends.Windows"
+
+
 class CredentialStoreTests(unittest.TestCase):
     def module(self, backend):
         return types.SimpleNamespace(
@@ -45,6 +49,12 @@ class CredentialStoreTests(unittest.TestCase):
         store = CredentialStore(self.module(PlaintextBackend()))
         with self.assertRaisesRegex(RuntimeError, "not an operating-system keyring"):
             store.set("tmdb_api_read_token", "synthetic-secret")
+
+    def test_mock_windows_credential_manager_backend_is_supported(self):
+        backend = WindowsCredentialManagerBackend()
+        store = CredentialStore(self.module(backend))
+        store.set("screenscraper_devpassword", "synthetic-test-password")
+        self.assertEqual(store.get("screenscraper_devpassword"), "synthetic-test-password")
 
 
 if __name__ == "__main__":

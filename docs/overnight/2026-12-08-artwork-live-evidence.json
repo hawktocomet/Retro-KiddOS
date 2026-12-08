@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-08T21:30:00.126103+00:00",
+  "created_at": "2026-12-08T22:44:56.380505+00:00",
   "source_media": "Synthetic metadata-only files; no entertainment payloads were used.",
-  "tmdb_status": "not configured",
+  "tmdb_status": "live searched, downloaded, Qt-decoded, and persisted",
   "cases": [
     {
       "kind": "game",
@@ -122,20 +122,19 @@
       "source_title": "Michael Jackson — Thriller · Michael Jackson - Thriller.mp3",
       "matched_title": "Thriller",
       "provider": "Cover Art Archive",
-      "subtitle": "Michael Jackson · 1982-12-01",
-      "image_url": "https://coverartarchive.org/release/959272f9-97ae-4179-aebe-950eef64ed93/front-500",
-      "preview_url": "https://coverartarchive.org/release/959272f9-97ae-4179-aebe-950eef64ed93/front-500",
+      "subtitle": "Michael Jackson · 2008-08-29",
+      "image_url": "https://coverartarchive.org/release/84cb43b2-274e-3a6c-8152-71b1c3d80562/front-500",
+      "preview_url": "https://coverartarchive.org/release/84cb43b2-274e-3a6c-8152-71b1c3d80562/front-500",
       "confident": false,
       "screenshot": "music-album-3.png",
       "preview_failures": [
-        "Cover Art Archive Thriller: This image is no longer available. Try another result or search again.",
         "Cover Art Archive Thriller: This image is no longer available. Try another result or search again."
       ],
       "persisted": {
-        "artwork": "ed0a75b275390a801ac4fa39b9901e71ac28c95d1be0fa08795627e7d5bf4167.png",
+        "artwork": "a668d10c6f65575168a6d4ce47a0e2929214699a2a72cf71b832040fe4db29ff.png",
         "width": 500,
-        "height": 494,
-        "sha256": "ed0a75b275390a801ac4fa39b9901e71ac28c95d1be0fa08795627e7d5bf4167"
+        "height": 432,
+        "sha256": "a668d10c6f65575168a6d4ce47a0e2929214699a2a72cf71b832040fe4db29ff"
       },
       "artist": "Michael Jackson",
       "release_mbid": "resolved by MusicBrainz title/artist search",
@@ -194,8 +193,73 @@
         "height": 1024,
         "sha256": "eca3e4ad03f4c201e8e04ff930425e76771dbe9ce23ba91d68030cbc648a8a46"
       }
+    },
+    {
+      "kind": "movie",
+      "source_title": "The Matrix (1999) · The Matrix (1999).mp4",
+      "matched_title": "The Matrix (1999)",
+      "provider": "TMDB",
+      "subtitle": "The Movie Database · 1999 · official poster",
+      "image_url": "https://image.tmdb.org/t/p/w500/dXNAPwY7VrqMAo51EKhhCJfaGb5.jpg",
+      "preview_url": "https://image.tmdb.org/t/p/w500/dXNAPwY7VrqMAo51EKhhCJfaGb5.jpg",
+      "confident": true,
+      "screenshot": "movie-film-1.png",
+      "preview_failures": [],
+      "persisted": {
+        "artwork": "981e5dcc2a4f15b9704c01ebe4a45a78caf9ee1265df9e31a1cc20ca246a9324.png",
+        "width": 500,
+        "height": 750,
+        "sha256": "981e5dcc2a4f15b9704c01ebe4a45a78caf9ee1265df9e31a1cc20ca246a9324"
+      },
+      "release_year": "1999"
+    },
+    {
+      "kind": "movie",
+      "source_title": "Jurassic Park (1993) · Jurassic Park (1993).mp4",
+      "matched_title": "Jurassic Park (1993)",
+      "provider": "TMDB",
+      "subtitle": "The Movie Database · 1993 · official poster",
+      "image_url": "https://image.tmdb.org/t/p/w500/oU7Oq2kFAAlGqbU4VoAE36g4hoI.jpg",
+      "preview_url": "https://image.tmdb.org/t/p/w500/oU7Oq2kFAAlGqbU4VoAE36g4hoI.jpg",
+      "confident": true,
+      "screenshot": "movie-film-2.png",
+      "preview_failures": [],
+      "persisted": {
+        "artwork": "96d8d234adb1c7b9d21d58f909915a33a6beb0a45243289687a36ed4e94b4e33.png",
+        "width": 500,
+        "height": 750,
+        "sha256": "96d8d234adb1c7b9d21d58f909915a33a6beb0a45243289687a36ed4e94b4e33"
+      },
+      "release_year": "1993"
+    },
+    {
+      "kind": "movie",
+      "source_title": "The Lord of the Rings: The Fellowship of the Ring (2001) · The Lord of the Rings: The Fellowship of the Ring (2001).mp4",
+      "matched_title": "The Lord of the Rings: The Fellowship of the Ring (2001)",
+      "provider": "TMDB",
+      "subtitle": "The Movie Database · 2001 · official poster",
+      "image_url": "https://image.tmdb.org/t/p/w500/6oom5QYQ2yQTMJIbnvbkBL9cHo6.jpg",
+      "preview_url": "https://image.tmdb.org/t/p/w500/6oom5QYQ2yQTMJIbnvbkBL9cHo6.jpg",
+      "confident": true,
+      "screenshot": "movie-film-3.png",
+      "preview_failures": [],
+      "persisted": {
+        "artwork": "61840648436f3c94654ca2b28ee32f1fb3c7f21b612cbaa3af9ad1825f25f9a8.png",
+        "width": 500,
+        "height": 750,
+        "sha256": "61840648436f3c94654ca2b28ee32f1fb3c7f21b612cbaa3af9ad1825f25f9a8"
+      },
+      "release_year": "2001"
     }
   ],
+  "movie_cache_reuse": {
+    "source_title": "The Matrix (1999) · The Matrix (1999).mp4",
+    "provider": "TMDB",
+    "shared_artwork": "981e5dcc2a4f15b9704c01ebe4a45a78caf9ee1265df9e31a1cc20ca246a9324.png",
+    "download_requests_before": 2,
+    "download_requests_after": 2,
+    "new_download_performed": false
+  },
   "http": {
     "provider_requests": [
       {
@@ -357,8 +421,8 @@
         "url": "https://musicbrainz.org/ws/2/release/",
         "final_url": "https://musicbrainz.org/ws/2/release/",
         "content_type": "application/json",
-        "content_length": "6220",
-        "body_bytes": 6220
+        "content_length": "5952",
+        "body_bytes": 5952
       },
       {
         "type": "request",
@@ -629,6 +693,190 @@
         "content_type": "image/jpeg",
         "content_length": "1120046",
         "body_bytes": 1120046
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://api.themoviedb.org/3/configuration",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "application/json",
+          "Authorization": "<redacted>"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://api.themoviedb.org/3/configuration",
+        "final_url": "https://api.themoviedb.org/3/configuration",
+        "content_type": "application/json;charset=utf-8",
+        "content_length": null,
+        "body_bytes": 1084
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://api.themoviedb.org/3/search/movie",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "application/json",
+          "Authorization": "<redacted>"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://api.themoviedb.org/3/search/movie",
+        "final_url": "https://api.themoviedb.org/3/search/movie",
+        "content_type": "application/json;charset=utf-8",
+        "content_length": null,
+        "body_bytes": 1750
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://image.tmdb.org/t/p/w500/dXNAPwY7VrqMAo51EKhhCJfaGb5.jpg",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://image.tmdb.org/t/p/w500/dXNAPwY7VrqMAo51EKhhCJfaGb5.jpg",
+        "final_url": "https://image.tmdb.org/t/p/w500/dXNAPwY7VrqMAo51EKhhCJfaGb5.jpg",
+        "content_type": "image/jpeg",
+        "content_length": "110270",
+        "body_bytes": 110270
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://image.tmdb.org/t/p/w500/dXNAPwY7VrqMAo51EKhhCJfaGb5.jpg",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://image.tmdb.org/t/p/w500/dXNAPwY7VrqMAo51EKhhCJfaGb5.jpg",
+        "final_url": "https://image.tmdb.org/t/p/w500/dXNAPwY7VrqMAo51EKhhCJfaGb5.jpg",
+        "content_type": "image/jpeg",
+        "content_length": "110270",
+        "body_bytes": 110270
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://api.themoviedb.org/3/search/movie",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "application/json",
+          "Authorization": "<redacted>"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://api.themoviedb.org/3/search/movie",
+        "final_url": "https://api.themoviedb.org/3/search/movie",
+        "content_type": "application/json;charset=utf-8",
+        "content_length": null,
+        "body_bytes": 2342
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://image.tmdb.org/t/p/w500/oU7Oq2kFAAlGqbU4VoAE36g4hoI.jpg",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://image.tmdb.org/t/p/w500/oU7Oq2kFAAlGqbU4VoAE36g4hoI.jpg",
+        "final_url": "https://image.tmdb.org/t/p/w500/oU7Oq2kFAAlGqbU4VoAE36g4hoI.jpg",
+        "content_type": "image/jpeg",
+        "content_length": "38251",
+        "body_bytes": 38251
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://image.tmdb.org/t/p/w500/oU7Oq2kFAAlGqbU4VoAE36g4hoI.jpg",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://image.tmdb.org/t/p/w500/oU7Oq2kFAAlGqbU4VoAE36g4hoI.jpg",
+        "final_url": "https://image.tmdb.org/t/p/w500/oU7Oq2kFAAlGqbU4VoAE36g4hoI.jpg",
+        "content_type": "image/jpeg",
+        "content_length": "38251",
+        "body_bytes": 38251
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://api.themoviedb.org/3/search/movie",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "application/json",
+          "Authorization": "<redacted>"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://api.themoviedb.org/3/search/movie",
+        "final_url": "https://api.themoviedb.org/3/search/movie",
+        "content_type": "application/json;charset=utf-8",
+        "content_length": null,
+        "body_bytes": 1833
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://image.tmdb.org/t/p/w500/6oom5QYQ2yQTMJIbnvbkBL9cHo6.jpg",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://image.tmdb.org/t/p/w500/6oom5QYQ2yQTMJIbnvbkBL9cHo6.jpg",
+        "final_url": "https://image.tmdb.org/t/p/w500/6oom5QYQ2yQTMJIbnvbkBL9cHo6.jpg",
+        "content_type": "image/jpeg",
+        "content_length": "96621",
+        "body_bytes": 96621
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://image.tmdb.org/t/p/w500/6oom5QYQ2yQTMJIbnvbkBL9cHo6.jpg",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://image.tmdb.org/t/p/w500/6oom5QYQ2yQTMJIbnvbkBL9cHo6.jpg",
+        "final_url": "https://image.tmdb.org/t/p/w500/6oom5QYQ2yQTMJIbnvbkBL9cHo6.jpg",
+        "content_type": "image/jpeg",
+        "content_length": "152788",
+        "body_bytes": 152788
       }
     ],
     "archive_image_requests": [
@@ -755,81 +1003,6 @@
       {
         "type": "request",
         "method": "GET",
-        "url": "https://coverartarchive.org/release/680da302-ccde-453d-8f55-639421540d86/front-500",
-        "headers": {
-          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
-          "Accept": "*/*"
-        }
-      },
-      {
-        "type": "response_error",
-        "status": 404,
-        "url": "https://coverartarchive.org/release/680da302-ccde-453d-8f55-639421540d86/front-500",
-        "reason": "NOT FOUND"
-      },
-      {
-        "type": "request",
-        "method": "GET",
-        "url": "https://coverartarchive.org/release/959272f9-97ae-4179-aebe-950eef64ed93/front-500",
-        "headers": {
-          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
-          "Accept": "*/*"
-        }
-      },
-      {
-        "type": "redirect",
-        "status": 307,
-        "from": "https://coverartarchive.org/release/959272f9-97ae-4179-aebe-950eef64ed93/front-500",
-        "to": "https://archive.org/download/mbid-959272f9-97ae-4179-aebe-950eef64ed93/mbid-959272f9-97ae-4179-aebe-950eef64ed93-2700090127_thumb500.jpg"
-      },
-      {
-        "type": "redirect",
-        "status": 302,
-        "from": "https://archive.org/download/mbid-959272f9-97ae-4179-aebe-950eef64ed93/mbid-959272f9-97ae-4179-aebe-950eef64ed93-2700090127_thumb500.jpg",
-        "to": "https://dn710702.ca.archive.org/0/items/mbid-959272f9-97ae-4179-aebe-950eef64ed93/mbid-959272f9-97ae-4179-aebe-950eef64ed93-2700090127_thumb500.jpg"
-      },
-      {
-        "type": "response",
-        "status": 200,
-        "url": "https://coverartarchive.org/release/959272f9-97ae-4179-aebe-950eef64ed93/front-500",
-        "final_url": "https://dn710702.ca.archive.org/0/items/mbid-959272f9-97ae-4179-aebe-950eef64ed93/mbid-959272f9-97ae-4179-aebe-950eef64ed93-2700090127_thumb500.jpg",
-        "content_type": "image/jpeg",
-        "content_length": "51233",
-        "body_bytes": 51233
-      },
-      {
-        "type": "request",
-        "method": "GET",
-        "url": "https://coverartarchive.org/release/747647c7-f8da-451e-9d79-f7fa1b198db2/front-500",
-        "headers": {
-          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
-          "Accept": "*/*"
-        }
-      },
-      {
-        "type": "redirect",
-        "status": 307,
-        "from": "https://coverartarchive.org/release/747647c7-f8da-451e-9d79-f7fa1b198db2/front-500",
-        "to": "https://archive.org/download/mbid-747647c7-f8da-451e-9d79-f7fa1b198db2/mbid-747647c7-f8da-451e-9d79-f7fa1b198db2-34158449268_thumb500.jpg"
-      },
-      {
-        "type": "redirect",
-        "status": 302,
-        "from": "https://archive.org/download/mbid-747647c7-f8da-451e-9d79-f7fa1b198db2/mbid-747647c7-f8da-451e-9d79-f7fa1b198db2-34158449268_thumb500.jpg",
-        "to": "https://dn721805.ca.archive.org/0/items/mbid-747647c7-f8da-451e-9d79-f7fa1b198db2/mbid-747647c7-f8da-451e-9d79-f7fa1b198db2-34158449268_thumb500.jpg"
-      },
-      {
-        "type": "response",
-        "status": 200,
-        "url": "https://coverartarchive.org/release/747647c7-f8da-451e-9d79-f7fa1b198db2/front-500",
-        "final_url": "https://dn721805.ca.archive.org/0/items/mbid-747647c7-f8da-451e-9d79-f7fa1b198db2/mbid-747647c7-f8da-451e-9d79-f7fa1b198db2-34158449268_thumb500.jpg",
-        "content_type": "image/jpeg",
-        "content_length": "15065",
-        "body_bytes": 15065
-      },
-      {
-        "type": "request",
-        "method": "GET",
         "url": "https://coverartarchive.org/release/bc0cc120-24ed-47cf-abdb-bab8f581fb41/front-500",
         "headers": {
           "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
@@ -841,6 +1014,36 @@
         "status": 404,
         "url": "https://coverartarchive.org/release/bc0cc120-24ed-47cf-abdb-bab8f581fb41/front-500",
         "reason": "NOT FOUND"
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://coverartarchive.org/release/84cb43b2-274e-3a6c-8152-71b1c3d80562/front-500",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "redirect",
+        "status": 307,
+        "from": "https://coverartarchive.org/release/84cb43b2-274e-3a6c-8152-71b1c3d80562/front-500",
+        "to": "https://archive.org/download/mbid-84cb43b2-274e-3a6c-8152-71b1c3d80562/mbid-84cb43b2-274e-3a6c-8152-71b1c3d80562-4815976282_thumb500.jpg"
+      },
+      {
+        "type": "redirect",
+        "status": 302,
+        "from": "https://archive.org/download/mbid-84cb43b2-274e-3a6c-8152-71b1c3d80562/mbid-84cb43b2-274e-3a6c-8152-71b1c3d80562-4815976282_thumb500.jpg",
+        "to": "https://dn710903.ca.archive.org/0/items/mbid-84cb43b2-274e-3a6c-8152-71b1c3d80562/mbid-84cb43b2-274e-3a6c-8152-71b1c3d80562-4815976282_thumb500.jpg"
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://coverartarchive.org/release/84cb43b2-274e-3a6c-8152-71b1c3d80562/front-500",
+        "final_url": "https://dn710903.ca.archive.org/0/items/mbid-84cb43b2-274e-3a6c-8152-71b1c3d80562/mbid-84cb43b2-274e-3a6c-8152-71b1c3d80562-4815976282_thumb500.jpg",
+        "content_type": "image/jpeg",
+        "content_length": "48832",
+        "body_bytes": 48832
       },
       {
         "type": "request",
@@ -875,7 +1078,7 @@
       {
         "type": "request",
         "method": "GET",
-        "url": "https://coverartarchive.org/release/959272f9-97ae-4179-aebe-950eef64ed93/front-500",
+        "url": "https://coverartarchive.org/release/a3620285-7bf2-4c14-8577-9203a9f0ded5/front-500",
         "headers": {
           "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
           "Accept": "*/*"
@@ -884,23 +1087,83 @@
       {
         "type": "redirect",
         "status": 307,
-        "from": "https://coverartarchive.org/release/959272f9-97ae-4179-aebe-950eef64ed93/front-500",
-        "to": "https://archive.org/download/mbid-959272f9-97ae-4179-aebe-950eef64ed93/mbid-959272f9-97ae-4179-aebe-950eef64ed93-2700090127_thumb500.jpg"
+        "from": "https://coverartarchive.org/release/a3620285-7bf2-4c14-8577-9203a9f0ded5/front-500",
+        "to": "https://archive.org/download/mbid-a3620285-7bf2-4c14-8577-9203a9f0ded5/mbid-a3620285-7bf2-4c14-8577-9203a9f0ded5-39476913587_thumb500.jpg"
       },
       {
         "type": "redirect",
         "status": 302,
-        "from": "https://archive.org/download/mbid-959272f9-97ae-4179-aebe-950eef64ed93/mbid-959272f9-97ae-4179-aebe-950eef64ed93-2700090127_thumb500.jpg",
-        "to": "https://dn710702.ca.archive.org/0/items/mbid-959272f9-97ae-4179-aebe-950eef64ed93/mbid-959272f9-97ae-4179-aebe-950eef64ed93-2700090127_thumb500.jpg"
+        "from": "https://archive.org/download/mbid-a3620285-7bf2-4c14-8577-9203a9f0ded5/mbid-a3620285-7bf2-4c14-8577-9203a9f0ded5-39476913587_thumb500.jpg",
+        "to": "https://ia601906.us.archive.org/29/items/mbid-a3620285-7bf2-4c14-8577-9203a9f0ded5/mbid-a3620285-7bf2-4c14-8577-9203a9f0ded5-39476913587_thumb500.jpg"
       },
       {
         "type": "response",
         "status": 200,
-        "url": "https://coverartarchive.org/release/959272f9-97ae-4179-aebe-950eef64ed93/front-500",
-        "final_url": "https://dn710702.ca.archive.org/0/items/mbid-959272f9-97ae-4179-aebe-950eef64ed93/mbid-959272f9-97ae-4179-aebe-950eef64ed93-2700090127_thumb500.jpg",
+        "url": "https://coverartarchive.org/release/a3620285-7bf2-4c14-8577-9203a9f0ded5/front-500",
+        "final_url": "https://ia601906.us.archive.org/29/items/mbid-a3620285-7bf2-4c14-8577-9203a9f0ded5/mbid-a3620285-7bf2-4c14-8577-9203a9f0ded5-39476913587_thumb500.jpg",
         "content_type": "image/jpeg",
-        "content_length": "51233",
-        "body_bytes": 51233
+        "content_length": "66508",
+        "body_bytes": 66508
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://coverartarchive.org/release/9e65520c-cb6d-4ea6-ad79-83ce228958a9/front-500",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "redirect",
+        "status": 307,
+        "from": "https://coverartarchive.org/release/9e65520c-cb6d-4ea6-ad79-83ce228958a9/front-500",
+        "to": "https://archive.org/download/mbid-9e65520c-cb6d-4ea6-ad79-83ce228958a9/mbid-9e65520c-cb6d-4ea6-ad79-83ce228958a9-24751841994_thumb500.jpg"
+      },
+      {
+        "type": "redirect",
+        "status": 302,
+        "from": "https://archive.org/download/mbid-9e65520c-cb6d-4ea6-ad79-83ce228958a9/mbid-9e65520c-cb6d-4ea6-ad79-83ce228958a9-24751841994_thumb500.jpg",
+        "to": "https://dn711301.ca.archive.org/0/items/mbid-9e65520c-cb6d-4ea6-ad79-83ce228958a9/mbid-9e65520c-cb6d-4ea6-ad79-83ce228958a9-24751841994_thumb500.jpg"
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://coverartarchive.org/release/9e65520c-cb6d-4ea6-ad79-83ce228958a9/front-500",
+        "final_url": "https://dn711301.ca.archive.org/0/items/mbid-9e65520c-cb6d-4ea6-ad79-83ce228958a9/mbid-9e65520c-cb6d-4ea6-ad79-83ce228958a9-24751841994_thumb500.jpg",
+        "content_type": "image/jpeg",
+        "content_length": "95666",
+        "body_bytes": 95666
+      },
+      {
+        "type": "request",
+        "method": "GET",
+        "url": "https://coverartarchive.org/release/84cb43b2-274e-3a6c-8152-71b1c3d80562/front-500",
+        "headers": {
+          "User-agent": "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)",
+          "Accept": "*/*"
+        }
+      },
+      {
+        "type": "redirect",
+        "status": 307,
+        "from": "https://coverartarchive.org/release/84cb43b2-274e-3a6c-8152-71b1c3d80562/front-500",
+        "to": "https://archive.org/download/mbid-84cb43b2-274e-3a6c-8152-71b1c3d80562/mbid-84cb43b2-274e-3a6c-8152-71b1c3d80562-4815976282_thumb500.jpg"
+      },
+      {
+        "type": "redirect",
+        "status": 302,
+        "from": "https://archive.org/download/mbid-84cb43b2-274e-3a6c-8152-71b1c3d80562/mbid-84cb43b2-274e-3a6c-8152-71b1c3d80562-4815976282_thumb500.jpg",
+        "to": "https://dn710903.ca.archive.org/0/items/mbid-84cb43b2-274e-3a6c-8152-71b1c3d80562/mbid-84cb43b2-274e-3a6c-8152-71b1c3d80562-4815976282_thumb500.jpg"
+      },
+      {
+        "type": "response",
+        "status": 200,
+        "url": "https://coverartarchive.org/release/84cb43b2-274e-3a6c-8152-71b1c3d80562/front-500",
+        "final_url": "https://dn710903.ca.archive.org/0/items/mbid-84cb43b2-274e-3a6c-8152-71b1c3d80562/mbid-84cb43b2-274e-3a6c-8152-71b1c3d80562-4815976282_thumb500.jpg",
+        "content_type": "image/jpeg",
+        "content_length": "48832",
+        "body_bytes": 48832
       }
     ]
   },
@@ -909,9 +1172,12 @@
     "game-sailormn.png": "188a5d58a28bd49797fe8cba3b4c57a29081ff033113cf6784378deb40ae14ec",
     "game-tmnt.png": "715d1a32a5883d6d46efa955c5dfe3cfb18b06448027b9c6bb2c199d2339d8db",
     "game-twinbee.png": "55e920ab1c4c7aae7d16208095ca2187fda7057bf5402d7cfc148d0027120108",
+    "movie-film-1.png": "ffbefd7496c84f86a435f4c59e743db56cdfa0675028a3df45d5dac8deae1632",
+    "movie-film-2.png": "ed196555ea83fc4d030420fdb70a95aa1a7b4ed994131273f10f7fe25c3f8590",
+    "movie-film-3.png": "3ccbbc9f95e8fd471cabfe516d811eaabf3d520cd48230f2ea049f441c6eb4d5",
     "music-album-1.png": "5bc0a83f11ecf4195ed052a41fef0b1c5c3ae3130916dd7eb07df06d0dd06743",
     "music-album-2.png": "93765f7dd818c93eefa7f0059f62aef88eb8359275014303e180d9f833e2f3cb",
-    "music-album-3.png": "5bf7c5202f9877d23c387950bbbcaaf4e3672e58dfc69d640da8f77f12964a53",
+    "music-album-3.png": "084ad8e0de32cfeab69aa2db091f05476648c06b4c18451a07f89ae48b562156",
     "tv-season-1.png": "c987d89451a992d222c284f0133a6bd09936e36df4416704cb09ee5056d59e6a",
     "tv-season-2.png": "47e4dd2cfe605e5c36ac3f7a58c3d1987c874806d5d058a2327de94764b4e41f",
     "tv-season-3.png": "dbdc6c5e2308717dca61e9989508852b59517fe8dda2e3146a85ac4670192487"

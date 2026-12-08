@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QLabel,
                                QLineEdit, QPushButton, QSpinBox)
 
 from kiddos_manager.artwork import store_image
-from kiddos_manager.artwork_providers import ArtworkMatch
+from kiddos_manager.artwork_providers import ArtworkMatch, ProviderConnectionStatus
 from kiddos_manager.catalog import build_export
 from kiddos_manager.library import Library, digest
 from kiddos_manager.prepare import Processor, PROFILE
@@ -162,6 +162,95 @@ class ArtworkQtAcceptanceTests(unittest.TestCase):
         self.assertEqual(credentials.values["tmdb_api_read_token"], "private-test-token")
         self.assertEqual(credentials.values["screenscraper_devid"], "test-dev-id")
         self.assertEqual(credentials.values["screenscraper_devpassword"], "test-dev-password")
+
+    def test_provider_settings_tests_only_entered_screen_scraper_credentials(self):
+        class MemoryCredentials:
+            def available(self):
+                return True
+
+            def get(self, _key):
+                raise AssertionError("Settings connection checks must not read saved credentials")
+
+            def set(self, _key, _value):
+                pass
+
+        captured = []
+
+        def fake_test(credentials):
+            captured.append(credentials.copy())
+            return ProviderConnectionStatus(True,
+                "ScreenScraper verified the application and personal account credentials.")
+
+        dialog = ArtworkProviderSettingsDialog(MemoryCredentials(), connection_tester=fake_test)
+        self.addCleanup(dialog.close)
+        self.assertEqual(dialog.ss_devpassword.echoMode(), QLineEdit.EchoMode.Password)
+        self.assertEqual(dialog.ss_password.echoMode(), QLineEdit.EchoMode.Password)
+        dialog.ss_devid.setText("synthetic-developer-id")
+        dialog.ss_devpassword.setText("synthetic-developer-password")
+        dialog.ss_user.setText("synthetic-member-name")
+        dialog.ss_password.setText("synthetic-member-password")
+        dialog.test_connection_button.click()
+
+        deadline = monotonic() + 3
+        while monotonic() < deadline and "verified" not in dialog.auth_status.text():
+            self.app.processEvents()
+            sleep(0.005)
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(captured[0], {
+            "screenscraper_devid": "synthetic-developer-id",
+            "screenscraper_devpassword": "synthetic-developer-password",
+            "screenscraper_user": "synthetic-member-name",
+            "screenscraper_password": "synthetic-member-password",
+        })
+        self.assertIn("verified", dialog.auth_status.text())
+        self.assertTrue(dialog.test_connection_button.isEnabled())
+        self.assertNotIn("synthetic-", dialog.auth_status.text())
+
+    def test_provider_settings_can_change_developer_credentials_and_remove_personal_login(self):
+        class MemoryCredentials:
+            def __init__(self):
+                self.values = {
+                    "screenscraper_devid": "old-dev-id",
+                    "screenscraper_devpassword": "old-dev-password",
+                    "screenscraper_user": "old-member",
+                    "screenscraper_password": "old-member-password",
+                }
+
+            def available(self):
+                return True
+
+            def set(self, key, value):
+                if value:
+                    self.values[key] = value
+                else:
+                    self.values.pop(key, None)
+
+        credentials = MemoryCredentials()
+        dialog = ArtworkProviderSettingsDialog(credentials)
+        self.addCleanup(dialog.close)
+        dialog.ss_devid.setText("new-dev-id")
+        dialog.ss_devpassword.setText("new-dev-password")
+        dialog.clear_screenscraper_account.setChecked(True)
+        save = dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Save)
+        save.click()
+        self.assertEqual(credentials.values, {
+            "screenscraper_devid": "new-dev-id",
+            "screenscraper_devpassword": "new-dev-password",
+        })
+
+        credentials.values.update({
+            "screenscraper_user": "synthetic-member",
+            "screenscraper_password": "synthetic-member-password",
+        })
+        dialog = ArtworkProviderSettingsDialog(credentials)
+        self.addCleanup(dialog.close)
+        dialog.clear_screenscraper_developer.setChecked(True)
+        save = dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Save)
+        save.click()
+        self.assertEqual(credentials.values, {
+            "screenscraper_user": "synthetic-member",
+            "screenscraper_password": "synthetic-member-password",
+        })
 
     def settle(self, timeout=30):
         deadline = monotonic() + timeout

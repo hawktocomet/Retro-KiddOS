@@ -3,6 +3,7 @@ from io import BytesIO
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import json
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
@@ -13,7 +14,8 @@ from uuid import uuid4
 from PySide6.QtGui import QImage, QImageReader
 
 from kiddos_manager.artwork_providers import (ArtworkMatch, ArtworkProviders,
-                                              _SameHostRedirect, media_title_year)
+                                              _SameHostRedirect, media_title_year,
+                                              test_screenscraper_connection)
 from kiddos_manager.library import Library
 
 
@@ -42,6 +44,20 @@ class Opener:
         self.calls.append((request.full_url, timeout))
         self.requests.append(request)
         return Response(self.data)
+
+
+class ScreenScraperCheckOpener:
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.endpoints = []
+        self.parameter_names = []
+
+    def open(self, request, timeout):
+        from urllib.parse import parse_qs
+        parsed = urlparse(request.full_url)
+        self.endpoints.append(parsed.path.rsplit("/", 1)[-1])
+        self.parameter_names.append(set(parse_qs(parsed.query)))
+        return Response(json.dumps(self.responses.pop(0)).encode(), "application/json")
 
 
 class FakeCredentials:
@@ -203,14 +219,111 @@ class ArtworkProviderTests(unittest.TestCase):
             matches = provider._screenscraper_matches(self.library, "Bubble Bobble", "arcade")
         self.assertEqual(matches[0].image_url, "https://cdn.screenscraper.fr/flyer.png")
 
+    def test_screenscraper_connection_tests_developer_and_optional_member_credentials(self):
+        opener = ScreenScraperCheckOpener([
+            {"header": {"success": "true"}, "response": {"ssinfra": {"cpu1": "ok"}}},
+            {"header": {"success": "true"}, "response": {"ssuser": {"id": "synthetic-user"}}},
+        ])
+        result = test_screenscraper_connection({
+            "screenscraper_devid": "synthetic-dev-id",
+            "screenscraper_devpassword": "synthetic-dev-password",
+            "screenscraper_user": "synthetic-member",
+            "screenscraper_password": "synthetic-member-password",
+        }, opener=opener)
+        self.assertTrue(result.success)
+        self.assertIn("application and personal account", result.message)
+        self.assertEqual(opener.endpoints, ["ssinfraInfos.php", "ssuserInfos.php"])
+        self.assertEqual(opener.parameter_names[0], {"devid", "devpassword", "softname", "output"})
+        self.assertEqual(opener.parameter_names[1], {
+            "devid", "devpassword", "softname", "output", "ssid", "sspassword"})
+
+    def test_screenscraper_connection_can_test_developer_credentials_alone(self):
+        opener = ScreenScraperCheckOpener([
+            {"header": {"success": "true"}, "response": {"ssinfra": {"cpu1": "ok"}}},
+        ])
+        result = test_screenscraper_connection({
+            "screenscraper_devid": "synthetic-dev-id",
+            "screenscraper_devpassword": "synthetic-dev-password",
+        }, opener=opener)
+        self.assertTrue(result.success)
+        self.assertIn("optional personal account was not tested", result.message)
+        self.assertEqual(opener.endpoints, ["ssinfraInfos.php"])
+
+    def test_screenscraper_connection_reports_personal_login_failure_separately(self):
+        opener = ScreenScraperCheckOpener([
+            {"header": {"success": "true"}, "response": {"ssinfra": {"cpu1": "ok"}}},
+            {"header": {"success": "false"}, "response": {}},
+        ])
+        result = test_screenscraper_connection({
+            "screenscraper_devid": "synthetic-dev-id",
+            "screenscraper_devpassword": "synthetic-dev-password",
+            "screenscraper_user": "synthetic-member",
+            "screenscraper_password": "synthetic-member-password",
+        }, opener=opener)
+        self.assertFalse(result.success)
+        self.assertIn("application credentials are valid", result.message.casefold())
+        self.assertIn("personal account login", result.message.casefold())
+
+    def test_screenscraper_connection_errors_are_safe_and_never_echo_auth_data(self):
+        secrets = ("synthetic-dev-password", "synthetic-member-password")
+        opener = ScreenScraperCheckOpener([
+            {"header": {"success": "false", "error": "synthetic-dev-password"}},
+        ])
+        result = test_screenscraper_connection({
+            "screenscraper_devid": "synthetic-dev-id",
+            "screenscraper_devpassword": secrets[0],
+            "screenscraper_user": "synthetic-member",
+            "screenscraper_password": secrets[1],
+        }, opener=opener)
+        self.assertFalse(result.success)
+        self.assertTrue(all(secret not in result.message for secret in secrets))
+
+    def test_screenscraper_connection_network_errors_are_friendly_and_secret_free(self):
+        class OfflineOpener:
+            def open(self, *_args, **_kwargs):
+                raise URLError("https://api.screenscraper.fr/?devpassword=synthetic-secret")
+
+        result = test_screenscraper_connection({
+            "screenscraper_devid": "synthetic-dev-id",
+            "screenscraper_devpassword": "synthetic-secret",
+        }, opener=OfflineOpener())
+        self.assertFalse(result.success)
+        self.assertIn("internet connection", result.message)
+        self.assertNotIn("synthetic-secret", result.message)
+
+    def test_provider_network_error_does_not_chain_auth_query_url(self):
+        class OfflineOpener:
+            def open(self, *_args, **_kwargs):
+                raise URLError("synthetic-private-value")
+
+        provider = ArtworkProviders(opener=OfflineOpener(), credential_store=FakeCredentials())
+        with self.assertRaisesRegex(ValueError, "Artwork search is unavailable") as caught:
+            provider._json(self.library, "screenscraper-failure",
+                           "https://api.screenscraper.fr/api2/jeuRecherche.php?devpassword=synthetic-private-value",
+                           60)
+        self.assertIsNone(caught.exception.__cause__)
+        self.assertTrue(caught.exception.__suppress_context__)
+        self.assertNotIn("synthetic-private-value", str(caught.exception))
+
+    def test_screenscraper_connection_does_not_make_request_for_partial_credentials(self):
+        opener = ScreenScraperCheckOpener([])
+        result = test_screenscraper_connection({
+            "screenscraper_devid": "synthetic-dev-id",
+            "screenscraper_devpassword": "synthetic-dev-password",
+            "screenscraper_user": "synthetic-member",
+        }, opener=opener)
+        self.assertFalse(result.success)
+        self.assertIn("both personal account fields", result.message)
+        self.assertEqual(opener.endpoints, [])
+
     def test_generic_image_search_host_is_rejected(self):
-        provider = ArtworkProviders()
+        provider = ArtworkProviders(credential_store=FakeCredentials())
         with self.assertRaisesRegex(ValueError, "not one of the selected providers"):
             provider._download("https://api.openverse.org/v1/images/not-allowed")
 
     def test_tvmaze_uses_season_art_and_marks_duplicate_show_names_ambiguous(self):
         season = self.library.container("season", "Friends Season 01", [], "Friends", 1)
-        provider = ArtworkProviders()
+        provider = ArtworkProviders(credential_store=FakeCredentials())
         shows = [{"show": {"id": 431, "name": "Friends", "premiered": "1994-09-22",
                             "url": "https://www.tvmaze.com/shows/431/friends",
                             "image": {"original": "https://static.tvmaze.com/show.jpg",
@@ -241,7 +354,7 @@ class ArtworkProviderTests(unittest.TestCase):
         track, _ = self.library.import_file("track", self._make_track())
         self.library.execute("UPDATE item SET album='Synthetic Album',artist='Synthetic Artist',album_mbid=? WHERE id=?",
                              (identifier, track))
-        matches = ArtworkProviders().search(self.library, track, "track")
+        matches = ArtworkProviders(credential_store=FakeCredentials()).search(self.library, track, "track")
         self.assertEqual(len(matches), 1)
         self.assertTrue(matches[0].confident)
         self.assertEqual(urlparse(matches[0].image_url).hostname, "coverartarchive.org")
@@ -260,7 +373,7 @@ class ArtworkProviderTests(unittest.TestCase):
             title = ArtworkProviders._arcade_title(self.library.item(item), "pacman")
         self.assertEqual(title, "Pac-Man (Midway)")
         self.assertEqual(run.call_args.args[0], [r"C:\MAME\mame.exe", "-listfull", "pacman"])
-        artwork = ArtworkProviders()._libretro_match(self.library.item(item), title)
+        artwork = ArtworkProviders(credential_store=FakeCredentials())._libretro_match(self.library.item(item), title)
         self.assertIn("Pac-Man%20%28Midway%29.png", artwork.image_url)
         self.assertFalse(artwork.fallback_urls)
 
@@ -277,20 +390,20 @@ class ArtworkProviderTests(unittest.TestCase):
                 row.update(source=f"/synthetic/{shortname}.zip", platform="arcade")
                 title = ArtworkProviders._arcade_title(row, shortname)
                 self.assertIn(expected_title, title)
-                match = ArtworkProviders()._libretro_match(row, title)
+                match = ArtworkProviders(credential_store=FakeCredentials())._libretro_match(row, title)
                 self.assertIn(expected_path, match.image_url)
 
     def test_unresolved_arcade_slug_never_becomes_a_guessed_image_name(self):
         row = dict(self.library.item(self.item))
         row.update(source="/synthetic/unknownboard.zip", platform="arcade")
-        self.assertIsNone(ArtworkProviders()._libretro_match(row, "unknownboard"))
+        self.assertIsNone(ArtworkProviders(credential_store=FakeCredentials())._libretro_match(row, "unknownboard"))
 
     def test_network_failure_is_actionable_and_untrusted_image_hosts_are_rejected(self):
         class FailedOpener:
             def open(self, *_args, **_kwargs):
                 raise URLError("offline")
 
-        provider = ArtworkProviders(opener=FailedOpener())
+        provider = ArtworkProviders(opener=FailedOpener(), credential_store=FakeCredentials())
         with self.assertRaisesRegex(ValueError, "Artwork search is unavailable"):
             provider._json(self.library, "provider-failure", "https://api.themoviedb.org/3/search/movie?q=test", 10)
         with self.assertRaisesRegex(ValueError, "not one of the selected providers"):
@@ -303,7 +416,7 @@ class ArtworkProviderTests(unittest.TestCase):
             def open(self, request, timeout):
                 raise HTTPError(request.full_url, 406, "Not Acceptable", {}, None)
 
-        rejecting = ArtworkProviders(opener=NotAcceptableOpener())
+        rejecting = ArtworkProviders(opener=NotAcceptableOpener(), credential_store=FakeCredentials())
         rejected_match = ArtworkMatch("Rejected image", "TMDB",
                                       "https://image.tmdb.org/t/p/w500/rejected.jpg")
         self.assertEqual(rejecting.preview(self.library, rejected_match), "")
@@ -322,7 +435,7 @@ class ArtworkProviderTests(unittest.TestCase):
                 return Response(self.image)
 
         opener = FallbackOpener(self.image_data)
-        provider = ArtworkProviders(opener=opener)
+        provider = ArtworkProviders(opener=opener, credential_store=FakeCredentials())
         match = ArtworkMatch("Season cover", "TVmaze",
                              "https://static.tvmaze.com/original.jpg",
                              preview_url="https://static.tvmaze.com/medium-missing.jpg")
@@ -335,6 +448,24 @@ class ArtworkProviderTests(unittest.TestCase):
         self.assertEqual(match.preview_error, "")
         reader = QImageReader(path)
         self.assertFalse(reader.read().isNull())
+
+    def test_selected_artwork_uses_the_exact_image_bytes_already_previewed(self):
+        opener = Opener(self.image_data)
+        provider = ArtworkProviders(opener=opener, credential_store=FakeCredentials())
+        match = ArtworkMatch("The Matrix (1999)", "TMDB",
+                             "https://image.tmdb.org/t/p/w500/matrix.jpg",
+                             confident=True)
+
+        self.assertTrue(provider.preview(self.library, match))
+        self.assertEqual(match.preview_source_url, match.image_url)
+        self.assertEqual(match.preview_data, self.image_data)
+        self.assertEqual(len(opener.calls), 1)
+
+        self.assertTrue(provider.apply(self.library, self.item, match))
+        self.assertEqual(len(opener.calls), 1)
+        self.assertEqual(match.preview_data, b"")
+        persisted = QImageReader(str(self.library.art / self.library.item(self.item)["artwork"])).read()
+        self.assertFalse(persisted.isNull())
 
     def test_provider_redirect_policy_allows_same_host_and_rejects_host_changes(self):
         redirect = _SameHostRedirect()
@@ -352,7 +483,7 @@ class ArtworkProviderTests(unittest.TestCase):
         return path
 
     def test_downloaded_artwork_is_validated_attributed_and_reused_without_redownload(self):
-        provider = ArtworkProviders()
+        provider = ArtworkProviders(credential_store=FakeCredentials())
         opener = Opener(self.image_data)
         provider.direct = opener
         match = ArtworkMatch("Artwork test", "TVmaze",
@@ -385,7 +516,7 @@ class ArtworkProviderTests(unittest.TestCase):
                 return Response(self.image)
 
         alternate = "https://raw.githubusercontent.com/libretro-thumbnails/test/alternate.png"
-        provider = ArtworkProviders()
+        provider = ArtworkProviders(credential_store=FakeCredentials())
         opener = FallbackOpener(self.image_data)
         provider.direct = opener
         match = ArtworkMatch("Artwork test", "Libretro thumbnails",

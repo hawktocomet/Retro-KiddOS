@@ -7,7 +7,9 @@ import sys
 from tempfile import TemporaryDirectory
 from threading import Event
 
-from PySide6.QtCore import QSettings, QLockFile, QStandardPaths, QSize, Qt, QSignalBlocker, Signal, QTimer
+from PySide6.QtCore import (QSettings, QLockFile, QStandardPaths, QSize, Qt,
+                            QSignalBlocker, Signal, QTimer, QObject, QRunnable,
+                            QThreadPool)
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
@@ -18,7 +20,8 @@ from PySide6.QtWidgets import (
 )
 
 from .artwork import find_sidecar, store_image
-from .artwork_providers import ArtworkMatch, ArtworkProviders, media_title_year
+from .artwork_providers import (ArtworkMatch, ArtworkProviders, media_title_year,
+                                ProviderConnectionStatus, test_screenscraper_connection)
 from .credentials import CredentialStore
 from .catalog import build_export, episode_number, inspect_rom
 from .errors import OperationCancelled
@@ -34,6 +37,31 @@ CATEGORY_KIND = {"Games": "game", "Movies": "movie", "Music": "playlist", "TV Sh
 ACCENTS = [("Ocean", "#4685E8"), ("Violet", "#9065D6"), ("Meadow", "#32936F"),
            ("Coral", "#D86A57"), ("Sunshine", "#D49A32"), ("Graphite", "#526170")]
 _KEEP_VOLUME_SELECTION = object()
+
+
+class _ConnectionTestSignals(QObject):
+    finished = Signal(object)
+
+
+class _ConnectionTestWorker(QRunnable):
+    def __init__(self, tester, credentials):
+        super().__init__()
+        self.tester = tester
+        self.credentials = credentials
+        self.signals = _ConnectionTestSignals()
+
+    def run(self):
+        try:
+            result = self.tester(self.credentials)
+            if not isinstance(result, ProviderConnectionStatus):
+                result = ProviderConnectionStatus(False,
+                    "KiddOS could not complete the ScreenScraper connection test.")
+        except Exception:
+            # Never surface arbitrary network-library exceptions: they may
+            # contain the authentication query string.
+            result = ProviderConnectionStatus(False,
+                "KiddOS could not complete the ScreenScraper connection test. Try again later.")
+        self.signals.finished.emit(result)
 
 
 class DeviceProfileDialog(QDialog):
@@ -214,14 +242,17 @@ class ArtworkMatchDialog(QDialog):
 class ArtworkProviderSettingsDialog(QDialog):
     """Edit optional artwork credentials without showing saved secret values."""
     TMDB_KEYS = ("tmdb_api_read_token",)
-    SCREENSCRAPER_KEYS = ("screenscraper_devid", "screenscraper_devpassword",
-                          "screenscraper_user", "screenscraper_password")
+    SCREENSCRAPER_DEVELOPER_KEYS = ("screenscraper_devid", "screenscraper_devpassword")
+    SCREENSCRAPER_ACCOUNT_KEYS = ("screenscraper_user", "screenscraper_password")
+    SCREENSCRAPER_KEYS = SCREENSCRAPER_DEVELOPER_KEYS + SCREENSCRAPER_ACCOUNT_KEYS
 
-    def __init__(self, credential_store, parent=None):
+    def __init__(self, credential_store, parent=None, *, connection_tester=None):
         super().__init__(parent)
         self.setWindowTitle("Artwork providers")
-        self.setMinimumWidth(520)
+        self.setMinimumWidth(570)
         self.credentials = credential_store
+        self.connection_tester = connection_tester or test_screenscraper_connection
+        self._connection_worker = None
         layout = QVBoxLayout(self)
         intro = QLabel("Movie posters use The Movie Database. Arcade fallback artwork uses ScreenScraper. Secrets are saved in your operating-system keyring; they are never stored in the media library.")
         intro.setWordWrap(True)
@@ -230,34 +261,62 @@ class ArtworkProviderSettingsDialog(QDialog):
         tmdb_help.setWordWrap(True)
         tmdb_help.setOpenExternalLinks(True)
         layout.addWidget(tmdb_help)
-        screenscraper_help = QLabel("ScreenScraper fallback needs a free account and developer ID/password requested through the <a href='https://www.screenscraper.fr/forums/'>ScreenScraper forum</a>. The optional account login can raise its request quota.")
-        screenscraper_help.setWordWrap(True)
-        screenscraper_help.setOpenExternalLinks(True)
-        layout.addWidget(screenscraper_help)
         form = QFormLayout()
         self.tmdb_token = QLineEdit()
         self.tmdb_token.setEchoMode(QLineEdit.EchoMode.Password)
         self.tmdb_token.setPlaceholderText("Leave blank to keep the saved token")
         form.addRow("TMDB API Read Access Token", self.tmdb_token)
+        layout.addLayout(form)
+
+        developer_heading = QLabel("<b>ScreenScraper application credentials</b>")
+        developer_heading.setTextFormat(Qt.TextFormat.RichText)
+        layout.addWidget(developer_heading)
+        developer_help = QLabel("Required for this application to use ScreenScraper. These developer ID/password credentials are issued for the software by ScreenScraper; they are separate from your personal ScreenScraper account. Request application access through the <a href='https://www.screenscraper.fr/forums/'>ScreenScraper forum</a>.")
+        developer_help.setWordWrap(True)
+        developer_help.setOpenExternalLinks(True)
+        layout.addWidget(developer_help)
+        developer_form = QFormLayout()
         self.ss_devid = QLineEdit()
-        self.ss_devid.setPlaceholderText("Developer ID")
-        form.addRow("ScreenScraper developer ID", self.ss_devid)
+        self.ss_devid.setPlaceholderText("Enter developer ID to test; blank keeps the saved value")
+        developer_form.addRow("Application developer ID", self.ss_devid)
         self.ss_devpassword = QLineEdit()
         self.ss_devpassword.setEchoMode(QLineEdit.EchoMode.Password)
-        self.ss_devpassword.setPlaceholderText("Leave blank to keep the saved password")
-        form.addRow("ScreenScraper developer password", self.ss_devpassword)
+        self.ss_devpassword.setPlaceholderText("Enter developer password to test; blank keeps the saved value")
+        developer_form.addRow("Application developer password", self.ss_devpassword)
+        layout.addLayout(developer_form)
+
+        account_heading = QLabel("<b>Your personal ScreenScraper account (optional)</b>")
+        account_heading.setTextFormat(Qt.TextFormat.RichText)
+        layout.addWidget(account_heading)
+        account_help = QLabel("Optional member login. ScreenScraper may grant additional request quota to your account. You do not need to share these details with KiddOS developers.")
+        account_help.setWordWrap(True)
+        layout.addWidget(account_help)
+        account_form = QFormLayout()
         self.ss_user = QLineEdit()
-        self.ss_user.setPlaceholderText("Optional ScreenScraper account")
-        form.addRow("ScreenScraper username", self.ss_user)
+        self.ss_user.setPlaceholderText("Enter account username to test; blank keeps the saved value")
+        account_form.addRow("Personal account username", self.ss_user)
         self.ss_password = QLineEdit()
         self.ss_password.setEchoMode(QLineEdit.EchoMode.Password)
-        self.ss_password.setPlaceholderText("Leave blank to keep the saved password")
-        form.addRow("ScreenScraper password", self.ss_password)
-        layout.addLayout(form)
+        self.ss_password.setPlaceholderText("Enter account password to test; blank keeps the saved value")
+        account_form.addRow("Personal account password", self.ss_password)
+        layout.addLayout(account_form)
+        connection_row = QHBoxLayout()
+        self.test_connection_button = QPushButton("Test ScreenScraper connection")
+        self.test_connection_button.setObjectName("testScreenScraperConnection")
+        self.test_connection_button.clicked.connect(self.test_connection)
+        connection_row.addWidget(self.test_connection_button)
+        self.auth_status = QLabel("Connection not tested. Enter the credentials above to check them.")
+        self.auth_status.setWordWrap(True)
+        self.auth_status.setObjectName("muted")
+        connection_row.addWidget(self.auth_status, 1)
+        layout.addLayout(connection_row)
+
         self.clear_tmdb = QCheckBox("Remove the saved TMDB token")
-        self.clear_screenscraper = QCheckBox("Remove saved ScreenScraper credentials")
+        self.clear_screenscraper_developer = QCheckBox("Remove saved ScreenScraper application developer credentials")
+        self.clear_screenscraper_account = QCheckBox("Remove saved personal ScreenScraper account credentials")
         layout.addWidget(self.clear_tmdb)
-        layout.addWidget(self.clear_screenscraper)
+        layout.addWidget(self.clear_screenscraper_developer)
+        layout.addWidget(self.clear_screenscraper_account)
         self.status = QLabel()
         self.status.setWordWrap(True)
         self.status.setObjectName("muted")
@@ -273,6 +332,27 @@ class ArtworkProviderSettingsDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
+    def test_connection(self):
+        # Test only values entered in this dialog. In particular, do not read
+        # keyring contents just to perform a connection test.
+        credentials = {
+            "screenscraper_devid": self.ss_devid.text().strip(),
+            "screenscraper_devpassword": self.ss_devpassword.text(),
+            "screenscraper_user": self.ss_user.text().strip(),
+            "screenscraper_password": self.ss_password.text(),
+        }
+        self.auth_status.setText("Checking credentials with ScreenScraper…")
+        self.test_connection_button.setEnabled(False)
+        worker = _ConnectionTestWorker(self.connection_tester, credentials)
+        worker.signals.finished.connect(self._connection_test_finished)
+        self._connection_worker = worker
+        QThreadPool.globalInstance().start(worker)
+
+    def _connection_test_finished(self, result):
+        self.auth_status.setText(result.message)
+        self.test_connection_button.setEnabled(True)
+        self._connection_worker = None
+
     def save(self):
         try:
             if self.clear_tmdb.isChecked():
@@ -281,11 +361,18 @@ class ArtworkProviderSettingsDialog(QDialog):
                 self.credentials.set(self.TMDB_KEYS[0], self.tmdb_token.text().strip())
             values = (self.ss_devid.text().strip(), self.ss_devpassword.text(),
                       self.ss_user.text().strip(), self.ss_password.text())
-            if self.clear_screenscraper.isChecked():
-                for key in self.SCREENSCRAPER_KEYS:
+            if self.clear_screenscraper_developer.isChecked():
+                for key in self.SCREENSCRAPER_DEVELOPER_KEYS:
                     self.credentials.set(key, "")
             else:
-                for key, value in zip(self.SCREENSCRAPER_KEYS, values):
+                for key, value in zip(self.SCREENSCRAPER_DEVELOPER_KEYS, values[:2]):
+                    if value:
+                        self.credentials.set(key, value)
+            if self.clear_screenscraper_account.isChecked():
+                for key in self.SCREENSCRAPER_ACCOUNT_KEYS:
+                    self.credentials.set(key, "")
+            else:
+                for key, value in zip(self.SCREENSCRAPER_ACCOUNT_KEYS, values[2:]):
                     if value:
                         self.credentials.set(key, value)
             self.accept()

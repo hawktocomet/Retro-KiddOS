@@ -4,7 +4,7 @@ The module performs bounded HTTPS requests only. Source media is never sent
 to a provider; searches contain only titles, years, platform names, and
 MusicBrainz identifiers already present in local tags.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 import json
 import hashlib
@@ -34,6 +34,7 @@ MUSICBRAINZ = "https://musicbrainz.org/ws/2/release/"
 TVMAZE = "https://api.tvmaze.com"
 TMDB = "https://api.themoviedb.org/3"
 SCREENSCRAPER = "https://api.screenscraper.fr/api2/jeuRecherche.php"
+SCREENSCRAPER_API_ROOT = "https://api.screenscraper.fr/api2/"
 SCREENSCRAPER_SOFTNAME = "KiddOS Media Manager"
 
 SCREENSCRAPER_SYSTEMS = {
@@ -79,6 +80,8 @@ class ArtworkMatch:
     preview_path: str = ""
     fallback_urls: tuple = ()
     preview_error: str = ""
+    preview_source_url: str = ""
+    preview_data: bytes = field(default=b"", repr=False, compare=False)
 
 
 def media_title_year(value):
@@ -163,6 +166,111 @@ class _SameHostRedirect(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+@dataclass(frozen=True)
+class ProviderConnectionStatus:
+    success: bool
+    message: str
+
+
+def _screenscraper_json(opener, endpoint, credentials):
+    """Make one bounded ScreenScraper check without exposing its auth query."""
+    params = {
+        "devid": credentials["screenscraper_devid"],
+        "devpassword": credentials["screenscraper_devpassword"],
+        "softname": SCREENSCRAPER_SOFTNAME,
+        "output": "json",
+    }
+    if endpoint == "ssuserInfos.php":
+        params.update(ssid=credentials["screenscraper_user"],
+                      sspassword=credentials["screenscraper_password"])
+    request = Request(SCREENSCRAPER_API_ROOT + endpoint + "?" + urlencode(params),
+                      headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+    try:
+        with opener.open(request, timeout=10) as response:
+            data = response.read(MAX_JSON + 1)
+    except HTTPError as error:
+        status = error.code
+        error.close()
+        if status in {401, 403}:
+            return None, "rejected"
+        if status == 429:
+            return None, "busy"
+        if status >= 500:
+            return None, "unavailable"
+        return None, "rejected"
+    except (OSError, URLError):
+        return None, "unavailable"
+    if len(data) > MAX_JSON:
+        return None, "unavailable"
+    try:
+        result = json.loads(data)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None, "unavailable"
+    if not isinstance(result, dict):
+        return None, "rejected"
+    header = result.get("header")
+    if isinstance(header, dict):
+        success = header.get("success")
+        if success is not None and str(success).casefold() not in {"true", "1", "yes", "ok"}:
+            return None, "rejected"
+        if header.get("error"):
+            return None, "rejected"
+    response = result.get("response")
+    if not isinstance(response, dict) or not response:
+        return None, "rejected"
+    return result, "ok"
+
+
+def test_screenscraper_connection(credentials, opener=None):
+    """Verify explicitly entered ScreenScraper credentials using official API checks.
+
+    The caller supplies the values; this function never reads the OS keyring.
+    Error results intentionally omit HTTP URLs, response text, and exception
+    details because ScreenScraper authentication values are query parameters.
+    """
+    values = {key: str(credentials.get(key) or "") for key in (
+        "screenscraper_devid", "screenscraper_devpassword",
+        "screenscraper_user", "screenscraper_password")}
+    if not values["screenscraper_devid"].strip() or not values["screenscraper_devpassword"]:
+        return ProviderConnectionStatus(False,
+            "Enter the ScreenScraper application developer ID and password to test the connection.")
+    has_user = bool(values["screenscraper_user"].strip())
+    has_password = bool(values["screenscraper_password"])
+    if has_user != has_password:
+        return ProviderConnectionStatus(False,
+            "Enter both personal account fields, or leave both blank to test the application credentials only.")
+
+    direct = opener or build_opener(_SameHostRedirect())
+    _, state = _screenscraper_json(direct, "ssinfraInfos.php", values)
+    if state == "busy":
+        return ProviderConnectionStatus(False,
+            "ScreenScraper is rate-limiting requests. Wait briefly and try again.")
+    if state == "unavailable":
+        return ProviderConnectionStatus(False,
+            "Could not reach ScreenScraper. Check your internet connection and try again.")
+    if state != "ok":
+        return ProviderConnectionStatus(False,
+            "ScreenScraper did not accept the application credentials. Check the developer ID and password.")
+
+    if has_user:
+        result, state = _screenscraper_json(direct, "ssuserInfos.php", values)
+        response = result.get("response", {}) if result else {}
+        account = response.get("ssuser") if isinstance(response, dict) else None
+        if state == "busy":
+            return ProviderConnectionStatus(False,
+                "Application credentials are valid, but ScreenScraper is rate-limiting the personal account check.")
+        if state == "unavailable":
+            return ProviderConnectionStatus(False,
+                "Application credentials are valid, but the personal account check could not reach ScreenScraper.")
+        if state != "ok" or not isinstance(account, dict) or not account:
+            return ProviderConnectionStatus(False,
+                "Application credentials are valid, but ScreenScraper did not verify the personal account login. Check its username and password.")
+        return ProviderConnectionStatus(True,
+            "ScreenScraper verified the application and personal account credentials.")
+    return ProviderConnectionStatus(True,
+        "ScreenScraper verified the application credentials. The optional personal account was not tested.")
+
+
 class ArtworkProviders:
     """Search public providers and cache validated artwork in the local library."""
     def __init__(self, opener=None, archive_opener=None, credential_store=None):
@@ -235,8 +343,10 @@ class ArtworkProviders:
             if status in {500, 502, 503, 504}:
                 raise ValueError("The artwork provider is temporarily unavailable. Try again later.") from None
             raise ValueError(f"Artwork search service returned HTTP {status}.") from None
-        except (OSError, URLError) as error:
-            raise ValueError("Artwork search is unavailable. You can choose artwork from your computer.") from error
+        except (OSError, URLError):
+            # ScreenScraper's documented API uses authentication query fields;
+            # do not retain a URL-bearing network exception as the cause.
+            raise ValueError("Artwork search is unavailable. You can choose artwork from your computer.") from None
         if len(data) > MAX_JSON:
             raise ValueError("Artwork search response exceeded the safe size limit.")
         try:
@@ -616,6 +726,8 @@ class ArtworkProviders:
         if match.preview_path and Path(match.preview_path).is_file():
             match.preview_error = ""
             return match.preview_path
+        match.preview_source_url = ""
+        match.preview_data = b""
         urls = list(dict.fromkeys(url for url in (match.preview_url, match.image_url) if url))
         last_error = None
         for url in urls:
@@ -643,6 +755,8 @@ class ArtworkProviders:
                     raise ValueError("KiddOS could not prepare this image preview.")
                 match.preview_path = str(preview)
                 match.preview_error = ""
+                match.preview_source_url = url
+                match.preview_data = data
                 return match.preview_path
             except (OSError, ValueError) as error:
                 last_error = error
@@ -674,9 +788,12 @@ class ArtworkProviders:
                 library.execute("INSERT OR IGNORE INTO item_artwork_source(item,source_url) VALUES (?,?)",
                                 (item_id, url))
                 match.image_url = url
+                match.preview_source_url = ""
+                match.preview_data = b""
                 return True
             try:
-                data = self._download(url, archive=match.provider == "Cover Art Archive")
+                data = (match.preview_data if match.preview_source_url == url and match.preview_data
+                        else self._download(url, archive=match.provider == "Cover Art Archive"))
             except ValueError as error:
                 last_error = error
                 continue
@@ -695,6 +812,8 @@ class ArtworkProviders:
                                        license_name=match.license_name,
                                        license_url=match.license_url, attribution=match.attribution,
                                        item=item_id)
+                match.preview_source_url = ""
+                match.preview_data = b""
                 return True
             finally:
                 temporary.unlink(missing_ok=True)

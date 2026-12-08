@@ -91,10 +91,19 @@ the read token is listed in that API settings page after accepting TMDB's terms.
 Open **Settings → Artwork provider settings…** and paste the token. KiddOS saves
 it to the operating-system keyring and sends it only as a TLS Bearer header.
 ScreenScraper arcade fallback needs a free ScreenScraper account plus developer
-ID/password requested through its forum; enter those in the same settings
-dialog. ScreenScraper account login is optional. Do not put these credentials
-in support messages or repository files. The rest of Media Manager remains
-usable without provider credentials or an internet connection.
+ID/password requested through its forum; these application credentials are
+separate from your personal ScreenScraper account login. The personal login is
+optional and may raise the request quota. Enter credentials in **Settings →
+Artwork provider settings…** and use **Test ScreenScraper connection** to check
+the values currently in the dialog. The check runs in the background and shows
+only an authentication status; it does not read saved secrets from the keyring
+or display them. Replace credentials by entering their new values and saving;
+use the separate removal options to clear the application credentials or your
+personal account login. Secrets stay in the operating-system credential store
+(including Windows Credential Manager where available), never in the media
+library or repository. Do not put credentials in support messages or source
+files. The rest of Media Manager remains usable without provider credentials or
+an internet connection.
 
 Only exact title/year or exact release/name results are eligible for automatic
 selection. Duplicate editions remain in the artwork-choice dialog with the

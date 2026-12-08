@@ -221,6 +221,10 @@ def main():
     persisted_items = []
     first_game_match = None
     first_game_source_title = ""
+    first_tmdb_match = None
+    first_tmdb_source_title = ""
+    first_tmdb_item = None
+    movie_cache_reuse = {}
     with TemporaryDirectory(prefix="media-artwork-relevance-", dir="build/ux-acceptance") as temporary:
         root = Path(temporary)
         library = Library(root / "library")
@@ -312,12 +316,16 @@ def main():
                 source = f"{movie_title} ({year}).mp4"
                 item, path = add_source(library, root, "movie", source, title=f"{movie_title} ({year})")
                 matches = providers.search(library, item, "movie")
-                record, _ = run_case(providers, library, app, output, kind="movie", slug=f"film-{index}",
+                record, selected = run_case(providers, library, app, output, kind="movie", slug=f"film-{index}",
                     source_title=f"{movie_title} ({year}) · {path.name}", item_id=item,
                     matches=matches, expected_title=movie_title)
                 record["release_year"] = year
                 results.append(record)
                 persisted_items.append((record["source_title"], "movie", item))
+                if index == 1:
+                    first_tmdb_match = selected
+                    first_tmdb_source_title = record["source_title"]
+                    first_tmdb_item = item
             tmdb_state = "live searched, downloaded, Qt-decoded, and persisted"
         else:
             print("TMDB live movie cases not run: no token is configured in the operating-system keyring.")
@@ -338,6 +346,29 @@ def main():
             raise RuntimeError("Cached artwork reuse unexpectedly downloaded Bubble Bobble a second time")
         persisted_items.append((f"Shared reuse of {first_game_source_title}", "game", duplicate))
 
+        if first_tmdb_match is not None:
+            duplicate_path = root / "The Matrix (1999) - second device.mp4"
+            duplicate, _ = add_source(library, root, "movie", duplicate_path.name,
+                                      title="The Matrix (1999)")
+            image_url = public_url(first_tmdb_match.image_url)
+            requests_before = providers.direct.calls.count(image_url)
+            if not providers.apply(library, duplicate, first_tmdb_match):
+                raise RuntimeError("A second device collection did not reuse cached TMDB poster artwork")
+            requests_after = providers.direct.calls.count(image_url)
+            if requests_after != requests_before:
+                raise RuntimeError("Cached TMDB poster reuse unexpectedly downloaded the poster again")
+            if library.item(duplicate)["artwork"] != library.item(first_tmdb_item)["artwork"]:
+                raise RuntimeError("A second device did not receive the persisted TMDB poster asset")
+            movie_cache_reuse = {
+                "source_title": first_tmdb_source_title,
+                "provider": first_tmdb_match.provider,
+                "shared_artwork": library.item(duplicate)["artwork"],
+                "download_requests_before": requests_before,
+                "download_requests_after": requests_after,
+                "new_download_performed": False,
+            }
+            persisted_items.append((f"Shared reuse of {first_tmdb_source_title}", "movie", duplicate))
+
         reopened = Library(root / "library")
         for source_title, kind, match_item in persisted_items:
             row = reopened.item(match_item)
@@ -352,6 +383,7 @@ def main():
         "source_media": "Synthetic metadata-only files; no entertainment payloads were used.",
         "tmdb_status": tmdb_state,
         "cases": results,
+        "movie_cache_reuse": movie_cache_reuse,
         "http": {"provider_requests": direct_events, "archive_image_requests": archive_events},
         "screenshots": {
             path.name: hashlib.sha256(path.read_bytes()).hexdigest()
