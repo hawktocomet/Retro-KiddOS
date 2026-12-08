@@ -1068,7 +1068,7 @@ def verify_games_inventory(games_raw: Path, games_tree: Path, build: Path) -> No
 
 
 def check_boot_config(image: Path, stock: Path, build: Path,
-                      mtools_config: Path) -> dict[str, str]:
+                      mtools_config: Path, branding: Path) -> dict[str, str]:
     entries = (
         "rppocket-uboot.dtb", "boot.ini",
         "extlinux/extlinux.conf", "extlinux/rppocket-uboot.dtb.conf",
@@ -1110,7 +1110,7 @@ def check_boot_config(image: Path, stock: Path, build: Path,
     logo = build / "boot-logo.bmp"
     mtools_run(["mcopy", "a:logo.bmp", logo], mtools_config,
                {"a": (image, SYSTEM_OFFSET)})
-    if logo.read_bytes() != (build / "branding/kiddos-boot-logo-720.bmp").read_bytes():
+    if logo.read_bytes() != (branding / "kiddos-boot-logo-720.bmp").read_bytes():
         raise ValueError("FAT bootloader logo differs from generated KiddOS branding")
     for name in ("extlinux/extlinux.conf", f"extlinux/{DTB_NAME}.conf"):
         contents = (build / "boot-file").read_bytes() if name == f"extlinux/{DTB_NAME}.conf" else None
@@ -1822,7 +1822,9 @@ def build(output_arg: Path) -> None:
                         raise ValueError(f"boot FAT UUID/type/label mismatch: {boot_values}")
                     if sha256(boot_raw) != sha256(build_dir / "RETROPIXEL.final.fat"):
                         raise ValueError("final boot FAT read-back checksum changed")
-                    boot_hashes = check_boot_config(image, STOCK, build_dir, mtools_config)
+                    boot_hashes = check_boot_config(
+                        image, STOCK, build_dir, mtools_config, branding
+                    )
                     if boot_hashes["kernel"] != sha256(kernel):
                         raise ValueError("repacked kernel differs after FAT32 installation")
                     if boot_hashes["system"] != sha256(system):
