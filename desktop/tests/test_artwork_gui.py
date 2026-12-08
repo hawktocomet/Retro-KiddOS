@@ -16,7 +16,7 @@ from kiddos_manager.catalog import build_export
 from kiddos_manager.library import Library, digest
 from kiddos_manager.prepare import Processor, PROFILE
 from kiddos_manager.sync import MANIFEST, Volume
-from kiddos_manager.ui import MainWindow
+from kiddos_manager.ui import ArtworkMatchDialog, MainWindow
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),
@@ -113,6 +113,18 @@ class ArtworkQtAcceptanceTests(unittest.TestCase):
     def preview_artwork(self, library, match):
         match.preview_path = str(self.image_path)
         return match.preview_path
+
+    def test_artwork_dialog_explains_unavailable_provider_preview(self):
+        match = ArtworkMatch(
+            "Unavailable sample", "TVmaze", "https://static.tvmaze.com/missing.jpg",
+            preview_error="This image is no longer available. Try another result or search again.")
+        dialog = ArtworkMatchDialog([match])
+        self.addCleanup(dialog.close)
+
+        self.assertIn("no longer available", dialog.preview.text())
+        self.assertIn("search again", dialog.preview.text())
+        self.assertTrue(dialog.manual_button.isEnabled())
+        self.assertTrue(dialog.search_button.isEnabled())
 
     def settle(self, timeout=30):
         deadline = monotonic() + timeout

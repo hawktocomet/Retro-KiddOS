@@ -6,11 +6,13 @@ import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
+from urllib.request import Request
 from uuid import uuid4
 
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QImage, QImageReader
 
-from kiddos_manager.artwork_providers import ArtworkMatch, ArtworkProviders, media_title_year
+from kiddos_manager.artwork_providers import (ArtworkMatch, ArtworkProviders,
+                                              _SameHostRedirect, media_title_year)
 from kiddos_manager.library import Library
 
 
@@ -33,9 +35,11 @@ class Opener:
     def __init__(self, data):
         self.data = data
         self.calls = []
+        self.requests = []
 
     def open(self, request, timeout):
         self.calls.append((request.full_url, timeout))
+        self.requests.append(request)
         return Response(self.data)
 
 
@@ -93,6 +97,7 @@ class ArtworkProviderTests(unittest.TestCase):
             match = provider.search(self.library, season, "season")[0]
         self.assertTrue(match.confident)
         self.assertEqual(match.image_url, "https://static.tvmaze.com/season-1.jpg")
+        self.assertEqual(match.preview_url, match.image_url)
         self.assertEqual(match.provider, "TVmaze")
 
         shows.append({"show": {"id": 999, "name": "Friends", "premiered": "1979-03-25",
@@ -141,6 +146,56 @@ class ArtworkProviderTests(unittest.TestCase):
             provider._json(self.library, "provider-failure", "https://api.openverse.org/v1/images/?q=test", 10)
         with self.assertRaisesRegex(ValueError, "not one of the selected providers"):
             provider._download("https://images.example/untrusted.png")
+        match = ArtworkMatch("Offline image", "TVmaze", "https://static.tvmaze.com/image.jpg")
+        self.assertEqual(provider.preview(self.library, match), "")
+        self.assertIn("Check the connection", match.preview_error)
+
+        class NotAcceptableOpener:
+            def open(self, request, timeout):
+                raise HTTPError(request.full_url, 406, "Not Acceptable", {}, None)
+
+        rejecting = ArtworkProviders(opener=NotAcceptableOpener())
+        rejected_match = ArtworkMatch("Rejected image", "Openverse",
+                                      "https://api.openverse.org/v1/images/rejected/thumb/")
+        self.assertEqual(rejecting.preview(self.library, rejected_match), "")
+        self.assertIn("provider cannot serve", rejected_match.preview_error)
+
+    def test_preview_falls_back_to_real_image_url_and_saves_qt_compatible_png(self):
+        class FallbackOpener:
+            def __init__(self, image):
+                self.image = image
+                self.calls = []
+
+            def open(self, request, timeout):
+                self.calls.append(request.full_url)
+                if len(self.calls) == 1:
+                    raise HTTPError(request.full_url, 404, "gone", {}, None)
+                return Response(self.image)
+
+        opener = FallbackOpener(self.image_data)
+        provider = ArtworkProviders(opener=opener)
+        match = ArtworkMatch("Season cover", "TVmaze",
+                             "https://static.tvmaze.com/original.jpg",
+                             preview_url="https://static.tvmaze.com/medium-missing.jpg")
+
+        path = provider.preview(self.library, match)
+
+        self.assertTrue(path)
+        self.assertEqual(opener.calls, [match.preview_url, match.image_url])
+        self.assertEqual(Path(path).suffix, ".png")
+        self.assertEqual(match.preview_error, "")
+        reader = QImageReader(path)
+        self.assertFalse(reader.read().isNull())
+
+    def test_provider_redirect_policy_allows_same_host_and_rejects_host_changes(self):
+        redirect = _SameHostRedirect()
+        request = Request("https://api.openverse.org/v1/images/test")
+        same_host = redirect.redirect_request(request, None, 302, "Found", {},
+                                              "https://api.openverse.org/v1/images/target")
+        other_host = redirect.redirect_request(request, None, 302, "Found", {},
+                                               "https://images.example/target")
+        self.assertIsNotNone(same_host)
+        self.assertIsNone(other_host)
 
     def _make_track(self):
         path = self.root / "song.wav"
@@ -160,6 +215,7 @@ class ArtworkProviderTests(unittest.TestCase):
         credit = self.library.artwork_credit(item=self.item)
         self.assertEqual(credit["creator"], "A Photographer")
         self.assertEqual(credit["license"], "CC0 1.0")
+        self.assertEqual(opener.requests[0].get_header("Accept"), "*/*")
 
         second, _ = self.library.import_file("game", self._make_game("Second.nes"))
         self.assertTrue(provider.apply(self.library, second, match))

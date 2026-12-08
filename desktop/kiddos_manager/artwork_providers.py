@@ -59,6 +59,7 @@ class ArtworkMatch:
     confident: bool = False
     preview_path: str = ""
     fallback_urls: tuple = ()
+    preview_error: str = ""
 
 
 def media_title_year(value):
@@ -95,6 +96,29 @@ def _safe_url(value):
             and not parsed.password and parsed.port in (None, 443))
 
 
+def _image_suffix(data):
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp"
+    return ""
+
+
+def _preview_failure(error):
+    message = str(error).casefold()
+    if "http 404" in message or "http 410" in message:
+        return "This image is no longer available. Try another result or search again."
+    if "http 406" in message:
+        return "The artwork provider cannot serve this preview. Try another result or choose a local image."
+    if "http 403" in message or "http 429" in message or "http 503" in message:
+        return "The artwork provider is temporarily unavailable. Try another result or search again."
+    if "could not be downloaded" in message or "search is unavailable" in message:
+        return "KiddOS could not reach this image. Check the connection or try another result."
+    return "KiddOS could not display this image. Try another result or choose a local image."
+
+
 class _ArchiveRedirect(HTTPRedirectHandler):
     """Follow CAA's redirect only to the Internet Archive, upgrading HTTP."""
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -108,15 +132,22 @@ class _ArchiveRedirect(HTTPRedirectHandler):
                                         parsed._replace(scheme="https").geturl())
 
 
-class _NoRedirect(HTTPRedirectHandler):
+class _SameHostRedirect(HTTPRedirectHandler):
+    """Allow HTTPS redirects only when the destination remains on the same host."""
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
+        source = urlparse(req.full_url)
+        target = urlparse(newurl)
+        if (target.scheme != "https" or target.username is not None or target.password is not None
+            or target.port not in (None, 443)
+            or (target.hostname or "").casefold() != (source.hostname or "").casefold()):
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 class ArtworkProviders:
     """Search public providers and cache validated artwork in the local library."""
     def __init__(self, opener=None, archive_opener=None):
-        self.direct = opener or build_opener(_NoRedirect())
+        self.direct = opener or build_opener(_SameHostRedirect())
         self.archive = archive_opener or build_opener(_ArchiveRedirect())
         self.musicbrainz_retry_at = 0.0
 
@@ -263,7 +294,7 @@ class ArtworkProviders:
                 "CC BY-SA (metadata)", "https://creativecommons.org/licenses/by-sa/",
                 "TVmaze show and season data", f"{show_name} · {premiered or 'year unknown'}"
                 + (" · season artwork" if season_image else " · show artwork"),
-                (show.get("image") or {}).get("medium") or image,
+                season_image or (show.get("image") or {}).get("medium") or image,
                 confident=exact and bool(premiered) and len([m for m in results
                     if isinstance(m, dict) and isinstance(m.get("show"), dict)
                     and normalize(m["show"].get("name", "")) == normalize(title)
@@ -377,7 +408,10 @@ class ArtworkProviders:
         if not allowed:
             raise ValueError("Artwork image host is not one of the selected providers.")
         opener = self.archive if archive else self.direct
-        request = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "image/*"})
+        # Openverse's image endpoint rejects image/* with HTTP 406 even when
+        # the resource is a valid JPEG. A wildcard lets the provider choose
+        # its image format; the byte signature below still rejects non-images.
+        request = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
         try:
             with opener.open(request, timeout=15) as response:
                 mime = (response.headers.get("Content-Type") or "").split(";", 1)[0].lower()
@@ -388,32 +422,59 @@ class ArtworkProviders:
             raise ValueError("Artwork image could not be downloaded. You can try another match.") from None
         if len(data) > limit:
             raise ValueError("Artwork image exceeded the download size limit.")
-        if not data or (mime and not mime.startswith("image/")):
+        if not data or (mime and not mime.startswith("image/") and mime != "application/octet-stream"):
             raise ValueError("Artwork provider did not return an image.")
+        if not _image_suffix(data):
+            raise ValueError("Artwork provider returned an unsupported image format.")
         return data
 
     @staticmethod
     def _validate_image(path):
         reader = QImageReader(str(path))
+        reader.setDecideFormatFromContent(True)
         size = reader.size()
         return size.isValid() and 0 < size.width() * size.height() <= 40_000_000 and reader.canRead()
 
     def preview(self, library, match):
         if match.preview_path and Path(match.preview_path).is_file():
+            match.preview_error = ""
             return match.preview_path
-        url = match.preview_url or match.image_url
-        try:
-            data = self._download(url, limit=MAX_PREVIEW,
-                                  archive=match.provider == "Cover Art Archive")
-        except ValueError:
-            return ""
-        path = library.temp / f"art-preview-{uuid4().hex}.img"
-        path.write_bytes(data)
-        if not self._validate_image(path):
-            path.unlink(missing_ok=True)
-            return ""
-        match.preview_path = str(path)
-        return str(path)
+        urls = list(dict.fromkeys(url for url in (match.preview_url, match.image_url) if url))
+        last_error = None
+        for url in urls:
+            raw_path = None
+            try:
+                data = self._download(url, limit=MAX_PREVIEW,
+                                      archive=match.provider == "Cover Art Archive")
+                suffix = _image_suffix(data)
+                raw_path = library.temp / f"art-preview-source-{uuid4().hex}{suffix}"
+                raw_path.write_bytes(data)
+                reader = QImageReader(str(raw_path))
+                reader.setDecideFormatFromContent(True)
+                reader.setAutoTransform(True)
+                size = reader.size()
+                if (not size.isValid() or size.width() * size.height() > 40_000_000
+                    or not reader.canRead()):
+                    raise ValueError("KiddOS could not decode this provider image.")
+                size.scale(QSize(1024, 1024), Qt.AspectRatioMode.KeepAspectRatio)
+                reader.setScaledSize(size)
+                image = reader.read()
+                if image.isNull():
+                    raise ValueError("KiddOS could not decode this provider image.")
+                preview = library.temp / f"art-preview-{uuid4().hex}.png"
+                if not image.save(str(preview), "PNG"):
+                    raise ValueError("KiddOS could not prepare this image preview.")
+                match.preview_path = str(preview)
+                match.preview_error = ""
+                return match.preview_path
+            except (OSError, ValueError) as error:
+                last_error = error
+            finally:
+                if raw_path is not None:
+                    raw_path.unlink(missing_ok=True)
+        match.preview_error = (_preview_failure(last_error) if last_error else
+                               "No artwork image was available to preview.")
+        return ""
 
     def apply(self, library, item_id, match, *, replace=False):
         if library.item(item_id)["artwork"] and not replace:
@@ -435,7 +496,8 @@ class ArtworkProviders:
             except ValueError as error:
                 last_error = error
                 continue
-            temporary = library.temp / f"art-acquire-{uuid4().hex}.img"
+            suffix = _image_suffix(data)
+            temporary = library.temp / f"art-acquire-{uuid4().hex}{suffix}"
             try:
                 temporary.write_bytes(data)
                 if not self._validate_image(temporary):

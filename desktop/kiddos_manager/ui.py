@@ -178,9 +178,11 @@ class ArtworkMatchDialog(QDialog):
                 self.preview.setPixmap(pixmap.scaled(self.preview.size(),
                     Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
             else:
-                self.preview.setText("Preview unavailable")
+                self.preview.setText(match.preview_error or
+                                      "KiddOS could not display this image. Try another result.")
         else:
-            self.preview.setText("Preview unavailable")
+            self.preview.setText(match.preview_error or
+                                  "KiddOS could not load this preview. Try another result or choose a local image.")
         detail = " · ".join(part for part in (match.provider, match.creator,
             match.license_name or "License not stated", match.page_url) if part)
         self.credit.setText(detail)
@@ -1798,10 +1800,15 @@ class MainWindow(QMainWindow):
                         continue
                     self.library.log("Artwork", f"{row['title']}: {error}")
                     return False
+            previewed, unavailable = [], []
             for match in matches:
                 if self.cancel_event.is_set():
                     return False
-                self.artwork_providers.preview(self.library, match)
+                if self.artwork_providers.preview(self.library, match):
+                    previewed.append(match)
+                else:
+                    unavailable.append(match)
+            matches = previewed + unavailable
             decision = {}
             completed = Event()
             self.artwork_prompt.emit((item_id, matches, decision, completed))
