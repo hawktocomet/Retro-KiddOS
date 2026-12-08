@@ -79,7 +79,9 @@ items.
 Schema v2, transactional v1 migration, backup verification, dynamic profile
 lifecycle, replacement history, registration retry, device dashboards, shared
 library workflows, preview gating, and cancellation are implemented on this
-branch. Automated interaction tests use actual Qt widgets with temporary
+branch `ux/dynamic-managed-devices-2026-12-08`. Implementation commit
+`dcf50fc` and this handoff's initial commit `fca69e4` are pushed to `origin`.
+Automated interaction tests use actual Qt widgets with temporary
 libraries and disposable regular directories. The full backend suite covers
 four-category preparation, export, incremental synchronization and recovery.
 ExFAT-specific integration remains a separate optional test requiring an
