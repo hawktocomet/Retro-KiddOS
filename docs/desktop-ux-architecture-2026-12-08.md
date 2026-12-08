@@ -1,0 +1,124 @@
+# KiddOS Media Manager UX architecture
+
+## Audit baseline
+
+The UX branch starts at `4077e8c`, following the validated exFAT publication fix
+and the Qt selection-refresh correction. Before the redesign, the desktop used
+PySide6, SQLite schema version 1, shared media/preparation services, and a
+transactional SyncEngine. The v1 `collection.device` and `card.device` columns
+stored household names such as Blue, Purple, and Green; `Library.assign` and
+registration rejected other names. The utility exposed separate engineering
+tabs. Its selection-refresh defect and Blue's empty-marker retry behavior were
+corrected and committed at the UX branch base before this architecture work.
+
+## Dynamic profile and card model
+
+- `managed_device.id` is a canonical UUID, independent of its editable name.
+  The profile also stores an optional validated accent, creation time, last
+  successful sync, and an archive timestamp.
+- `collection.device` and the active `card.device` store profile IDs. Featured
+  picks are one assigned, category-compatible item per device and category.
+- Fresh schema version 2 starts with no managed profiles. A version 1 database
+  is mapped from the distinct device keys already present in its collection,
+  card, and related device-key tables. A truly empty v1 database remains empty.
+- The migration runs under one SQLite write transaction with deferred foreign
+  key checks. Before changing a real v1 library, SQLite's backup API creates a
+  unique same-library backup; the backup is checked with `integrity_check` and
+  `user_version` before the migration proceeds. Existing card identity,
+  volume token, accepted manifest, collection rows, activity, preferences,
+  transaction body, and intent rows are retained. The owner library is not used
+  by development or automated tests.
+- Card replacement is explicit. The old active registration and manifest are
+  retained in card history; an in-flight transaction blocks replacement. A
+  replacement gets a new identity and the device's existing collection. Profile
+  removal archives the profile so card reservations, assignments, and recovery
+  evidence remain recoverable. It never edits the card or shared assets.
+- Device names are unique for clarity but never serve as a database key. Accent
+  colors are optional and validated. Archived names remain reserved to avoid
+  ambiguous restore behavior. Shared source media and prepared assets are
+  deleted only when no library record references the prepared output or art;
+  original sources remain in their original folders.
+
+## Card registration and refresh
+
+Volume tokens and hardware bindings remain the identity inputs; labels,
+mountpoints, letters, and capacities are presentation or diagnostic values
+only. Discovery recognizes a card only when the registered token and on-card
+UUID marker agree and exactly one candidate matches. Existing reservation rows
+with a missing marker and an empty accepted manifest remain eligible for the
+explicit retry path. New compatible unregistered cards are presented as a
+registration action. Every refresh captures `(token, binding, marker)` before
+model rebuild and restores selection only if that exact single candidate still
+exists. Device changes intentionally clear that selection. `QSignalBlocker`
+prevents model rebuilds from being interpreted as user choice.
+
+## Desktop navigation
+
+The primary navigation is Overview, My Devices, Shared Library, Activity, and
+Settings. Overview and My Devices use a scrolling, data-driven device list, with
+a first-run welcome state and Add Device action. A device dashboard shows
+connection, storage, pending sync, last sync, and Games, Movies, Music, and TV
+Shows cards, including featured content and direct add/browse actions. Shared
+Library stays available without a device. Its category filter exposes games,
+movies, music tracks/playlists, and TV episodes/seasons. Music and TV container
+creation follows the current category; a newly created playlist or season is
+opened immediately for ordering. Shared assignments are chosen by device name
+and preserve one media asset across collections.
+
+Card selection restores only when the token, hardware binding, and marker are
+unchanged. It clears on removal or identity change. A registered card must have
+one exact marker match before preview or sync is enabled. Recovery, removal,
+replacement, and card-registration actions are gated by the matching device and
+card state. Import, preparation, and sync run outside the UI thread; cancel
+stops preparation at a process boundary and sync at a recoverable transaction
+boundary. The GUI reports a stopped import while retaining already imported
+items.
+
+## Current implementation and evidence
+
+Schema v2, transactional v1 migration, backup verification, dynamic profile
+lifecycle, replacement history, registration retry, device dashboards, shared
+library workflows, preview gating, and cancellation are implemented on this
+branch. Automated interaction tests use actual Qt widgets with temporary
+libraries and disposable regular directories. The full backend suite covers
+four-category preparation, export, incremental synchronization and recovery.
+ExFAT-specific integration remains a separate optional test requiring an
+explicit disposable loop image and mount; physical media acceptance has not
+been performed as part of this UX work. Windows packaging and GUI acceptance
+remain unverified.
+
+The full suite ran 51 tests: 47 passed and 4 were skipped for optional exFAT
+mount setup, Windows junction behavior, or the opt-in large transfer. The Qt
+widgets themselves exercised registration, profile lifecycle, all four
+categories, shared-content removal, card replacement, duplicate protection,
+cancellation, and sync recovery. Synthetic screenshots from the actual Qt
+windows and dialogs are retained in ignored output at
+`build/ux-acceptance/screenshots/`.
+
+## Visual rationale and limits
+
+A persistent sidebar keeps the main destinations visible. The device dashboard
+repeats the handheld's four content categories and makes featured content,
+collection counts, connection, and storage legible together. Artwork leads
+content browsing while titles and preparation status remain readable. Accent
+colors identify profiles without tying them to a particular household or
+fixed device count. Recovery details stay available from the device's sync
+view when needed.
+
+The desktop workflows are now exercised visually at 1180 by 780 pixels with
+synthetic artwork and media. Windows DPI behavior and native appearance have
+not been qualified. The current branch has not been run against a disposable
+exFAT loop mount, and no physical owner media acceptance has been performed.
+The provisioning entry point still opens CLI guidance rather than a graphical
+destructive setup wizard. These are remaining release gates, not claims of
+physical acceptance.
+
+## Preserved boundaries
+
+The KiddOS catalog and slot contracts, four fixed handheld categories,
+preparation profile, no-overwrite publication, card identity checks, accepted
+manifests, interrupted-sync recovery, unowned files, saves, preferences,
+Windows adapter, and provisioning CLI remain unchanged in purpose. Ordinary
+sync never formats a card or enters its STORAGE partition. Provisioning remains
+a separate privileged CLI workflow until its integration can be completed and
+qualified safely.

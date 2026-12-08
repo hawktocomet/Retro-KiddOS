@@ -3,6 +3,12 @@
 The December 7 owner authorization and factory integration status are
 tracked in the [factory image handoff](FACTORY-IMAGE.md).
 
+**Desktop UX follow-up — December 8:** the current Arch source now has dynamic
+managed-device profiles and a parent-oriented Qt redesign. Its migration,
+verification, Windows limits, and physical acceptance status are recorded in
+the [desktop UX handoff](../desktop-ux-architecture-2026-12-08.md). The Windows
+package listed in this historical handoff predates that redesign.
+
 **Result: Windows personal release candidate built, tested and pushed; factory provisioning repair built on Arch.** The accepted handheld runtime source, firmware and device binaries received no changes. The provisioning repair and native image construction are complete. The new factory image has not been flashed; physical first boot, SD synchronization, playback and rollout remain open. No device was deployed.
 
 The latest factory candidate is documented in [factory image integration](FACTORY-IMAGE.md). Its raw image is `build/factory-release/20261207-provisioning-repair/kiddos-christmas-2026.img` (SHA-256 `4c0b640426c929f9199ce9a5a1094045180b3dd5a5ff72968d1e6101ddf93be1`); the compressed image is beside it (SHA-256 `aee8764f45d5f364e301ffcc773b8e9c41fe35816fafcacccaf7816cca2198fc`). Checksums and image-structure checks passed. The production initializer passed simulated interrupted-copy, retry, runtime-inventory, settings-preservation, resize-gating and wireless-policy tests. Physical bootability is not established.

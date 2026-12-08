@@ -5,7 +5,15 @@
 **Historical status at Phase 4.5 closeout:** Product and configuration contract finalized; desktop utility is
 not implemented. Phase 4.5 is physically accepted and frozen. Phase 5 has not
 started and requires explicit owner authorization.
-**Updated:** December 6, 2026
+
+**Desktop UX follow-up — December 8, 2026:** the owner authorized a desktop
+Media Manager redesign before physical media acceptance. Dynamic device
+profiles, the database migration, current Qt workflows, testing, and remaining
+acceptance gates are documented in the
+[desktop UX architecture handoff](desktop-ux-architecture-2026-12-08.md). This
+work does not change handheld UI, OS, firmware, or the approved media contract.
+
+**Updated:** December 8, 2026
 **Depends on:** Accepted Phase 4.25 Parent Center simplification, accepted
 Phase 4.5 music/Pocket Mode baseline, and
 [SD Card Data Contract v1](SD-CARD-DATA-CONTRACT-v1.md)
