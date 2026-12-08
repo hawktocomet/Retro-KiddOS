@@ -53,6 +53,21 @@ def storage_default_test() -> None:
             raise AssertionError("stock resize marker was accepted in prebuilt STORAGE")
 
 
+def boot_config_test() -> None:
+    fixture_dir = SCRIPT.parent / "tests/fixtures"
+    original = (fixture_dir / "rk3326-rppocket_v6_0-linux.dtb.stock.conf").read_bytes()
+    expected = (fixture_dir / "rk3326-rppocket_v6_0-linux.dtb.nosplash.conf").read_bytes()
+    changed = BUILDER.with_nosplash(original)
+    require(changed.count(b"nosplash") == 1, "boot config lacks the single nosplash argument")
+    require(changed == expected, "nosplash changed more than the selected APPEND line")
+    try:
+        BUILDER.with_nosplash(original.replace(b" quiet", b" nofsck"))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("boot config disabled filesystem integrity checks")
+
+
 def test() -> None:
     BUILDER.geometry_check()
     require(BUILDER.CARD_BYTES == 7_948_206_080, "fixed card capacity changed")
@@ -64,9 +79,21 @@ def test() -> None:
             "GAMES geometry changed")
     require(BUILDER.GAMES_GUID == "2d5d765b-f0b0-4b5d-8e49-2dd77c6d5e5f",
             "GAMES exFAT volume GUID changed")
+    require(BUILDER.EXPECTED["kernel"] ==
+            "3d93a7e8a2bd3e5b5a378ec8e0fcb841a85e9af1f95f62307bf41dc6629329be",
+            "byte-for-byte stock KERNEL pin changed")
+    require("orphan_file" not in BUILDER.STORAGE_EXT4_FEATURES and
+            "64bit" not in BUILDER.STORAGE_EXT4_FEATURES and
+            "metadata_csum_seed" not in BUILDER.STORAGE_EXT4_FEATURES,
+            "STORAGE enables a feature absent from the retained stock-checker baseline")
     storage_default_test()
+    boot_config_test()
 
     source = SCRIPT.read_text(encoding="utf-8")
+    require("patch_initramfs" not in source and "INITRAMFS_OFFSET" not in source,
+            "active factory builder still repacks the stock initramfs")
+    require('"-O", "^orphan_file,^64bit,^metadata_csum_seed"' in source,
+            "ext4 formatter does not disable checker-incompatible features")
     for unit in ("fs-resize.service", "fs-resize.target", "userconfig.service",
                  "usercache.service", "amberelec.target", "amberelec-autostart.service",
                  "emustation.service", "webui.service"):

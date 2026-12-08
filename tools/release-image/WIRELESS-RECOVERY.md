@@ -21,11 +21,19 @@ kernel-module source build: the exact stock `.config`, generated headers and
 ## Boot selection
 
 The image packages a selector required by stock `kernel-overlays.service`.
-It runs before the native overlay merge, chooses at most one overlay for that
-boot, and the consumer records the selected overlay before module loading.
-KiddOS never unloads or replaces a live wireless module. The initial vendor
-storage-resize boot remains on stock; seeding arms `desired=aircrack` for the
-next boot.
+It runs before the native overlay merge and chooses at most one overlay for
+that boot. A separate consumer records the applied selection after KiddOS
+target activation. KiddOS never unloads or replaces a live wireless module.
+The initial vendor storage-resize boot remains on stock; seeding arms
+`desired=aircrack` for the next boot.
+
+The boot guard still syncs its attempt and newly generated selector before
+overlay merge. The consumer's log and move into `consumed/` are diagnostic
+bookkeeping; the selector is regenerated on every boot and stale selectors
+are removed by the guard. It runs after KiddOS target activation with a
+five-second bound, outside the Home and module/udev startup path. Health,
+unclean-failure fallback, and orderly clean shutdown durability syncs remain
+in place.
 
 The health timer checks driver version/hash/path, USB binding, `wlan0` and
 `p2p0`, SSH, ConnMan, and KiddOS UI/hardware services. Three consecutive core

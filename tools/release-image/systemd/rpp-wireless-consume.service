@@ -1,15 +1,13 @@
 [Unit]
-Description=Consume the one-boot wireless selector before module autoload
-DefaultDependencies=no
+Description=Record wireless selector outside the KiddOS startup barrier
 Requires=kernel-overlays.service
 RequiresMountsFor=/storage
-After=kernel-overlays.service storage.mount
-Before=systemd-modules-load.service systemd-udev-trigger.service systemd-udevd.service
+After=kernel-overlays.service systemd-modules-load.service systemd-udev-trigger.service storage.mount kiddos.target
 
 [Service]
 Type=oneshot
 ExecStart=/bin/sh /usr/share/kiddos-release/wireless/consume-overlay.sh
-TimeoutStartSec=20s
+TimeoutStartSec=5s
 
 [Install]
-WantedBy=sysinit.target
+WantedBy=kiddos.target

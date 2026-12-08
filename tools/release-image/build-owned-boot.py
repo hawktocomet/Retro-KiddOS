@@ -18,7 +18,6 @@ import sys
 import tempfile
 import time
 import uuid
-import zlib
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -61,6 +60,7 @@ DISK_ID = 0xC2D0771B
 
 EXPECTED = {
     "stock": "5239be9be3de5fe0cb41451de4ae478acb574f2e9e96420b3e956127e5504acd",
+    "kernel": "3d93a7e8a2bd3e5b5a378ec8e0fcb841a85e9af1f95f62307bf41dc6629329be",
     "aircrack": "2c151d52a9cf120653cdd04e58cacaa497f5ce0c12cda22714771f4948d136cf",
     "dtb": "72a9e2edb56ddf5f1fb9d96c67278597683b1a5944fbdfa9462f0c3cfd1bd782",
     "ui": "4115713ab5a4c1615a522e76aee88b3f97da59bf6caea37fd99a40f664970cc1",
@@ -70,7 +70,11 @@ AIRCRACK_VERSION = "v5.3.9_28540.20180627"
 AIRCRACK_SRCVERSION = "533BB7E5866E52F63B9ACCB"
 KERNEL_RELEASE = "4.4.189"
 DTB_NAME = "rk3326-rppocket_v6_0-linux.dtb"
-INITRAMFS_OFFSET = 12539608
+STORAGE_EXT4_FEATURES = frozenset({
+    "has_journal", "ext_attr", "resize_inode", "dir_index", "filetype",
+    "extent", "flex_bg", "sparse_super", "large_file", "huge_file",
+    "dir_nlink", "extra_isize", "metadata_csum",
+})
 
 
 def run(args: list[str], *, env: dict[str, str] | None = None,
@@ -128,7 +132,7 @@ def require_tools() -> None:
         "e2fsck", "fsck.vfat", "fsck.exfat", "dump.exfat", "debugfs",
         "fakeroot", "modinfo", "readelf", "rsync", "systemd-analyze",
         "normalize-fat-timestamps.py", "magick", "file", "gzip", "dd",
-        "cpio", "udisksctl", "losetup", "findmnt", "exfatlabel",
+        "udisksctl", "losetup", "findmnt", "exfatlabel",
     )
     for tool in tools:
         if tool == "normalize-fat-timestamps.py":
@@ -591,6 +595,7 @@ def prepare_rootfs(rootfs: Path, storage: Path, games: Path,
     for unit in (
         "kiddos-runtime-integrity.service", "kiddos-hardware.service",
         "kiddos-home.service", "kiddos-wifi-policy.service",
+        "rpp-wireless-consume.service",
         "kiddos-storage-sync.service",
         "rpp-wireless-health.timer", "rpp-wireless-clean-shutdown.service",
         "tmp-assets.mount", "tmp-cores.mount", "tmp-database.mount",
@@ -603,7 +608,9 @@ def prepare_rootfs(rootfs: Path, storage: Path, games: Path,
         path = sysinit / unit
         if path.is_symlink() or path.exists():
             path.unlink()
-    unit_link(rootfs, "sysinit.target.wants", "rpp-wireless-consume.service")
+    consume_sysinit_link = rootfs / "usr/lib/systemd/system/sysinit.target.wants/"
+    consume_sysinit_link /= "rpp-wireless-consume.service"
+    consume_sysinit_link.unlink(missing_ok=True)
     unit_link(rootfs, "sysinit.target.wants", "kiddos-boot-diagnostics.service")
     unit_link(rootfs, "sysinit.target.wants", "kiddos-journal-storage.service")
     unit_link(rootfs, "sysinit.target.wants", "kiddos-boot-diagnostics.timer")
@@ -854,6 +861,7 @@ def prepare_filesystems(rootfs: Path, storage: Path, games: Path,
         run([
             "fakeroot", "-i", state, "--", "mkfs.ext4", "-F", "-q",
             "-b", "4096", "-L", STORAGE_LABEL, "-U", STORAGE_UUID,
+            "-O", "^orphan_file,^64bit,^metadata_csum_seed",
             "-E", "lazy_itable_init=0,lazy_journal_init=0,hash_seed=00000000-0000-0000-0000-000000000001",
             "-d", storage, storage_raw,
         ], env=env)
@@ -1067,12 +1075,28 @@ def verify_games_inventory(games_raw: Path, games_tree: Path, build: Path) -> No
         raise ValueError("temporary exFAT volume label remains in the production GAMES filesystem")
 
 
+def with_nosplash(config: bytes) -> bytes:
+    lines = config.splitlines(keepends=True)
+    indexes = [index for index, line in enumerate(lines) if line.startswith(b"  APPEND ")]
+    if len(indexes) != 1:
+        raise ValueError(f"expected one extlinux APPEND line, found {len(indexes)}")
+    index = indexes[0]
+    if b"nofsck" in lines[index].split():
+        raise ValueError("selected extlinux config disables filesystem integrity checking")
+    if b"nosplash" in lines[index].split():
+        raise ValueError("selected extlinux config already contains nosplash")
+    ending = b"\r\n" if lines[index].endswith(b"\r\n") else \
+        b"\n" if lines[index].endswith(b"\n") else b""
+    body = lines[index][:-len(ending)] if ending else lines[index]
+    lines[index] = body + b" nosplash" + ending
+    return b"".join(lines)
+
+
 def check_boot_config(image: Path, stock: Path, build: Path,
                       mtools_config: Path, branding: Path) -> dict[str, str]:
     entries = (
         "rppocket-uboot.dtb", "boot.ini",
         "extlinux/extlinux.conf", "extlinux/rppocket-uboot.dtb.conf",
-        f"extlinux/{DTB_NAME}.conf",
     )
     for name in entries:
         out = build / "boot-file"
@@ -1085,6 +1109,15 @@ def check_boot_config(image: Path, stock: Path, build: Path,
                    {"b": (stock, SYSTEM_OFFSET)})
         if out.read_bytes() != old.read_bytes():
             raise ValueError(f"boot configuration or stock kernel changed: {name}")
+    selected_config = f"extlinux/{DTB_NAME}.conf"
+    final_config = build / "boot-selected.conf"
+    stock_config = build / "stock-boot-selected.conf"
+    mtools_run(["mcopy", f"a:{selected_config}", final_config], mtools_config,
+               {"a": (image, SYSTEM_OFFSET)})
+    mtools_run(["mcopy", f"b:{selected_config}", stock_config], mtools_config,
+               {"b": (stock, SYSTEM_OFFSET)})
+    if final_config.read_bytes() != with_nosplash(stock_config.read_bytes()):
+        raise ValueError("selected extlinux config differs from stock by more than nosplash")
     actual_dtb = build / "accepted-dtb"
     mtools_run(["mcopy", f"a:{DTB_NAME}", actual_dtb], mtools_config,
                {"a": (image, SYSTEM_OFFSET)})
@@ -1098,28 +1131,25 @@ def check_boot_config(image: Path, stock: Path, build: Path,
                    {"b" if image_path == stock else "a": (image_path, SYSTEM_OFFSET)})
     original_bytes = original_kernel.read_bytes()
     final_bytes = final_kernel.read_bytes()
-    if final_bytes[:INITRAMFS_OFFSET] != original_bytes[:INITRAMFS_OFFSET]:
-        raise ValueError("the accepted Linux kernel executable prefix changed")
-    if len(final_bytes) < INITRAMFS_OFFSET or len(final_bytes) > len(original_bytes) + 2 * 1024 * 1024:
-        raise ValueError("repacked kernel/initramfs size is outside the audited range")
+    require_hash(original_kernel, "kernel")
+    if final_bytes != original_bytes:
+        raise ValueError("installed KERNEL is not byte-for-byte identical to the verified stock KERNEL")
     kernel_md5 = mtools_run(["mtype", "a:KERNEL.md5"], mtools_config,
                             {"a": (image, SYSTEM_OFFSET)}, capture=True).strip()
     expected_kernel_md5 = hashlib.md5(final_bytes).hexdigest() + "  target/KERNEL"
     if kernel_md5 != expected_kernel_md5:
-        raise ValueError("KERNEL.md5 does not match the installed repacked kernel")
+        raise ValueError("KERNEL.md5 does not match the installed stock KERNEL")
     logo = build / "boot-logo.bmp"
     mtools_run(["mcopy", "a:logo.bmp", logo], mtools_config,
                {"a": (image, SYSTEM_OFFSET)})
     if logo.read_bytes() != (branding / "kiddos-boot-logo-720.bmp").read_bytes():
         raise ValueError("FAT bootloader logo differs from generated KiddOS branding")
     for name in ("extlinux/extlinux.conf", f"extlinux/{DTB_NAME}.conf"):
-        contents = (build / "boot-file").read_bytes() if name == f"extlinux/{DTB_NAME}.conf" else None
-        if contents is None:
-            path = build / "boot-file"
-            path.unlink(missing_ok=True)
-            mtools_run(["mcopy", f"a:{name}", path], mtools_config,
-                       {"a": (image, SYSTEM_OFFSET)})
-            contents = path.read_bytes()
+        path = build / "boot-file"
+        path.unlink(missing_ok=True)
+        mtools_run(["mcopy", f"a:{name}", path], mtools_config,
+                   {"a": (image, SYSTEM_OFFSET)})
+        contents = path.read_bytes()
         text_contents = contents.decode("utf-8", errors="replace")
         if f"boot=UUID={BOOT_UUID}" not in text_contents or \
                 f"disk=UUID={STORAGE_UUID}" not in text_contents:
@@ -1148,160 +1178,22 @@ def check_boot_config(image: Path, stock: Path, build: Path,
             raise ValueError(f"unrelated boot file changed: {name}")
     return {
         "kernel": sha256(final_kernel),
-        "kernel_prefix": hashlib.sha256(final_bytes[:INITRAMFS_OFFSET]).hexdigest(),
         "system": sha256(system),
     }
 
 
-def patch_initramfs(kernel_path: Path, branding: Path, work: Path) -> dict[str, str]:
-    """Add a bounded FAT fallback for STORAGE mount failures and 720p branding.
-
-    The Linux kernel executable bytes and bootloader are retained verbatim. Only
-    the appended gzip-compressed cpio initramfs is unpacked and repacked.
-    """
-    original = kernel_path.read_bytes()
-    if len(original) <= INITRAMFS_OFFSET or original[INITRAMFS_OFFSET:INITRAMFS_OFFSET + 3] != b"\x1f\x8b\x08":
-        raise ValueError("pinned kernel no longer has the audited appended gzip initramfs offset")
-    decompressor = zlib.decompressobj(16 + zlib.MAX_WBITS)
-    archive = decompressor.decompress(original[INITRAMFS_OFFSET:])
-    if not decompressor.eof or not archive.startswith(b"070701") or not decompressor.unused_data:
-        raise ValueError("pinned appended initramfs format differs from the audited gzip/cpio layout")
-    suffix = decompressor.unused_data
-    archive_path = work / "initramfs.stock.cpio"
-    archive_path.write_bytes(archive)
-    tree = work / "initramfs-tree"
-    tree.mkdir()
-    run([
-        "fakeroot", "--", "bash", "-c",
-        'set -e; cd "$1"; cpio -idm --no-absolute-filenames < "$2"',
-        "_", tree, archive_path,
-    ])
-    init = tree / "init"
-    data = init.read_text(encoding="utf-8")
-    marker = "error() {\n"
-    if data.count(marker) != 1:
-        raise ValueError("audited initramfs error handler changed; refusing a blind patch")
-    fallback = r'''save_storage_failure_diagnostics() {
-  [ "$BOOT_STEP" = "mount_storage" ] || return 0
-  /usr/bin/busybox mount -o remount,rw /flash >/dev/null 2>&1 || return 0
-  /usr/bin/busybox mkdir -p /flash/KIDDOS-DIAGNOSTICS >/dev/null 2>&1 || {
-    /usr/bin/busybox mount -o remount,ro /flash >/dev/null 2>&1
-    return 0
-  }
-  local temp=/tmp/kiddos-initramfs-failure.log
-  {
-    echo "KiddOS initramfs STORAGE mount failure"
-    echo "boot_id=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"
-    echo "boot_step=$BOOT_STEP error=$2"
-    echo "--- initramfs log tail ---"
-    /usr/bin/busybox tail -c 24576 /dev/init.log 2>/dev/null | /usr/bin/busybox sed -r 's/([Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Pp][Hh][Rr][Aa][Ss][Ee]|[Pp][Ss][Kk]|[Tt][Oo][Kk][Ee][Nn]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][[:space:]_-]*[Kk][Ee][Yy])([[:space:]]*[:=][[:space:]]*).*/\1\2[REDACTED]/g'
-    echo "--- kernel log tail ---"
-    /usr/bin/busybox dmesg 2>/dev/null | /usr/bin/busybox tail -n 48 | /usr/bin/busybox sed -r 's/([Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Pp][Hh][Rr][Aa][Ss][Ee]|[Pp][Ss][Kk]|[Tt][Oo][Kk][Ee][Nn]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][[:space:]_-]*[Kk][Ee][Yy])([[:space:]]*[:=][[:space:]]*).*/\1\2[REDACTED]/g'
-  } > "$temp"
-  /usr/bin/busybox mv -f /flash/KIDDOS-DIAGNOSTICS/initramfs-failure.log /flash/KIDDOS-DIAGNOSTICS/initramfs-failure.log.1 2>/dev/null
-  /usr/bin/busybox cp "$temp" /flash/KIDDOS-DIAGNOSTICS/initramfs-failure.log 2>/dev/null
-  /usr/bin/busybox chmod 600 /flash/KIDDOS-DIAGNOSTICS/initramfs-failure.log 2>/dev/null
-  /usr/bin/busybox sync
-  /usr/bin/busybox mount -o remount,ro /flash >/dev/null 2>&1
-}
-
-'''
-    data = data.replace(marker, fallback + marker, 1)
-    call_marker = '  echo "*** Error in $BOOT_STEP: $1: $2 ***" >&2\n'
-    if data.count(call_marker) != 1:
-        raise ValueError("audited initramfs error message changed; refusing a blind patch")
-    data = data.replace(
-        call_marker,
-        call_marker + '  save_storage_failure_diagnostics "$1" "$2"\n',
-        1,
-    )
-    resize_replacements = (
-        ('if [ -e "/dev/${DEV}" ] && [ ! -e "/storage/.please_resize_me" ]\n',
-         'if [ -e "/dev/${DEV}" ]\n'),
-        ('if [ -d "/storage/.update" ] && [ ! -e "/storage/.please_resize_me" ]\n',
-         'if [ -d "/storage/.update" ]\n'),
-        ('if [ $? == "0" ] && [ ! -e "/storage/.please_resize_me" ]\n',
-         'if [ $? == "0" ]\n'),
-        ('if [ -f /sysroot/storage/.please_resize_me ]; then\n'
-         '  INIT_UNIT="--unit=fs-resize.target"\n'
-         'elif [ -f /sysroot/storage/.cache/reset_oe -o -f /sysroot/storage/.cache/reset_xbmc ]; then\n',
-         'if [ -f /sysroot/storage/.cache/reset_oe -o -f /sysroot/storage/.cache/reset_xbmc ]; then\n'),
-    )
-    for old, new in resize_replacements:
-        if data.count(old) != 1:
-            raise ValueError("audited initramfs resize-marker flow changed; refusing a blind patch")
-        data = data.replace(old, new, 1)
-    games_mount = "mount /dev/${DEV} /storage/roms >/dev/null 2>&1"
-    if data.count(games_mount) != 1:
-        raise ValueError("audited initramfs GAMES mount command changed; refusing a blind patch")
-    data = data.replace(
-        games_mount,
-        "mount -o exec /dev/${DEV} /storage/roms >/dev/null 2>&1",
-        1,
-    )
-    if ".please_resize_me" in data or "fs-resize.target" in data:
-        raise ValueError("stock resize-marker behavior remains in the active initramfs")
-    init.write_text(data, encoding="utf-8")
-    splash = tree / "splash/splash-720.png"
-    splash.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(branding / "kiddos-boot-logo-720.png", splash)
-    splash.chmod(0o644)
-    splash_640 = tree / "splash/splash-640.png"
-    shutil.copyfile(branding / "kiddos-boot-logo-640x480.png", splash_640)
-    splash_640.chmod(0o644)
-    for path in [tree, *tree.rglob("*")]:
-        try:
-            info = path.lstat()
-            if stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode):
-                os.utime(path, (SOURCE_DATE_EPOCH, SOURCE_DATE_EPOCH), follow_symlinks=False)
-        except (NotImplementedError, OSError):
-            # Some platforms do not permit setting symlink timestamps. The
-            # pinned source archive retains those entries' fixed source times.
-            pass
-    run(["sh", "-n", init])
-
-    # Repack under fakeroot so /dev/console and all archive metadata survive.
-    repacked = work / "initramfs.kiddos.cpio"
-    run([
-        "fakeroot", "--", "bash", "-c",
-        'set -euo pipefail; cd "$1"; find . -print0 | LC_ALL=C sort -z | '
-        'cpio --null -o -H newc --owner=0:0 > "$2"',
-        "_", tree, repacked,
-    ])
-    repacked_bytes = repacked.read_bytes()
-    if not repacked_bytes.startswith(b"070701"):
-        raise ValueError("repacked initramfs is not a newc cpio archive")
-    compressed = gzip.compress(repacked_bytes, compresslevel=9, mtime=0)
-    compressed_path = work / "initramfs.kiddos.gz"
-    compressed_path.write_bytes(compressed)
-    run(["gzip", "-t", "--", compressed_path])
-    kernel_path.write_bytes(original[:INITRAMFS_OFFSET] + compressed + suffix)
-    rebuilt = kernel_path.read_bytes()
-    if rebuilt[:INITRAMFS_OFFSET] != original[:INITRAMFS_OFFSET]:
-        raise ValueError("Linux kernel prefix changed while rebuilding the appended initramfs")
-    check = zlib.decompressobj(16 + zlib.MAX_WBITS)
-    extracted = check.decompress(rebuilt[INITRAMFS_OFFSET:])
-    if not check.eof or extracted != repacked_bytes or check.unused_data != suffix:
-        raise ValueError("repacked initramfs did not round-trip exactly")
-    test_archive = work / "initramfs.verify.cpio"
-    test_archive.write_bytes(extracted)
-    listing_result = subprocess.run(
-        ["cpio", "-it", "--quiet"], input=repacked_bytes,
-        check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-    )
-    listing = listing_result.stdout.decode("utf-8", errors="replace").splitlines()
-    required_paths = {"init", "dev/console", "splash/splash-640.png", "splash/splash-720.png"}
-    if not required_paths.issubset(set(listing)):
-        raise ValueError(f"repacked initramfs lacks required entries: {required_paths - set(listing)}")
-    if len(extracted) > 16 * 1024 * 1024:
-        raise ValueError("repacked initramfs archive exceeds the audited compatibility bound")
-    return {
-        "kernel_sha256": sha256(kernel_path),
-        "kernel_prefix_sha256": hashlib.sha256(original[:INITRAMFS_OFFSET]).hexdigest(),
-        "initramfs_sha256": hashlib.sha256(repacked_bytes).hexdigest(),
-        "initramfs_bytes": str(len(repacked_bytes)),
-        "initramfs_suffix_bytes": str(len(suffix)),
-    }
+def verify_ext4_features(storage_raw: Path) -> None:
+    report = run(["dumpe2fs", "-h", storage_raw], capture=True)
+    match = re.search(r"^Filesystem features:\s*(.+)$", report, re.MULTILINE)
+    if match is None:
+        raise ValueError("STORAGE ext4 feature inventory is missing")
+    actual = frozenset(match.group(1).split())
+    if actual != STORAGE_EXT4_FEATURES:
+        raise ValueError(
+            "STORAGE ext4 features differ from the retained stock checker baseline: "
+            f"unexpected={sorted(actual - STORAGE_EXT4_FEATURES)} "
+            f"missing={sorted(STORAGE_EXT4_FEATURES - actual)}"
+        )
 
 
 def verify_filesystem_metadata(storage_raw: Path, games_raw: Path) -> tuple[str, str]:
@@ -1312,6 +1204,7 @@ def verify_filesystem_metadata(storage_raw: Path, games_raw: Path) -> tuple[str,
     if (storage_values.get("TYPE"), storage_values.get("LABEL"), storage_values.get("UUID")) != \
             ("ext4", STORAGE_LABEL, STORAGE_UUID):
         raise ValueError(f"STORAGE UUID/label/type mismatch: {storage_values}")
+    verify_ext4_features(storage_raw)
     if (games_values.get("TYPE"), games_values.get("LABEL")) != ("exfat", GAMES_LABEL):
         raise ValueError(f"GAMES GUID/label/type mismatch: {games_values}")
     if re.fullmatch(r"[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}", games_values.get("UUID", "")) is None:
@@ -1384,12 +1277,16 @@ def verify_systemd_inventory(rootfs: Path) -> None:
             raise ValueError(f"stock startup unit remains in the generated SYSTEM: {removed}")
     sysinit_wants = rootfs / "usr/lib/systemd/system/sysinit.target.wants"
     for required in ("kiddos-boot-diagnostics.service", "kiddos-boot-diagnostics.timer",
-                    "kiddos-journal-storage.service", "rpp-wireless-consume.service"):
+                    "kiddos-journal-storage.service"):
         if not (sysinit_wants / required).is_symlink():
             raise ValueError(f"early KiddOS service is not enabled: {required}")
+    if (sysinit_wants / "rpp-wireless-consume.service").exists():
+        raise ValueError("wireless diagnostic recorder must not gate early initialization")
     target_wants = rootfs / "usr/lib/systemd/system/kiddos.target.wants"
     if (target_wants / "kiddos-boot-diagnostics.service").exists():
         raise ValueError("early diagnostics must be independent of the KiddOS target")
+    if not (target_wants / "rpp-wireless-consume.service").is_symlink():
+        raise ValueError("wireless diagnostic recorder is not deferred until KiddOS startup")
     if (rootfs / "storage/.please_resize_me").exists():
         raise ValueError("stock resize marker exists in SYSTEM")
     if any((rootfs / "usr/lib/systemd/system/multi-user.target.wants" / name).exists()
@@ -1449,6 +1346,7 @@ def validate_assembled_storage(image: Path, build: Path) -> None:
     storage_final = build / "STORAGE.final.ext4"
     extract_partition(image, storage_final, P2_START, P2_SIZE)
     run(["e2fsck", "-fn", storage_final])
+    verify_ext4_features(storage_final)
     values = dict(
         line.split("=", 1) for line in run(
             ["blkid", "-p", "-o", "export", storage_final], capture=True
@@ -1493,8 +1391,7 @@ def validate_assembled_storage(image: Path, build: Path) -> None:
         raise ValueError("assembled STORAGE diagnostics directory has unsafe ownership or permissions")
 
 
-def validate_assembled_diagnostics(system_root: Path, storage_final: Path,
-                                   initramfs_tree: Path) -> list[str]:
+def validate_assembled_diagnostics(system_root: Path, storage_final: Path) -> list[str]:
     units = system_root / "usr/lib/systemd/system"
     sysinit = units / "sysinit.target.wants"
     target = units / "kiddos.target.wants"
@@ -1541,25 +1438,16 @@ def validate_assembled_diagnostics(system_root: Path, storage_final: Path,
     for label, content in expected_state.items():
         if content not in code.read_text(encoding="utf-8"):
             raise ValueError(f"assembled diagnostic code lacks {label}")
-    init = initramfs_tree / "init"
-    init_text = init.read_text(encoding="utf-8")
-    for content in (
-        "save_storage_failure_diagnostics", "/flash/KIDDOS-DIAGNOSTICS",
-        "mount -o remount,rw /flash", "tail -c 24576 /dev/init.log",
-        "tail -n 48", "busybox sync", "mount -o exec /dev/${DEV} /storage/roms",
-    ):
-        if content not in init_text:
-            raise ValueError(f"assembled initramfs diagnostic/runtime behavior is missing: {content}")
     storage_meta, _, _ = debugfs_read(storage_final, "stat /.kiddos-diagnostics")
     if "Mode:  0700" not in storage_meta or not debugfs_root_owned(storage_meta):
         raise ValueError("assembled diagnostic destination is not private and root-owned")
     return [
         "PASS: early sysinit diagnostic and snapshot units exist in assembled SYSTEM and do not require KiddOS Home or STORAGE.",
-        "PASS: boot-start record includes kernel ring buffer, initramfs log, and early systemd journal; later snapshots include failures, jobs, mount status, hardware readiness, and KiddOS exit state.",
+        "PASS: boot-start record includes kernel ring buffer, available initramfs log, and early systemd journal; later snapshots include failures, jobs, mount status, hardware readiness, and KiddOS exit state.",
         "PASS: diagnostic and journal retention are bounded; diagnostic text is credential-filtered and fsynced after append.",
-        "PASS: initramfs STORAGE-mount failure writes bounded kernel/initramfs evidence to RETROPIXEL FAT and syncs before recovery.",
-        "LIMIT: if STORAGE fails before systemd starts, no systemd journal or service state exists; the FAT evidence contains boot ID, initramfs error/log tail, and kernel tail.",
-        "PASS: offline retrieval script reads the FAT fallback and uses read-only debugfs for STORAGE; no mount or repair is required.",
+        "PASS: if systemd starts without STORAGE, best-effort diagnostics persist to RETROPIXEL FAT independently of KiddOS Home.",
+        "LIMIT: the stock initramfs is byte-for-byte retained and has no persistent FAT fallback. If boot stops before systemd diagnostics start, only visible output and volatile kernel messages remain.",
+        "PASS: offline retrieval script reads the systemd-time FAT fallback and uses read-only debugfs for STORAGE; no mount or repair is required.",
     ]
 
 
@@ -1619,12 +1507,10 @@ def write_manifest(out: Path, image: Path, compressed: Path,
         f"partition3_sectors={P3_SIZE}",
         f"partition3_exfat_guid={GAMES_GUID}",
         f"kernel_sha256={hashes['kernel']}",
-        f"kernel_prefix_sha256={hashes['kernel_prefix']}",
         f"linux_dtb_sha256={hashes['dtb']}",
         f"aircrack_module_sha256={hashes['aircrack']}",
         f"accepted_ui_sha256={hashes['ui']}",
         f"accepted_hardware_sha256={hashes['hardware']}",
-        f"initramfs_sha256={hashes['initramfs']}",
         f"runtime_inventory_files={len(inventory['files'])}",
         "factory_wifi=disabled",
         "stock_resize_marker=included:false",
@@ -1635,9 +1521,12 @@ def write_manifest(out: Path, image: Path, compressed: Path,
         "personal_media_or_network_credentials=included:false",
         "boot_logo=generated-720x720-rgb-png-and-24bit-bmp3",
         "bootloader_and_kernel_rebuilt=false",
-        "kernel_executable_prefix_changed=false",
-        "initramfs_changed=bounded-storage-failure-log-and-720p-splash",
-        "diagnostics=persistent-storage-with-boot-fat-fallback",
+        "kernel=byte-for-byte-pinned-stock",
+        "initramfs_modified=false",
+        "secondary_splash=disabled-with-nosplash-boot-argument",
+        "pre_systemd_fat_diagnostics=unavailable-stock-initramfs-unchanged",
+        "diagnostics=systemd-persistent-storage-with-boot-fat-fallback",
+        "storage_ext4_features=stock-checker-compatible-no-orphan_file",
         "filesystem_checks=FAT32-ext4-exFAT-SquashFS-passed",
         "image_geometry=validated",
         "systemd_dependencies=verified-no-cycles",
@@ -1712,6 +1601,7 @@ def build(output_arg: Path) -> None:
                                {"a": (STOCK, SYSTEM_OFFSET)})
                     mtools_run(["mcopy", "a:KERNEL", stock_kernel], mtools_config,
                                {"a": (STOCK, SYSTEM_OFFSET)})
+                    require_hash(stock_kernel, "kernel")
                     if stock_system.stat().st_size < 512 * 1024 * 1024:
                         raise ValueError("pinned stock SYSTEM is unexpectedly small")
                     run(["unsquashfs", "-s", stock_system])
@@ -1730,7 +1620,7 @@ def build(output_arg: Path) -> None:
                     inventory = runtime_manifest(games_tree, build_dir / "runtime-package")
                     verify_runtime_inventory(games_tree, inventory)
                     shutil.copyfile(stock_kernel, kernel)
-                    initramfs = patch_initramfs(kernel, branding, build_dir)
+                    require_hash(kernel, "kernel")
                     root_inventory = prepare_rootfs(rootfs, storage_tree, games_tree, branding)
                     if root_inventory != inventory:
                         raise ValueError("SYSTEM and GAMES runtime inventories diverged")
@@ -1801,6 +1691,14 @@ def build(output_arg: Path) -> None:
                     ):
                         mtools_run(["mcopy", "-o", source, target], mtools_config,
                                    {"a": (image, SYSTEM_OFFSET)})
+                    selected_config = f"extlinux/{DTB_NAME}.conf"
+                    config_source = build_dir / "selected-boot-config.stock"
+                    config_target = build_dir / "selected-boot-config.nosplash"
+                    mtools_run(["mcopy", f"a:{selected_config}", config_source],
+                               mtools_config, {"a": (image, SYSTEM_OFFSET)})
+                    config_target.write_bytes(with_nosplash(config_source.read_bytes()))
+                    mtools_run(["mcopy", "-o", config_target, f"a:{selected_config}"],
+                               mtools_config, {"a": (image, SYSTEM_OFFSET)})
                     run([
                         "python3", SCRIPT_DIR / "normalize-fat-timestamps.py", image,
                         str(SOURCE_DATE_EPOCH), str(SYSTEM_OFFSET), str(P1_SIZE * SECTOR),
@@ -1858,7 +1756,6 @@ def build(output_arg: Path) -> None:
                     diagnostic_report = validate_assembled_diagnostics(
                         final_system_root,
                         build_dir / "STORAGE.final.ext4",
-                        build_dir / "initramfs-tree",
                     )
 
                     report = [
@@ -1870,8 +1767,9 @@ def build(output_arg: Path) -> None:
                         f"exFAT: volume GUID={games_uuid}, label={GAMES_LABEL}; content read-back verified.",
                         "SquashFS: unsquashfs -s passed on final FAT-installed SYSTEM; full extract validated.",
                         "MBR: 3 partitions, DOS identifier and exact aligned geometry validated.",
-                        "Kernel: accepted executable prefix SHA-256 unchanged; appended initramfs round-trip validated.",
-                        "Boot configuration, bootloader pre-partition bytes, and accepted DTB validated.",
+                        "Kernel: KERNEL is byte-for-byte identical to the pinned stock file; initramfs is untouched.",
+                        "Boot configuration, nosplash selection, bootloader pre-partition bytes, and accepted DTB validated.",
+                        "EXT4: feature set exactly matches the stock filesystem's supported baseline; orphan_file is excluded and fsck remains enabled.",
                         "SYSTEM, STORAGE and GAMES content and release-owned hashes validated from assembled image.",
                         "Physical bootability has not been claimed; owner acceptance remains pending.",
                     ]
@@ -1892,11 +1790,9 @@ def build(output_arg: Path) -> None:
                     hashes = {
                         "image": sha256(image), "compressed": "",
                         "kernel": boot_hashes["kernel"],
-                        "kernel_prefix": boot_hashes["kernel_prefix"],
                         "system": boot_hashes["system"],
                         "dtb": EXPECTED["dtb"], "aircrack": EXPECTED["aircrack"],
                         "ui": EXPECTED["ui"], "hardware": EXPECTED["hardware"],
-                        "initramfs": initramfs["initramfs_sha256"],
                     }
                     with compressed_image.open("wb") as stream:
                         subprocess.run(

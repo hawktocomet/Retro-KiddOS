@@ -1,17 +1,16 @@
 #!/bin/sh
-# Runs after the native overlay merge and before modules-load/USB udev binding.
+# Records the selected module after KiddOS target activation; it does not select or load drivers.
 
 set -u
 
-STATE=/storage/.config/rpp-wireless-persist
-SELECTOR=/storage/.cache/kernel-overlays/rpp-wireless-persist.conf
-BOOT_ID=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown)
+STORAGE_ROOT=${KIDDOS_WIRELESS_STORAGE_ROOT:-/storage}
+STATE="$STORAGE_ROOT/.config/rpp-wireless-persist"
+SELECTOR="$STORAGE_ROOT/.cache/kernel-overlays/rpp-wireless-persist.conf"
+BOOT_ID=${KIDDOS_WIRELESS_BOOT_ID:-$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown)}
 LOG="$STATE/logs/state-machine.log"
-DIAGNOSTICS=${KIDDOS_BOOT_DIAGNOSTICS:-/usr/libexec/kiddos-boot-diagnostics}
 MODULES="/var/lib/modules/$(uname -r)"
 log() {
     printf '%s boot=%s %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$BOOT_ID" "$*" >> "$LOG"
-    "$DIAGNOSTICS" event "wireless-overlay $*" >/dev/null 2>&1 || true
 }
 
 # The first stock resize boot has no KiddOS state and uses the base module.
@@ -44,5 +43,8 @@ esac
 
 mkdir -p "$STATE/consumed"
 mv -f "$SELECTOR" "$STATE/consumed/$BOOT_ID.conf"
-sync
+# boot-guard creates and syncs a fresh selector on each boot. This consumed
+# copy and state log are diagnostic only. Recovery decisions use the
+# already-synced attempt markers written by boot-guard, health-check, and
+# clean-shutdown; this recorder needs no global or per-event fsync.
 exit 0

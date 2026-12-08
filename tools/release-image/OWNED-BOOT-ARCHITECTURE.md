@@ -7,7 +7,7 @@ The factory image is assembled offline for the verified 7,948,206,080-byte card 
 ```text
 Boot ROM and retained U-Boot
   → retained Linux 4.4.189 kernel and accepted Linux device tree
-  → retained initramfs mounts RETROPIXEL, STORAGE and GAMES
+  → retained initramfs mounts RETROPIXEL, STORAGE and GAMES (`nosplash`)
   → systemd machine identity and essential platform initialization
   → early persistent boot diagnostics and bounded startup monitoring
   → KiddOS runtime integrity check and recovery of verified runtime files
@@ -17,11 +17,11 @@ Boot ROM and retained U-Boot
 
 `default.target` resolves to `kiddos.target`, which requires the normal `multi-user.target`. Systemd, local filesystem handling, udev, kernel overlays, time services, battery monitoring, ConnMan, D-Bus, shutdown and standard mount handling remain available. KiddOS owns the frontend and its startup dependencies through explicit systemd units.
 
-The accepted kernel and U-Boot are not rebuilt. The kernel executable prefix remains byte-identical. Its appended cpio initramfs is repacked narrowly to add KiddOS splash images, explicitly permit execution from the prebuilt GAMES volume, and save bounded, credential-filtered diagnostics to the boot FAT when STORAGE cannot mount. This makes the KERNEL file checksum change while preserving the kernel code and bootloader bytes.
+The accepted KERNEL and U-Boot are retained byte-for-byte. The builder pins and verifies the stock KERNEL SHA-256. No initramfs bytes or metadata are repacked. The selected extlinux APPEND line adds the initramfs-supported `nosplash` argument; the custom U-Boot FAT logo remains in place and the stock secondary splash renderer is skipped.
 
 ## Filesystem contract
 
-- **RETROPIXEL (FAT32):** retained bootloader files, boot configuration, accepted kernel and device trees, `SYSTEM`, generated boot logo, and a `KIDDOS-DIAGNOSTICS` fallback directory when an early STORAGE failure occurs.
+- **RETROPIXEL (FAT32):** retained bootloader files, boot configuration, byte-identical stock KERNEL and accepted device trees, `SYSTEM`, generated boot logo, and a `KIDDOS-DIAGNOSTICS` fallback directory for systemd-time STORAGE failures.
 - **STORAGE (EXT4):** complete factory configuration and defaults, empty KiddOS catalogs/configuration, fonts, logs, generated machine identity, runtime overlay work directories, the preprovisioned wireless selection, and no cloned credentials or host keys.
 - **GAMES (exFAT):** media categories directly at the volume root, `gamedata/retroarch`, `.kiddos` executable/support files, `.kiddos-ui-assets`, and empty media folders. No personal media, saves, or settings are included.
 
@@ -31,7 +31,7 @@ All partition and filesystem identifiers are fixed to the verified factory geome
 
 The early diagnostic service starts from `sysinit.target`, independently of KiddOS Home. It records the boot ID, kernel ring buffer, initramfs log, mount status, systemd failed units and pending jobs, essential service results, hardware readiness, recent journal output, and wireless state. KiddOS processes write directly to journald; the diagnostic snapshots include their exit codes and captured output. Journal and diagnostic files are bounded and credential-filtered. Writes are best effort, flushed after append, and never gate the Home executable.
 
-With STORAGE mounted, logs live under `/storage/.kiddos-diagnostics` and the journal under `/storage/.cache/log/journal`. If initramfs cannot mount STORAGE, the initramfs saves its log and kernel tail to `RETROPIXEL:/KIDDOS-DIAGNOSTICS/` before entering its existing recovery console. If systemd continues without the EXT4 volume, the diagnostic service uses that FAT directory as a fallback. When STORAGE is unavailable, full journal history cannot be persistent; the FAT copy contains the bounded kernel/initramfs evidence and recent systemd snapshots. If boot stops before userspace/initramfs can access the boot FAT, only the visible boot output and volatile kernel buffer remain.
+With STORAGE mounted, logs live under `/storage/.kiddos-diagnostics` and the journal under `/storage/.cache/log/journal`. If systemd starts without STORAGE, the diagnostic service uses `RETROPIXEL:/KIDDOS-DIAGNOSTICS/` as a best-effort fallback. The stock initramfs is intentionally unchanged and does not persist a FAT diagnostic before systemd. If boot stops before the systemd diagnostic service starts, evidence is limited to visible output and the volatile kernel buffer. Full journal history cannot persist when STORAGE is unavailable.
 
 The runtime integrity service can restore only release-owned files whose hashes match a manifest packaged in `SYSTEM`. It does not perform operating-system installation or partition changes.
 
