@@ -22,6 +22,8 @@ class ExfatAudit:
         self.bytes_per_sector = 1 << boot[108]
         self.sectors_per_cluster = 1 << boot[109]
         self.cluster_size = self.bytes_per_sector * self.sectors_per_cluster
+        self.volume_flags = struct.unpack_from("<H", boot, 106)[0]
+        self.number_of_fats = boot[110]
         self.fat_offset = struct.unpack_from("<I", boot, 80)[0] * self.bytes_per_sector
         self.fat_length = struct.unpack_from("<I", boot, 84)[0] * self.bytes_per_sector
         self.heap_offset = struct.unpack_from("<I", boot, 88)[0] * self.bytes_per_sector
@@ -35,6 +37,7 @@ class ExfatAudit:
                 or self.cluster_count < 1
                 or self.heap_offset + self.cluster_count * self.cluster_size > self.volume_length
                 or self.fat_length < (self.cluster_count + 2) * 4
+                or self.fat_offset + self.fat_length > self.heap_offset
                 or self.root_cluster < 2 or self.root_cluster >= self.cluster_count + 2):
             raise ValueError("Invalid or unsupported exFAT geometry")
 
@@ -116,6 +119,79 @@ class ExfatAudit:
             digest.update(self._read_at(self.cluster_offset(cluster), amount))
             remaining -= amount
         return digest.hexdigest()
+
+    def provisioning_ranges(self) -> tuple[list[tuple[int, int]], int]:
+        """Return boot, FAT, and allocated-cluster byte ranges for safe cloning."""
+        if self.number_of_fats != 1 or self.volume_flags & 1:
+            raise ValueError("Provisioning supports only a single active exFAT FAT")
+        boot_region_bytes = 24 * self.bytes_per_sector
+        if boot_region_bytes > self.fat_offset:
+            raise ValueError("exFAT boot regions overlap the FAT")
+
+        root_clusters = self.chain(self.root_cluster)
+        bitmap_entries = []
+        for cluster in root_clusters:
+            data = self._read_at(self.cluster_offset(cluster), self.cluster_size)
+            for position in range(0, len(data), 32):
+                entry = data[position:position + 32]
+                kind = entry[0]
+                if kind == 0:
+                    break
+                if kind == 0x81:
+                    bitmap_entries.append(entry)
+            else:
+                continue
+            break
+        active = [entry for entry in bitmap_entries if entry[1] == 0]
+        if len(active) != 1:
+            raise ValueError("Could not identify the active exFAT allocation bitmap")
+        bitmap_entry = active[0]
+        bitmap_first = struct.unpack_from("<I", bitmap_entry, 20)[0]
+        bitmap_length = struct.unpack_from("<Q", bitmap_entry, 24)[0]
+        needed_bytes = (self.cluster_count + 7) // 8
+        if bitmap_length < needed_bytes:
+            raise ValueError("exFAT allocation bitmap is too short for the volume")
+        bitmap_data = self.stream_bytes(bitmap_first, bitmap_length, 0)
+        bitmap_clusters = self.chain(
+            bitmap_first, (bitmap_length + self.cluster_size - 1) // self.cluster_size
+        )
+
+        def allocated(cluster: int) -> bool:
+            index = cluster - 2
+            return bool(bitmap_data[index >> 3] & (1 << (index & 7)))
+
+        if not allocated(self.root_cluster) or any(not allocated(cluster) for cluster in bitmap_clusters):
+            raise ValueError("exFAT allocation bitmap omits its root or bitmap clusters")
+
+        ranges = [(0, boot_region_bytes), (self.fat_offset, self.fat_length)]
+        run_start = None
+        allocated_count = 0
+        for index in range(self.cluster_count):
+            cluster = index + 2
+            if allocated(cluster):
+                allocated_count += 1
+                if run_start is None:
+                    run_start = cluster
+            elif run_start is not None:
+                ranges.append((self.cluster_offset(run_start),
+                               (cluster - run_start) * self.cluster_size))
+                run_start = None
+        if run_start is not None:
+            end_cluster = self.cluster_count + 2
+            ranges.append((self.cluster_offset(run_start),
+                           (end_cluster - run_start) * self.cluster_size))
+
+        merged = []
+        for start, length in sorted(ranges):
+            end = start + length
+            if start < 0 or length <= 0 or end > self.volume_length:
+                raise ValueError("exFAT provisioning range exceeds the volume")
+            if merged and start <= merged[-1][0] + merged[-1][1]:
+                previous_start, previous_length = merged[-1]
+                merged[-1] = (previous_start, max(previous_start + previous_length, end) - previous_start)
+            else:
+                merged.append((start, length))
+        return merged, allocated_count
 
     def audit(self, manifest_path: Path | None = None) -> dict:
         dirs = {""}

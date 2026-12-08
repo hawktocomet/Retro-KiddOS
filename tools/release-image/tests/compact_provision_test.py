@@ -1,5 +1,10 @@
 import importlib.util
+import gzip
+from contextlib import redirect_stdout
+from hashlib import sha256
+from io import BytesIO, StringIO
 import json
+import os
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -18,6 +23,75 @@ SPEC.loader.exec_module(PROVISION)
 
 
 class CompactProvisionSafetyTests(unittest.TestCase):
+    def test_gzip_writer_overwrites_old_data_with_source_zeroes(self):
+        payload = b"A" * 4096 + bytes(8192) + b"Z" * 1024
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "component.gz"
+            with gzip.open(source, "wb") as output:
+                output.write(payload)
+            target = root / "target.img"
+            target.write_bytes(b"\xa5" * (len(payload) + 512))
+            fd = os.open(target, os.O_RDWR)
+            try:
+                written, tail_hash = PROVISION.write_gzip_component(
+                    source, fd, 512, len(payload), sha256(payload).hexdigest()
+                )
+                self.assertEqual(written, len(payload))
+                self.assertEqual(tail_hash, sha256(payload[512:]).hexdigest())
+                self.assertEqual(os.pread(fd, len(payload), 512), payload)
+            finally:
+                os.close(fd)
+
+    def test_range_writer_writes_zero_ranges_and_reports_payload_bytes(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "source.img"
+            source.write_bytes(b"\x11" * 1024 + bytes(1024) + b"\x22" * 1024)
+            target = root / "target.img"
+            target.write_bytes(b"\xa5" * 4096)
+            fd = os.open(target, os.O_RDWR)
+            try:
+                written, hashes = PROVISION.write_file_ranges(
+                    source, fd, 512, [(1024, 1024), (2048, 1024)]
+                )
+                self.assertEqual(written, 2048)
+                self.assertEqual(os.pread(fd, 1024, 1536), bytes(1024))
+                self.assertEqual(os.pread(fd, 1024, 2560), b"\x22" * 1024)
+                PROVISION.verify_target_ranges(fd, hashes)
+            finally:
+                os.close(fd)
+
+    def test_readback_clone_uses_actual_target_ranges(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            target = root / "target.img"
+            target.write_bytes(b"\xa5" * 4096)
+            fd = os.open(target, os.O_RDONLY)
+            clone = root / "readback.img"
+            try:
+                digests = PROVISION.copy_actual_ranges(fd, 0, 4096, clone, [(512, 1024)])
+                self.assertEqual(os.pread(fd, 1024, 512), clone.read_bytes()[512:1536])
+                self.assertEqual(digests[0], sha256(b"\xa5" * 1024).hexdigest())
+            finally:
+                os.close(fd)
+
+    def test_mcopy_verification_closes_both_pipe_handles(self):
+        class Process:
+            def __init__(self):
+                self.stdout = BytesIO(b"synthetic fat file")
+                self.stderr = BytesIO()
+
+            def wait(self):
+                return 0
+
+        process = Process()
+        with patch.object(PROVISION.subprocess, "Popen", return_value=process):
+            digest = PROVISION.hash_fat_file(Path("unused.img"), "KERNEL", Path("unused.conf"))
+        self.assertEqual(digest, sha256(b"synthetic fat file").hexdigest())
+        self.assertTrue(process.stdout.closed)
+        self.assertTrue(process.stderr.closed)
+
     def write_sd_sysfs(self, root, *, card_type="SD", name="TST01",
                        cid="035344545354303180a1b2c3d400ba01", serial="0xa1b2c3d4"):
         attributes = root / "class/block/mmcblk0/device"
@@ -97,9 +171,9 @@ class CompactProvisionSafetyTests(unittest.TestCase):
 
     def test_production_target_must_be_explicit_by_id_link(self):
         with self.assertRaisesRegex(ValueError, "by-id"):
-            PROVISION.validate_blank_removable(Path("/dev/nvme0n1"))
+            PROVISION.validate_signature_free_removable(Path("/dev/nvme0n1"))
         with self.assertRaisesRegex(ValueError, "by-id"):
-            PROVISION.validate_blank_removable(Path("/dev/sda"))
+            PROVISION.validate_signature_free_removable(Path("/dev/sda"))
 
     def test_interrupted_virtual_provisioning_retains_failure_record(self):
         with TemporaryDirectory(prefix="kiddos-compact-test-", dir=PROVISION.ROOT / "build") as name:
@@ -131,7 +205,7 @@ class CompactProvisionSafetyTests(unittest.TestCase):
                 patch.object(PROVISION, "verify_bundle", return_value=manifest),
                 patch.object(PROVISION, "preflight", return_value={}),
                 patch.object(PROVISION, "BuildScratch", side_effect=scratch_factory),
-                patch.object(PROVISION, "write_gzip_sparse", side_effect=KeyboardInterrupt("power loss")),
+                patch.object(PROVISION, "write_gzip_component", side_effect=KeyboardInterrupt("power loss")),
             ):
                 with self.assertRaisesRegex(KeyboardInterrupt, "power loss"):
                     PROVISION.provision(
@@ -147,6 +221,50 @@ class CompactProvisionSafetyTests(unittest.TestCase):
             self.assertIn("KeyboardInterrupt", (failed[0] / "provision.log").read_text())
             marker = json.loads((failed[0] / ".kiddos-scratch.json").read_text())
             self.assertEqual(marker["state"], "failed")
+
+    @unittest.skipUnless(os.environ.get("KIDDOS_RUN_COMPACT_VIRTUAL_TESTS") == "1",
+                         "set KIDDOS_RUN_COMPACT_VIRTUAL_TESTS=1 for the prefilled 8/16/32/64 GB matrix")
+    def test_prefilled_reused_virtual_cards_at_all_supported_capacities(self):
+        artifacts = Path(os.environ.get(
+            "KIDDOS_COMPACT_ARTIFACTS",
+            PROVISION.ROOT / "build/compact-release/20261208-candidate-v2",
+        ))
+        if not (artifacts / "manifest.json").is_file():
+            self.skipTest("compact artifact bundle is unavailable")
+        sizes = (PROVISION.MIN_CARD_BYTES, 16_000_000_000, 32_000_000_000, 64_000_000_000)
+        fill = b"\xa5" * (4 * PROVISION.CHUNK)
+        tail_marker = b"\x5a" * PROVISION.SECTOR
+        for size in sizes:
+            target = PROVISION.VIRTUAL_ROOT / f"reused-{size}-test.img"
+            try:
+                PROVISION.create_virtual_disk(target, size)
+                with target.open("r+b", buffering=0) as stream:
+                    remaining = PROVISION.MIN_CARD_BYTES
+                    while remaining:
+                        block = fill[:min(len(fill), remaining)]
+                        stream.write(block)
+                        remaining -= len(block)
+                    stream.seek(size - PROVISION.SECTOR)
+                    stream.write(tail_marker)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                with redirect_stdout(StringIO()):
+                    result = PROVISION.provision(
+                        target, artifacts, virtual=True,
+                        confirmation=f"VIRTUAL TEST {target.name}", apply=True,
+                    )
+                self.assertEqual(result["status"], "verified")
+                self.assertGreater(result["total_host_write_bytes"], result["compact_os_host_write_bytes"])
+                self.assertLess(result["games_required_ranges_host_write_bytes"],
+                                size - PROVISION.P3_START * PROVISION.SECTOR)
+                self.assertEqual(result["safe_removal"], "not-applicable-virtual")
+                with target.open("rb", buffering=0) as stream:
+                    stream.seek(size - PROVISION.SECTOR)
+                    self.assertEqual(stream.read(PROVISION.SECTOR), tail_marker)
+                self.assertEqual(result["filesystem_check"],
+                                 "clean (read-back contents; unused GAMES clusters excluded)")
+            finally:
+                target.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

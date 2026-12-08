@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Provision a blank removable KiddOS card, or a marked sparse virtual disk."""
+"""Provision a signature-free removable KiddOS card or a marked virtual disk."""
 
 from __future__ import annotations
 
 import argparse
-import errno
 import gzip
 from hashlib import sha256
 import importlib.util
@@ -61,69 +60,161 @@ def write_all(fd: int, data: bytes, offset: int) -> None:
         offset += amount
 
 
-def write_gzip_sparse(source: Path, fd: int, offset: int, length: int,
-                      expected_hash: str) -> tuple[int, list[tuple[int, int, str]]]:
+def digest_fd(fd: int, offset: int, length: int) -> str:
     value = sha256()
-    done = written = 0
-    ranges = []
+    done = 0
+    while done < length:
+        block = os.pread(fd, min(CHUNK, length - done), offset + done)
+        if not block:
+            raise ValueError("Short target read during checksum verification")
+        value.update(block)
+        done += len(block)
+    return value.hexdigest()
+
+
+def write_gzip_component(source: Path, fd: int, offset: int, length: int,
+                         expected_hash: str) -> tuple[int, str]:
+    value = sha256()
+    tail = sha256()
+    done = 0
     with gzip.open(source, "rb") as stream:
         while done < length:
             block = stream.read(min(CHUNK, length - done))
             if not block:
                 raise ValueError("Compact component ended before its manifest size")
             value.update(block)
-            if any(block):
-                write_all(fd, block, offset + done)
-                written += len(block)
-                ranges.append((offset + done, len(block), sha256(block).hexdigest()))
+            if done < SECTOR:
+                tail.update(block[SECTOR - done:])
+            else:
+                tail.update(block)
+            write_all(fd, block, offset + done)
             done += len(block)
     if value.hexdigest() != expected_hash:
         raise ValueError("Compact component SHA-256 does not match its manifest")
-    return written, ranges
+    return done, tail.hexdigest()
 
 
-def verify_written_ranges(fd: int, ranges: list[tuple[int, int, str]]) -> None:
+def write_file_ranges(source: Path, fd: int, target_offset: int,
+                      ranges: list[tuple[int, int]]) -> tuple[int, list[tuple[int, int, str]]]:
+    written = 0
+    hashes = []
+    with Path(source).open("rb", buffering=0) as stream:
+        for relative, length in ranges:
+            stream.seek(relative)
+            value = sha256()
+            done = 0
+            while done < length:
+                block = stream.read(min(CHUNK, length - done))
+                if not block:
+                    raise ValueError("GAMES template ended inside an allocated range")
+                value.update(block)
+                write_all(fd, block, target_offset + relative + done)
+                done += len(block)
+            written += length
+            hashes.append((target_offset + relative, length, value.hexdigest()))
+    return written, hashes
+
+
+def verify_target_ranges(fd: int, ranges: list[tuple[int, int, str]]) -> None:
     for offset, length, expected in ranges:
-        block = os.pread(fd, length, offset)
-        if len(block) != length or sha256(block).hexdigest() != expected:
+        if digest_fd(fd, offset, length) != expected:
             raise ValueError(f"Target data did not verify at byte offset {offset}")
 
 
-def extract_ranges(fd: int, source_offset: int, total_length: int, target: Path,
-                  ranges: list[tuple[int, int]]) -> None:
+def copy_actual_ranges(fd: int, source_offset: int, total_length: int, target: Path,
+                       ranges: list[tuple[int, int]],
+                       expected_hashes: list[str] | None = None) -> list[str]:
+    """Copy ranges read from the target into a sparse check image and hash them."""
+    if expected_hashes is not None and len(expected_hashes) != len(ranges):
+        raise ValueError("Read-back range/hash count mismatch")
+    hashes = []
     with target.open("xb", buffering=0) as output:
         output.truncate(total_length)
-        for relative, length in ranges:
-            block = os.pread(fd, length, source_offset + relative)
-            if len(block) != length:
-                raise ValueError("Short target read during sparse partition verification")
-            output.seek(relative)
-            output.write(block)
+        for index, (relative, extent_length) in enumerate(ranges):
+            if relative < 0 or extent_length <= 0 or relative + extent_length > total_length:
+                raise ValueError("Read-back range exceeds its partition")
+            digest = sha256()
+            done = 0
+            while done < extent_length:
+                block = os.pread(fd, min(CHUNK, extent_length - done),
+                                 source_offset + relative + done)
+                if not block:
+                    raise ValueError("Short read while copying actual target partition contents")
+                digest.update(block)
+                if any(block):
+                    output.seek(relative + done)
+                    output.write(block)
+                done += len(block)
+            actual_hash = digest.hexdigest()
+            if expected_hashes is not None and actual_hash != expected_hashes[index]:
+                raise ValueError(f"Target range did not verify at partition offset {relative}")
+            hashes.append(actual_hash)
         output.flush()
         os.fsync(output.fileno())
+    return hashes
 
 
-def data_extents(fd: int, length: int):
-    """Yield allocated source ranges, avoiding linear scans of sparse capacity."""
-    if not hasattr(os, "SEEK_DATA") or not hasattr(os, "SEEK_HOLE"):
-        yield 0, length
-        return
-    cursor = 0
-    while cursor < length:
-        try:
-            start = os.lseek(fd, cursor, os.SEEK_DATA)
-        except OSError as error:
-            if error.errno == errno.ENXIO:
-                return
-            if error.errno in {errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP}:
-                yield 0, length
-                return
-            raise
-        end = min(os.lseek(fd, start, os.SEEK_HOLE), length)
-        if end <= start:
-            raise OSError("Sparse extent query did not advance")
-        yield start, end
-        cursor = end
+def run_filesystem_checks(fat_path: Path, ext_path: Path, games_path: Path) -> None:
+    checks = (["fsck.fat", "-n", str(fat_path)],
+              ["e2fsck", "-fn", str(ext_path)],
+              ["fsck.exfat", "-n", str(games_path)])
+    for command in checks:
+        subprocess.run(command, check=True, capture_output=True, text=True, timeout=1800)
+
+
+def verify_partition_table(device: Path, p3_sectors: int) -> None:
+    ptable = subprocess.check_output(["sfdisk", "--json", str(device)], text=True)
+    parsed = json.loads(ptable)["partitiontable"]["partitions"]
+    actual = [(entry.get("start"), entry.get("size"),
+               str(entry.get("type", "")).lower().removeprefix("0x"),
+               bool(entry.get("bootable"))) for entry in parsed]
+    expected = [(P1_START, P1_SIZE, "c", True),
+                (P2_START, P2_SIZE, "83", False),
+                (P3_START, p3_sectors, "7", False)]
+    if actual != expected:
+        raise ValueError("Final partition table geometry did not verify")
+
+
+def verify_refreshed_partitions(device: Path, size: int, p3_sectors: int,
+                                stable_path: Path, identity: str) -> list[dict]:
+    subprocess.run(["blockdev", "--rereadpt", str(device)], check=True,
+                   capture_output=True, text=True, timeout=30)
+    subprocess.run(["udevadm", "settle", "--timeout=15"], check=True,
+                   capture_output=True, text=True, timeout=20)
+    inventory = whole_disk_inventory(device)
+    if int(inventory.get("size") or 0) != size:
+        raise ValueError("Target capacity changed after the partition table refresh")
+    if target_identity(stable_path, device, inventory) != identity:
+        raise ValueError("Target hardware identity changed after the partition table refresh")
+    if all_mountpoints(inventory):
+        raise ValueError("A target partition became mounted during provisioning; no filesystem check was run")
+    expected = {1: (P1_START, P1_SIZE), 2: (P2_START, P2_SIZE),
+                3: (P3_START, p3_sectors)}
+    children = inventory.get("children") or []
+    by_number = {int(item.get("partn") or 0): item for item in children}
+    if set(by_number) != set(expected):
+        raise ValueError("The refreshed target partition table does not expose exactly three partitions")
+    result = []
+    for number, (start, sectors) in expected.items():
+        item = by_number[number]
+        if (int(item.get("start") or 0), int(item.get("size") or 0)) != (start, sectors):
+            raise ValueError(f"Refreshed target partition {number} has unexpected geometry")
+        path = Path(str(item.get("path") or ""))
+        if not path.is_block_device():
+            raise ValueError(f"Refreshed target partition {number} is not available as a block device")
+        result.append(item)
+    return result
+
+
+def check_physical_partitions(device: Path, size: int, p3_sectors: int,
+                              stable_path: Path, identity: str) -> None:
+    verify_partition_table(device, p3_sectors)
+    partitions = verify_refreshed_partitions(device, size, p3_sectors, stable_path, identity)
+    commands = (["fsck.fat", "-n", str(partitions[0]["path"])],
+                ["e2fsck", "-fn", str(partitions[1]["path"])],
+                ["fsck.exfat", "-n", str(partitions[2]["path"])])
+    for command in commands:
+        subprocess.run(command, check=True, capture_output=True, text=True, timeout=1800)
 
 
 def hash_fat_file(target: Path, relative: str, mtools_config: Path) -> str:
@@ -132,9 +223,14 @@ def hash_fat_file(target: Path, relative: str, mtools_config: Path) -> str:
                                stderr=subprocess.PIPE, env=environment)
     assert process.stdout
     value = sha256()
-    while block := process.stdout.read(4 * CHUNK):
-        value.update(block)
-    error = process.stderr.read() if process.stderr else b""
+    try:
+        while block := process.stdout.read(4 * CHUNK):
+            value.update(block)
+        error = process.stderr.read() if process.stderr else b""
+    finally:
+        process.stdout.close()
+        if process.stderr:
+            process.stderr.close()
     status = process.wait()
     if status:
         raise ValueError(f"FAT read-back failed for {relative}: {error.decode(errors='replace')[-300:]}")
@@ -314,7 +410,7 @@ def target_identity(path: Path, device: Path, inventory: dict,
     raise ValueError("Selected device is not reported as removable USB/MMC/SD storage")
 
 
-def validate_blank_removable(path: Path) -> tuple[Path, int, str]:
+def validate_signature_free_removable(path: Path) -> tuple[Path, int, str]:
     if path.parent != Path("/dev/disk/by-id") or not path.is_symlink():
         raise ValueError("Production target must be an explicit /dev/disk/by-id whole-disk link")
     device = path.resolve(strict=True)
@@ -336,7 +432,7 @@ def validate_blank_removable(path: Path) -> tuple[Path, int, str]:
     probe = subprocess.run(["wipefs", "--noheadings", "--output", "TYPE", str(device)],
                            capture_output=True, text=True, timeout=10)
     if probe.returncode != 0 or probe.stdout.strip():
-        raise ValueError("Provisioning requires a blank card with no recognized partition or filesystem signatures")
+        raise ValueError("Provisioning requires no recognized partition or filesystem signatures")
     return device, size, identity
 
 
@@ -382,13 +478,14 @@ def audit_games(path: Path, inventory: dict, *, run_fsck=True) -> dict:
 def provision(target: Path, artifact_dir: Path, *, virtual: bool,
               confirmation: str | None, apply: bool) -> dict:
     manifest = verify_bundle(artifact_dir)
+    stable_path = Path(target).absolute()
     if virtual:
-        size = regular_target(target)
-        device = Path(target).resolve(strict=True)
+        size = regular_target(stable_path)
+        device = stable_path.resolve(strict=True)
         identity = f"VIRTUAL TEST {device.name}"
         fd = None
     else:
-        device, size, identity = validate_blank_removable(Path(target).absolute())
+        device, size, identity = validate_signature_free_removable(stable_path)
         fd = None
     try:
         if size < MIN_CARD_BYTES or size % SECTOR:
@@ -396,9 +493,9 @@ def provision(target: Path, artifact_dir: Path, *, virtual: bool,
         p3_sectors = size // SECTOR - P3_START
         summary = {"target": str(target), "stable_identity": identity,
                    "capacity_bytes": size, "games_sectors": p3_sectors,
-                   "expected_minimum_card_bytes": MIN_CARD_BYTES,
-                   "estimated_base_host_writes": manifest["host_write_estimate"]["base_total_bytes"]}
+                   "expected_minimum_card_bytes": MIN_CARD_BYTES}
         if not apply:
+            summary["host_write_bytes"] = "computed during provisioning; no write estimate assumes zero-filled media"
             print(json.dumps(summary, indent=2))
             return summary
         required_confirmation = identity if virtual else f"KIDDOS PROVISION {identity}"
@@ -409,11 +506,15 @@ def provision(target: Path, artifact_dir: Path, *, virtual: bool,
         if virtual:
             fd = os.open(device, os.O_RDWR)
         else:
-            current_device, current_size, current_identity = validate_blank_removable(Path(target).absolute())
+            current_device, current_size, current_identity = validate_signature_free_removable(stable_path)
             if (current_size, current_identity) != (size, identity):
                 raise ValueError("Target identity or capacity changed after confirmation. Start again.")
             device = current_device
-            fd = os.open(device, os.O_RDWR | getattr(os, "O_SYNC", 0))
+            fd = os.open(device, os.O_RDWR | getattr(os, "O_SYNC", 0) | getattr(os, "O_EXCL", 0))
+            opened = os.fstat(fd)
+            current = device.stat()
+            if not stat.S_ISBLK(opened.st_mode) or opened.st_rdev != current.st_rdev:
+                raise ValueError("Opened target does not match the revalidated whole-disk device")
         assert fd is not None
         preflight(ROOT, 15 * 1024**3)
         scratch = BuildScratch("compact-provision", reserve_bytes=15 * 1024**3)
@@ -422,10 +523,9 @@ def provision(target: Path, artifact_dir: Path, *, virtual: bool,
             games = manifest["components"]["games_template"]
             core_path = Path(artifact_dir) / "compact-os.img.gz"
             games_path = Path(artifact_dir) / "games-template.exfat.gz"
-            core_written, core_ranges = write_gzip_sparse(
+            core_written, core_tail_hash = write_gzip_component(
                 core_path, fd, 0, core["bytes"], core["sha256"])
             os.fsync(fd)
-            verify_written_ranges(fd, core_ranges)
             final_mbr = make_final_mbr(fd, p3_sectors)
             games_file = scratch.path / "games-template.exfat"
             value = sha256()
@@ -460,23 +560,13 @@ def provision(target: Path, artifact_dir: Path, *, virtual: bool,
             if games_check["volume_bytes"] != p3_sectors * SECTOR:
                 raise ValueError("GAMES filesystem did not grow to exactly fill the final partition")
             games_offset = P3_START * SECTOR
-            games_written = 0
-            games_ranges = []
-            source_fd = os.open(games_file, os.O_RDONLY)
+            source_audit = AUDIT.ExfatAudit(games_file)
             try:
-                for extent_start, extent_end in data_extents(source_fd, games_file.stat().st_size):
-                    offset = extent_start
-                    while offset < extent_end:
-                        block = os.pread(source_fd, min(CHUNK, extent_end - offset), offset)
-                        if not block:
-                            raise ValueError("Resized GAMES filesystem ended early")
-                        if any(block):
-                            write_all(fd, block, games_offset + offset)
-                            games_written += len(block)
-                            games_ranges.append((offset, len(block)))
-                        offset += len(block)
+                games_ranges, allocated_clusters = source_audit.provisioning_ranges()
             finally:
-                os.close(source_fd)
+                source_audit.close()
+            games_written, games_hashes = write_file_ranges(
+                games_file, fd, games_offset, games_ranges)
             os.fsync(fd)
             write_all(fd, final_mbr, 0)
             os.fsync(fd)
@@ -484,8 +574,26 @@ def provision(target: Path, artifact_dir: Path, *, virtual: bool,
             mbr_readback = os.pread(fd, SECTOR, 0)
             if mbr_readback != final_mbr:
                 raise ValueError("Final partition table did not verify")
+            if digest_fd(fd, SECTOR, core["bytes"] - SECTOR) != core_tail_hash:
+                raise ValueError("Compact OS target contents did not verify beyond the rewritten MBR")
+            verify_target_ranges(fd, games_hashes)
+
+            fat_readback = scratch.path / "fat-readback.img"
+            ext_readback = scratch.path / "storage-readback.ext4"
             verify_games_path = scratch.path / "games-readback.exfat"
-            extract_ranges(fd, games_offset, p3_sectors * SECTOR, verify_games_path, games_ranges)
+            if virtual:
+                copy_actual_ranges(fd, P1_START * SECTOR, P1_SIZE * SECTOR,
+                                   fat_readback, [(0, P1_SIZE * SECTOR)])
+                copy_actual_ranges(fd, P2_START * SECTOR, P2_SIZE * SECTOR,
+                                   ext_readback, [(0, P2_SIZE * SECTOR)])
+            copy_actual_ranges(fd, games_offset, p3_sectors * SECTOR,
+                               verify_games_path, games_ranges,
+                               [entry[2] for entry in games_hashes])
+            if virtual:
+                run_filesystem_checks(fat_readback, ext_readback, verify_games_path)
+            else:
+                subprocess.run(["fsck.exfat", "-n", str(verify_games_path)], check=True,
+                               capture_output=True, text=True, timeout=1800)
             games_readback = audit_games(verify_games_path, manifest["runtime_inventory"], run_fsck=False)
             if games_readback["volume_bytes"] != p3_sectors * SECTOR:
                 raise ValueError("Read-back GAMES filesystem size differs from its final partition")
@@ -493,31 +601,32 @@ def provision(target: Path, artifact_dir: Path, *, virtual: bool,
             mtools_config.write_text(
                 f'mtools_skip_check=1\ndrive a: file="{device}" offset={P1_START * SECTOR}\n',
                 encoding="utf-8")
+            host_write_total = core_written + games_written + SECTOR
+            summary.update({"status": "verified", "compact_os_host_write_bytes": core_written,
+                            "games_required_ranges_host_write_bytes": games_written,
+                            "final_mbr_host_write_bytes": SECTOR,
+                            "total_host_write_bytes": host_write_total,
+                            "games_required_range_count": len(games_ranges),
+                            "games_allocated_cluster_count": allocated_clusters,
+                            "runtime_files": games_readback["files"],
+                            "runtime_directories": games_readback["directories"],
+                            "filesystem_check": "clean (read-back contents; unused GAMES clusters excluded)"})
+            os.close(fd)
+            fd = None
+            if virtual:
+                verify_partition_table(device, p3_sectors)
+                summary["safe_removal"] = "not-applicable-virtual"
+            else:
+                check_physical_partitions(device, size, p3_sectors, stable_path, identity)
             if hash_fat_file(device, "KERNEL", mtools_config) != manifest["validation"]["compact_os"]["kernel_sha256"]:
                 raise ValueError("Installed stock KERNEL checksum mismatch")
             if hash_fat_file(device, "SYSTEM", mtools_config) != manifest["validation"]["compact_os"]["system_sha256"]:
                 raise ValueError("Installed SYSTEM checksum mismatch")
-            ptable = subprocess.check_output(["sfdisk", "--json", str(device)], text=True)
-            parsed = json.loads(ptable)["partitiontable"]["partitions"]
-            actual = [(entry.get("start"), entry.get("size"),
-                       str(entry.get("type", "")).lower().removeprefix("0x"),
-                       bool(entry.get("bootable"))) for entry in parsed]
-            expected = [(P1_START, P1_SIZE, "c", True),
-                        (P2_START, P2_SIZE, "83", False),
-                        (P3_START, p3_sectors, "7", False)]
-            if actual != expected:
-                raise ValueError("Final partition table geometry did not verify")
-            summary.update({"status": "verified", "compact_os_nonzero_write_bytes": core_written,
-                            "games_nonzero_write_bytes": games_written,
-                            "total_nonzero_write_bytes": core_written + games_written,
-                            "runtime_files": games_readback["files"],
-                            "runtime_directories": games_readback["directories"],
-                            "filesystem_check": "clean"})
-            os.close(fd)
-            fd = None
             if not virtual:
                 subprocess.run(["udisksctl", "power-off", "--block-device", str(device)],
                                check=True, capture_output=True, text=True, timeout=45)
+                summary["filesystem_check"] = "clean (physical target partitions)"
+                summary["safe_removal"] = "device power-off confirmed"
             scratch.succeed()
             print(json.dumps(summary, indent=2))
             return summary

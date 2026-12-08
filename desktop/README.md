@@ -79,37 +79,53 @@ cmake -S build/phase4-deps/exfat-resize-src -B build/phase4-deps/exfat-resize-bu
 cmake --build build/phase4-deps/exfat-resize-build --parallel 2
 ```
 
-For physical acceptance, first identify a **new blank disposable SD card** in a
-reader and confirm its stable serial/WWN and capacity. Do not use an existing
-KiddOS library card. The initial dry run prints the target identity:
+For physical acceptance, identify the intended disposable SD card by its exact
+stable by-id path and confirm its capacity. The target must have no recognized
+partition or filesystem signatures and no mounted partitions. It may contain
+residual data: the provisioner explicitly writes zero bytes from the compact OS
+component, all exFAT boot/FAT metadata, and every allocated GAMES cluster. It
+does not assume that signature removal or discard erased the card. Unallocated
+GAMES clusters are left untouched because their contents are outside the
+filesystem's live metadata and file data. The initial dry run prints the
+resolved hardware identity:
 
 ```sh
 lsblk --paths --bytes --output PATH,TYPE,SIZE,MODEL,SERIAL,WWN,TRAN,RM,RO,FSTYPE,LABEL,MOUNTPOINTS
 python tools/release-image/provision-compact.py \
   --artifacts build/compact-release/20261208-candidate-v2 \
-  --target /dev/disk/by-id/usb-REPLACE_WITH_THE_SELECTED_CARD
+  --target /dev/disk/by-id/REPLACE_WITH_THE_SELECTED_CARD
 ```
 
-After independently confirming the card is blank and unmounted, replace the
-placeholder with its exact by-id path and `<serial-or-wwn>` with the identity
-shown by the dry run. This typed confirmation is required for every production
-provisioning run:
+After independently confirming the intended card is unmounted, replace the
+placeholder with its exact by-id path and `<stable-identity>` with the identity
+shown by the dry run. Native SD cards use their verified CID-derived identity;
+USB readers retain their removable flag and serial/WWN checks. This typed
+confirmation is required for every production provisioning run:
 
 ```sh
 sudo env KIDDOS_EXFAT_RESIZE="$PWD/build/phase4-deps/exfat-resize-build/exfat-resize" \
   build/phase5-arch/venv/bin/python tools/release-image/provision-compact.py \
   --artifacts build/compact-release/20261208-candidate-v2 \
-  --target /dev/disk/by-id/usb-REPLACE_WITH_THE_SELECTED_CARD \
-  --confirmation 'KIDDOS PROVISION <serial-or-wwn>' --apply
+  --target /dev/disk/by-id/REPLACE_WITH_THE_SELECTED_CARD \
+  --confirmation 'KIDDOS PROVISION <stable-identity>' --apply
 ```
 
+The success summary reports host payload bytes submitted for the OS component,
+required GAMES ranges, and final MBR write. Those counts include zero data sent
+to clear old contents; they are not estimates based on sparse file allocation.
+The provisioner reads back and hashes those ranges, validates filesystem
+integrity from actual read-back data (and the refreshed physical partitions),
+and only reports safe removal after UDisks confirms power-off. Free GAMES
+clusters are neither written nor included in the sparse read-back check image.
+
 Provisioning is not yet launched from a Media Manager GUI wizard, and the
-Windows provisioner is not implemented. The selected target must be blank;
-existing KiddOS cards remain in the separate, non-reformatting **SD Card Sync**
-flow. If provisioning is interrupted, keep the card out of the handheld,
-inspect the retained `build/kiddos-scratch/failed-*` log, erase/reinitialize
-that disposable card with a trusted host disk utility, then rerun from the
-beginning. This operation has no on-card resume mode.
+Windows provisioner is not implemented. The selected target must pass the
+signature-free, unmounted-device checks; existing KiddOS cards remain in the
+separate, non-reformatting **SD Card Sync** flow. If provisioning is
+interrupted, keep the card out of the handheld, inspect the retained
+`build/kiddos-scratch/failed-*` log, erase/reinitialize that disposable card
+with a trusted host disk utility, then rerun from the beginning. This operation
+has no on-card resume mode.
 
 Artwork lookup is offline by default. To opt into TMDB movie and show posters,
 launch with a personal API read token available as the process environment
