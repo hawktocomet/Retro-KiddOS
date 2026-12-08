@@ -75,6 +75,8 @@ def test() -> None:
             "stock-dependent storage installer remains in the active builder")
     require("STOCK_SYSTEM_PLACEHOLDER" not in source,
             "factory image builder is incomplete")
+    require('rootfs / "usr/cache/shadow"' in source,
+            "obsolete stock user-cache source remains in the final SYSTEM")
 
     system = ROOT / "tools/release-image/system"
     target = (system / "kiddos.target").read_text()
