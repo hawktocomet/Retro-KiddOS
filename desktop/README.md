@@ -34,7 +34,21 @@ QT_QPA_PLATFORM=offscreen PYTHONPATH=desktop KIDDOS_TEST_FFMPEG="$(command -v ff
   build/phase5-arch/venv/bin/python -m unittest discover -s desktop/tests -v
 ```
 
-The offscreen check proves that the Qt application constructs and closes; it does not validate visual behavior on a desktop session. The Windows package and storage adapter still require Windows x64 acceptance. On Linux, removable volumes are discovered read-only and must be identified by stable device properties as well as the GAMES filesystem identity. Never pass a block device to a test; destructive provisioning tests use assignment-owned regular files only.
+The offscreen check proves that the Qt application constructs and closes; it does not validate visual behavior on a desktop session. The Windows package and storage adapter still require Windows x64 acceptance. On Linux, removable volumes are discovered read-only and must be identified by stable device properties as well as the GAMES filesystem identity. Never target a physical block device in a test; destructive provisioning tests use assignment-owned regular files, and the optional Media Manager exFAT test uses a verified loop mapping of its own regular file.
+
+Linux card publication uses `renameat2(RENAME_NOREPLACE)`: it atomically moves
+the staged file while refusing an existing destination, without requiring
+exFAT hard-link support. Windows keeps its existing no-overwrite rename path.
+The Linux SyncEngine does not create hard links or symlinks, change POSIX mode
+bits/ownership, or depend on extended attributes. It uses ordinary file and
+directory operations, file flushes, and intentional atomic replacement for the
+card manifest.
+
+The optional `desktop/tests/test_exfat_integration.py` exercises the SyncEngine
+on an actual exFAT mount backed by an assignment-owned regular file. It checks
+the loop device maps to the exact supplied file before running. Do not run this
+test against a physical device; run the Python test process as the normal
+desktop user.
 
 1. In **Media Library** select a category and import files or a folder. Sources stay in their original locations. Titles, adjacent pictures and supported embedded track art are reused. Edit titles and replace missing or ambiguous artwork in preview. The candidate encoding profile is automatic and needs physical playback qualification.
 2. For **Music · Playlists** create a named playlist, import a folder directly, or use **Edit order** to add existing tracks. For **TV Shows · Seasons** import a season folder or build it from imported episodes. Correct episode titles/order and set show artwork. Changing track order changes ordinal paths and can make a previous handheld listening checkpoint unavailable. The manager does not edit handheld preferences.

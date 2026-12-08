@@ -4,12 +4,13 @@ from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
 from time import perf_counter
+from uuid import uuid4
 import unittest
 from unittest.mock import patch
 
 from kiddos_manager.catalog import WantedFile
 from kiddos_manager.library import Library, digest
-from kiddos_manager.sync import CONTROL, MARKER, SyncEngine, Volume
+from kiddos_manager.sync import CONTROL, MARKER, SyncEngine, Volume, rename_new
 
 
 class SynchronizationTests(unittest.TestCase):
@@ -42,6 +43,21 @@ class SynchronizationTests(unittest.TestCase):
             if point == step:
                 raise OSError(f"injected {point}")
         return fault
+
+    def test_rename_new_moves_without_overwriting_existing_destination(self):
+        source = self.root / "source.pending"
+        target = self.root / "target"
+        source.write_bytes(b"new identity")
+        target.write_bytes(b"existing identity")
+        with self.assertRaises(FileExistsError):
+            rename_new(source, target)
+        self.assertEqual(source.read_bytes(), b"new identity")
+        self.assertEqual(target.read_bytes(), b"existing identity")
+
+        target.unlink()
+        rename_new(source, target)
+        self.assertFalse(source.exists())
+        self.assertEqual(target.read_bytes(), b"new identity")
 
     def test_add_repeat_replace_and_remove(self):
         self.install()
@@ -181,6 +197,32 @@ class SynchronizationTests(unittest.TestCase):
             self.engine.register("Green", "pending-volume")
         identity = self.engine.register("Purple", "pending-volume")
         self.assertEqual(self.engine.resolve("Purple")[1]["identity"], identity)
+
+    def test_registration_recovers_reserved_identity_with_empty_control_directory(self):
+        recovery_library = Library(self.root / "recovery-library")
+        card = self.root / "failed Blue registration card"
+        card.mkdir()
+        token = "failed-blue-volume"
+        volume = Volume(card, token, "GAMES")
+        reservation = card / CONTROL
+        reservation.mkdir()
+        identity = str(uuid4())
+        recovery_library.execute(
+            "INSERT INTO card(device,identity,volume) VALUES (?,?,?)",
+            ("Blue", identity, token),
+        )
+        engine = SyncEngine(recovery_library, lambda: [volume])
+
+        self.assertEqual(list(reservation.iterdir()), [])
+        self.assertEqual(engine.register("Blue", token), identity)
+        self.assertEqual(recovery_library.rows(
+            "SELECT identity,accepted_manifest FROM card WHERE device='Blue'"
+        )[0]["identity"], identity)
+        self.assertEqual(recovery_library.rows(
+            "SELECT identity,accepted_manifest FROM card WHERE device='Blue'"
+        )[0]["accepted_manifest"], "{}")
+        self.assertEqual(engine.resolve("Blue")[1]["identity"], identity)
+        self.assertEqual({path.name for path in reservation.iterdir()}, {"identity.json"})
 
     def test_recover_stale_journal_scratch_and_reject_long_names(self):
         engine = self.make_engine(fault=self.trip("staged"))

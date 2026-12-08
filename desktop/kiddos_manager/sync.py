@@ -1,12 +1,15 @@
 """Reconcile verified, explicitly owned files on registered card volumes."""
 from contextlib import contextmanager
+import ctypes
 from dataclasses import dataclass
+import errno
 import json
 import os
 from pathlib import Path, PurePosixPath
 import re
 import shutil
 import stat
+import sys
 from uuid import UUID, uuid4
 
 from .catalog import WantedFile
@@ -24,6 +27,18 @@ JOURNAL = """CREATE TABLE IF NOT EXISTS sync_transaction (
 INTENTS = """CREATE TABLE IF NOT EXISTS sync_intent (
     tx TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY(tx, name)
 )"""
+
+_AT_FDCWD = -100
+_RENAME_NOREPLACE = 1
+if sys.platform.startswith("linux"):
+    _LIBC = ctypes.CDLL(None, use_errno=True)
+    _RENAMEAT2 = getattr(_LIBC, "renameat2", None)
+    if _RENAMEAT2 is not None:
+        _RENAMEAT2.argtypes = [ctypes.c_int, ctypes.c_char_p,
+                               ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+        _RENAMEAT2.restype = ctypes.c_int
+else:
+    _RENAMEAT2 = None
 
 
 @dataclass(frozen=True)
@@ -139,7 +154,16 @@ def read_json(path):
 def rename_new(source, target):
     if os.name == "nt":
         source.rename(target)  # Windows MoveFile refuses an existing destination.
+    elif sys.platform.startswith("linux"):
+        if _RENAMEAT2 is None:
+            raise OSError(errno.ENOSYS, "Atomic no-overwrite renameat2 is unavailable", str(target))
+        result = _RENAMEAT2(_AT_FDCWD, os.fsencode(source), _AT_FDCWD,
+                            os.fsencode(target), _RENAME_NOREPLACE)
+        if result:
+            error = ctypes.get_errno() or errno.EIO
+            raise OSError(error, os.strerror(error), str(target))
     else:
+        # Preserve the previous no-overwrite behavior on other POSIX systems.
         os.link(source, target)
         source.unlink()
 
