@@ -844,12 +844,28 @@ def prepare_filesystems(rootfs: Path, storage: Path, games: Path,
     run(["fakeroot", "-s", state, "--", "chown", "-hR", "0:0", storage])
     env = os.environ.copy()
     env["E2FSPROGS_FAKE_TIME"] = fake_time
-    run([
-        "fakeroot", "-i", state, "--", "mkfs.ext4", "-F", "-q",
-        "-b", "4096", "-L", STORAGE_LABEL, "-U", STORAGE_UUID,
-        "-E", "lazy_itable_init=0,lazy_journal_init=0,hash_seed=00000000-0000-0000-0000-000000000001",
-        "-d", storage, storage_raw,
-    ], env=env)
+    protected_shadow = storage / ".cache/shadow"
+    if not protected_shadow.is_file() or stat.S_IMODE(protected_shadow.stat().st_mode) != 0:
+        raise ValueError("protected STORAGE shadow default must be a mode-0000 regular file")
+    shadow_contents = protected_shadow.read_bytes()
+    protected_shadow.chmod(0o400)
+    try:
+        run([
+            "fakeroot", "-i", state, "--", "mkfs.ext4", "-F", "-q",
+            "-b", "4096", "-L", STORAGE_LABEL, "-U", STORAGE_UUID,
+            "-E", "lazy_itable_init=0,lazy_journal_init=0,hash_seed=00000000-0000-0000-0000-000000000001",
+            "-d", storage, storage_raw,
+        ], env=env)
+    finally:
+        protected_shadow.chmod(0o000)
+    # e2fsprogs must read the protected source while copying it into the
+    # offline image. Restore its original mode in EXT4 metadata after writing.
+    run(["debugfs", "-w", "-R", "sif /.cache/shadow mode 0100000", storage_raw])
+    copied_shadow, shadow_error, shadow_status = debugfs_read(
+        storage_raw, "cat /.cache/shadow"
+    )
+    if shadow_status != 0 or copied_shadow.encode("utf-8") != shadow_contents:
+        raise ValueError(f"protected STORAGE shadow content failed assembled read-back: {shadow_error.strip()}")
     run([
         "mkfs.exfat", "-L", f"KIDDOS{os.getpid():x}"[:15], "-U", GAMES_GUID,
         "-s", "512", "-c", "128K", games_raw,
