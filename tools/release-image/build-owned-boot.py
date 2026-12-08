@@ -1802,7 +1802,7 @@ def build(output_arg: Path) -> None:
                         mtools_run(["mcopy", "-o", source, target], mtools_config,
                                    {"a": (image, SYSTEM_OFFSET)})
                     run([
-                        SCRIPT_DIR / "normalize-fat-timestamps.py", image,
+                        "python3", SCRIPT_DIR / "normalize-fat-timestamps.py", image,
                         str(SOURCE_DATE_EPOCH), str(SYSTEM_OFFSET), str(P1_SIZE * SECTOR),
                     ])
                     validate_layout(image)
