@@ -53,8 +53,12 @@ identity (WWN or serial), an unmounted card with no recognized disk/filesystem
 signatures, capacity of at least 7,948,206,080 bytes, and an exact destructive
 confirmation. Keep the SD card in a separate reader; do not attach a handheld.
 The provisioner rejects system disks and mounted targets. No physical target
-has been written or provisioned; a later read-only native SD probe is recorded
-in the [compatibility follow-up](../docs/overnight/2026-12-08-native-sd-reader-fix.md).
+was modified by the host-side regression work. The owner has since provisioned
+and booted the disposable 8 GB SD card; the physical milestone and final
+geometry-verification correction are recorded in the
+[acceptance follow-up](../docs/overnight/2026-12-08-reused-card-write-safety.md).
+The read-only native SD identity probe is recorded in the
+[compatibility follow-up](../docs/overnight/2026-12-08-native-sd-reader-fix.md).
 
 USB readers retain the Linux `RM=1` and stable WWN/serial checks. Native MMC
 readers may report `RM=0`; provisioning accepts those only when sysfs reports

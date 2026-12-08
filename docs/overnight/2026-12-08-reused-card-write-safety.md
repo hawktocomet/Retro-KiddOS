@@ -45,7 +45,7 @@ rebuilt or changed; all three recorded artifact checksums still pass.
 
 ## Regression results
 
-- Compact provision safety tests: 13 passed, 1 opt-in matrix test skipped in the
+- Compact provision safety tests: 14 passed, 1 opt-in matrix test skipped in the
   ordinary run. The prefilled 8/16/32/64 GB matrix was run separately and passed.
 - Prefilled 8/16/32/64 GB virtual provisioning matrix: passed.
 - Artifact policy, factory audit, build safety, factory provisioning, and boot
@@ -53,9 +53,28 @@ rebuilt or changed; all three recorded artifact checksums still pass.
 - Arch Media Manager suite: 31 passed, 6 expected skips.
 - `py_compile` and `git diff --check`: passed.
 
-The user's previously reported native-card dry run was not repeated. No command
-in this change wrote, erased, unmounted, formatted, or discarded the inserted
-physical SD card.
+The user's previously reported native-card dry run was not repeated. The
+geometry correction was tested with mocked, realistic `lsblk` inventory; no
+physical-device operation was performed by this correction work. The owner
+subsequently reported the physical milestone below. No image was rebuilt.
+
+## Physical compact provisioning milestone — December 8, 2026
+
+The owner reports that the previously used 8 GB SD card was provisioned and
+booted successfully. The run lasted **11m 3.376s** before the CLI rejected the
+refreshed partition geometry. `lsblk --bytes` supplies partition `SIZE` in
+bytes, while the verifier compared it directly to sector counts. The MBR
+geometry was independently verified as correct. Physical FAT32, EXT4, and
+exFAT checks passed; filesystem and partition identities matched; GAMES
+contained 23 files and 22 directories.
+
+Fresh boot reached KiddOS in **88 seconds**. A second cold boot succeeded in
+**20 seconds**. These results establish physical provisioning and boot smoke
+success, not full product acceptance. Games, movies, music, and TV playback;
+controls; saves/preferences; and the remaining full functional review are
+still pending. This revision fixes the byte/sector comparison and covers it
+with a realistic `lsblk` regression test. The physical card was not modified
+again.
 
 ## Owner physical provisioning commands
 

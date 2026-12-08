@@ -175,6 +175,43 @@ class CompactProvisionSafetyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "by-id"):
             PROVISION.validate_signature_free_removable(Path("/dev/sda"))
 
+    def test_refreshed_partition_inventory_compares_lsblk_byte_sizes(self):
+        size = PROVISION.MIN_CARD_BYTES
+        p3_sectors = size // PROVISION.SECTOR - PROVISION.P3_START
+        inventory = {
+            "size": size,
+            "tran": "mmc",
+            "rm": False,
+            "serial": "0x237f9ad1",
+            "children": [
+                {"partn": 1, "start": PROVISION.P1_START,
+                 "size": PROVISION.P1_SIZE * PROVISION.SECTOR,
+                 "path": "/dev/mmcblk0p1", "mountpoints": []},
+                {"partn": 2, "start": PROVISION.P2_START,
+                 "size": PROVISION.P2_SIZE * PROVISION.SECTOR,
+                 "path": "/dev/mmcblk0p2", "mountpoints": []},
+                {"partn": 3, "start": PROVISION.P3_START,
+                 "size": p3_sectors * PROVISION.SECTOR,
+                 "path": "/dev/mmcblk0p3", "mountpoints": []},
+            ],
+            "mountpoints": [],
+        }
+        stable_path = Path("/dev/disk/by-id/mmc-SU08G_0x237f9ad1")
+        device = Path("/dev/mmcblk0")
+        with (
+            patch.object(PROVISION.subprocess, "run",
+                         return_value=PROVISION.subprocess.CompletedProcess([], 0)),
+            patch.object(PROVISION, "whole_disk_inventory", return_value=inventory),
+            patch.object(PROVISION, "target_identity", return_value="mmc-SU08G_0x237f9ad1"),
+            patch.object(Path, "is_block_device", return_value=True),
+        ):
+            partitions = PROVISION.verify_refreshed_partitions(
+                device, size, p3_sectors, stable_path, "mmc-SU08G_0x237f9ad1"
+            )
+        self.assertEqual(len(partitions), 3)
+        self.assertEqual(partitions[0]["size"], PROVISION.P1_SIZE * PROVISION.SECTOR)
+        self.assertEqual(partitions[2]["start"], PROVISION.P3_START)
+
     def test_interrupted_virtual_provisioning_retains_failure_record(self):
         with TemporaryDirectory(prefix="kiddos-compact-test-", dir=PROVISION.ROOT / "build") as name:
             root = Path(name)

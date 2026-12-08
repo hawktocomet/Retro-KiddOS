@@ -197,7 +197,9 @@ def verify_refreshed_partitions(device: Path, size: int, p3_sectors: int,
     result = []
     for number, (start, sectors) in expected.items():
         item = by_number[number]
-        if (int(item.get("start") or 0), int(item.get("size") or 0)) != (start, sectors):
+        actual_start = int(item.get("start") or 0)
+        actual_size_bytes = int(item.get("size") or 0)
+        if (actual_start, actual_size_bytes) != (start, sectors * SECTOR):
             raise ValueError(f"Refreshed target partition {number} has unexpected geometry")
         path = Path(str(item.get("path") or ""))
         if not path.is_block_device():
