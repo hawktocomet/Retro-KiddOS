@@ -1,8 +1,7 @@
 [Unit]
 Description=Check persistent wireless driver health and disarm on confirmed failure
-Requires=kiddos-storage-seed.service
-ConditionPathExists=!/run/kiddos-resize-in-progress
-After=kiddos-storage-seed.service
+RequiresMountsFor=/storage
+After=kernel-overlays.service systemd-modules-load.service connman.service
 
 [Service]
 Type=oneshot

@@ -1,19 +1,18 @@
 [Unit]
 Description=KiddOS hardware control service
-Requires=kiddos-storage-seed.service
-ConditionPathExists=!/run/kiddos-resize-in-progress
-After=kiddos-storage-seed.service
-Before=kiddos-early.service
+Requires=kiddos-runtime-integrity.service
+RequiresMountsFor=/storage /storage/roms
+After=local-fs.target kiddos-runtime-integrity.service
+After=rpp-wireless-consume.service systemd-udev-trigger.service
+Before=kiddos-home.service
 
 [Service]
 Type=exec
 Environment=HOME=/storage
 Environment=ALSA_CONFIG_PATH=/storage/.config/kiddos/alsa-output.conf
-ExecStartPre=-/usr/libexec/kiddos-boot-diagnostics event hardware-service phase=starting
-ExecStart=/usr/libexec/kiddos-boot-diagnostics run hardware-service -- /storage/roms/.kiddos/retropixel-server --apply
-ExecStartPost=-/usr/libexec/kiddos-boot-diagnostics event hardware-service phase=exec-started
+ExecStart=/storage/roms/.kiddos/retropixel-server --apply
 Restart=always
 RestartSec=2s
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=kiddos.target

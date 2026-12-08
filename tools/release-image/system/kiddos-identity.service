@@ -1,0 +1,13 @@
+[Unit]
+Description=Create a unique KiddOS hostname after machine identity setup
+RequiresMountsFor=/storage
+After=machine-id.service local-fs.target
+Before=sshd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/kiddos-identity
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

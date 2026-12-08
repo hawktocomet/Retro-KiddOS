@@ -11,7 +11,6 @@ SYS_ROOT=${KIDDOS_HEALTH_SYS_ROOT:-/sys}
 MODULE_ROOT=${KIDDOS_HEALTH_MODULE_ROOT:-/lib/modules}
 SYSTEMCTL=${KIDDOS_SYSTEMCTL:-/usr/bin/systemctl}
 CONNMANCTL=${KIDDOS_CONNMANCTL:-/usr/bin/connmanctl}
-INVENTORY=${KIDDOS_HEALTH_INVENTORY:-/usr/share/kiddos-release/payload/runtime-inventory.json}
 DEFER_LOG=${KIDDOS_HEALTH_DEFER_LOG:-/run/kiddos-wireless-health.log}
 BOOT_ID=$(cat "$PROC_ROOT/sys/kernel/random/boot_id" 2>/dev/null || echo unknown)
 STOCK_SHA=${KIDDOS_HEALTH_STOCK_SHA:-ff7eb47aeb6d909c1d5131a038438e3513bcf109b054f830fd95ee513cc1bc04}
@@ -54,14 +53,11 @@ fail_and_reboot() {
     exit 1
 }
 
-# Wireless rollback is unsafe while the application inventory is still being
-# initialized. The seeder publishes this exact manifest-bound marker last.
-inventory_sha=$(sha256sum "$INVENTORY" 2>/dev/null | cut -d ' ' -f 1)
-expected_seed_marker=$(printf 'seed-version=2\npayload-inventory-sha256=%s\n' "$inventory_sha")
-actual_seed_marker=$(cat "$STORAGE_ROOT/.config/kiddos/release-seed-complete" 2>/dev/null || true)
-if [ -z "$inventory_sha" ] || [ "$actual_seed_marker" != "$expected_seed_marker" ]; then
-    "$DIAGNOSTICS" event wireless-health=deferred reason=release-seed-incomplete >/dev/null 2>&1 || true
-    printf '%s boot=%s health=deferred reason=release-seed-incomplete\n' \
+# Wireless recovery waits until the offline runtime verifier has completed.
+# Its timer starts well after KiddOS Home and never gates launch.
+if ! "$SYSTEMCTL" is-active --quiet kiddos-runtime-integrity.service; then
+    "$DIAGNOSTICS" event wireless-health=deferred reason=runtime-integrity-incomplete >/dev/null 2>&1 || true
+    printf '%s boot=%s health=deferred reason=runtime-integrity-incomplete\n' \
         "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$BOOT_ID" >> "$DEFER_LOG"
     exit 0
 fi
@@ -85,9 +81,7 @@ usb_driver=$(readlink -f "$SYS_ROOT/bus/usb/devices/1-1:1.0/driver" 2>/dev/null 
 interfaces_ok=false
 [ -e "$SYS_ROOT/class/net/wlan0" ] && [ -e "$SYS_ROOT/class/net/p2p0" ] && interfaces_ok=true
 services_ok=true
-for unit in sshd.service connman.service kiddos-ui.service kiddos-hardware.service; do
-    if ! "$SYSTEMCTL" is-active --quiet "$unit"; then services_ok=false; fi
-done
+if ! "$SYSTEMCTL" is-active --quiet connman.service; then services_ok=false; fi
 
 case "$mode" in
     marker)

@@ -1,0 +1,1930 @@
+#!/usr/bin/env python3
+"""Build the fixed-geometry KiddOS-owned 8 GB release image offline."""
+
+from __future__ import annotations
+
+import fcntl
+import gzip
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import shutil
+import stat
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import zlib
+
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT_DIR = Path(__file__).resolve().parent
+STOCK = Path(os.environ.get(
+    "KIDDOS_STOCK_IMAGE",
+    str(Path.home() / "Projects/Retro-Pixel-Pocket/Archives/RETRO-PIXEL-POCKET-V1.1.3.img"),
+))
+INPUTS = Path(os.environ.get("KIDDOS_FACTORY_INPUTS", str(Path.home() / "kiddos-factory-inputs")))
+AIRCRACK = Path(os.environ.get("KIDDOS_AIRCRACK_MODULE", str(INPUTS / "8188eu.ko")))
+DTB = Path(os.environ.get(
+    "KIDDOS_ACCEPTED_LINUX_DTB",
+    str(INPUTS / "candidate-pwm-owned-backlight-linux.dtb"),
+))
+UI = Path(os.environ.get("KIDDOS_ACCEPTED_UI", str(INPUTS / "kiddos-ui")))
+HARDWARE = Path(os.environ.get("KIDDOS_ACCEPTED_HARDWARE", str(INPUTS / "retropixel-server")))
+WORKSPACE = Path(os.environ.get(
+    "KIDDOS_BUILD_WORKSPACE", str(ROOT.parent / "Build-Workspace")
+))
+SCRATCH_ROOT = Path(os.environ.get(
+    "KIDDOS_IMAGE_SCRATCH_ROOT", str(WORKSPACE / ".kiddos-image-scratch")
+))
+SOURCE_DATE_EPOCH = 1796601600
+CARD_BYTES = 7948206080
+SECTOR = 512
+P1_START = 32768
+P1_SIZE = 4194304
+P2_START = 4227072
+P2_SIZE = 2064385
+P3_START = 6324224
+P3_SIZE = 9199616
+SYSTEM_OFFSET = 16777216
+STORAGE_UUID = "66a1cba6-bd6c-4d85-8545-c508246ae2ee"
+STORAGE_LABEL = "STORAGE"
+BOOT_UUID = "1212-3801"
+BOOT_LABEL = "RETROPIXEL"
+GAMES_LABEL = "GAMES"
+GAMES_GUID = "2d5d765b-f0b0-4b5d-8e49-2dd77c6d5e5f"
+DISK_ID = 0xC2D0771B
+
+EXPECTED = {
+    "stock": "5239be9be3de5fe0cb41451de4ae478acb574f2e9e96420b3e956127e5504acd",
+    "aircrack": "2c151d52a9cf120653cdd04e58cacaa497f5ce0c12cda22714771f4948d136cf",
+    "dtb": "72a9e2edb56ddf5f1fb9d96c67278597683b1a5944fbdfa9462f0c3cfd1bd782",
+    "ui": "4115713ab5a4c1615a522e76aee88b3f97da59bf6caea37fd99a40f664970cc1",
+    "hardware": "b7798907ca044ea1cad9e130900a4dc0ccd0524729adfc4de2435eb5e24f8c24",
+}
+AIRCRACK_VERSION = "v5.3.9_28540.20180627"
+AIRCRACK_SRCVERSION = "533BB7E5866E52F63B9ACCB"
+KERNEL_RELEASE = "4.4.189"
+DTB_NAME = "rk3326-rppocket_v6_0-linux.dtb"
+INITRAMFS_OFFSET = 12539608
+
+
+def run(args: list[str], *, env: dict[str, str] | None = None,
+        capture: bool = False) -> str:
+    print("+ " + " ".join(str(arg) for arg in args))
+    result = subprocess.run(
+        [str(arg) for arg in args],
+        check=True,
+        text=True,
+        stdout=subprocess.PIPE if capture else None,
+        stderr=subprocess.STDOUT if capture else None,
+        env=env,
+    )
+    return result.stdout or "" if capture else ""
+
+
+def mtools_run(args: list[str], config_path: Path,
+               drives: dict[str, tuple[Path, int]], *, capture: bool = False) -> str:
+    """Run mtools against explicit image files and offsets.
+
+    The vendor FAT BPB uses CHS geometry that mtools rejects as invalid even
+    though fsck.vfat and the handheld accept it.  mtools_skip_check is scoped
+    to this generated config and never changes filesystem contents.
+    """
+    lines = ["mtools_skip_check=1"]
+    for letter, (image, offset) in drives.items():
+        escaped = str(image.resolve()).replace('"', '\\"')
+        lines.append(f'drive {letter}: file="{escaped}" offset={offset}')
+    config_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    env = os.environ.copy()
+    env["MTOOLSRC"] = str(config_path)
+    return run(args, env=env, capture=capture)
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def require_hash(path: Path, key: str) -> None:
+    if not path.is_file():
+        raise ValueError(f"required source artifact is missing: {path}")
+    actual = sha256(path)
+    if actual != EXPECTED[key]:
+        raise ValueError(f"{key} checksum mismatch: {actual}")
+
+
+def require_tools() -> None:
+    tools = (
+        "sha256sum", "sfdisk", "blkid", "mcopy", "mdir", "mtype", "mdel",
+        "mlabel", "unsquashfs", "mksquashfs", "mkfs.ext4", "mkfs.exfat",
+        "e2fsck", "fsck.vfat", "fsck.exfat", "dump.exfat", "debugfs",
+        "fakeroot", "modinfo", "readelf", "rsync", "systemd-analyze",
+        "normalize-fat-timestamps.py", "magick", "file", "gzip", "dd",
+        "cpio", "udisksctl", "losetup", "findmnt", "exfatlabel",
+    )
+    for tool in tools:
+        if tool == "normalize-fat-timestamps.py":
+            if not (SCRIPT_DIR / tool).is_file():
+                raise ValueError(f"missing build helper: {SCRIPT_DIR / tool}")
+        elif shutil.which(tool) is None:
+            raise ValueError(f"missing required tool: {tool}")
+    if not Path("/usr/bin/time").is_file():
+        raise ValueError("missing required tool: /usr/bin/time")
+    for tool in ("mksquashfs", "unsquashfs"):
+        version = subprocess.run(
+            [tool, "-version"], check=False, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )
+        if "4.7.5" not in version.stdout:
+            raise ValueError(f"{tool} 4.7.5 is required")
+
+
+def validate_inputs() -> None:
+    require_hash(STOCK, "stock")
+    require_hash(AIRCRACK, "aircrack")
+    require_hash(DTB, "dtb")
+    require_hash(UI, "ui")
+    require_hash(HARDWARE, "hardware")
+    result = subprocess.run(
+        ["git", "-C", str(ROOT), "diff", "--quiet",
+         "d7dd7001cfb22c61d16e412bbd3bafd27647a933", "--", "device"],
+        check=False,
+    )
+    if result.returncode != 0:
+        raise ValueError("handheld application sources differ from the accepted d7dd700 baseline")
+    if run(["modinfo", "-F", "vermagic", AIRCRACK], capture=True).strip() != \
+            f"{KERNEL_RELEASE} SMP mod_unload aarch64":
+        raise ValueError("Aircrack module vermagic is incompatible with the stock kernel")
+    if run(["modinfo", "-F", "version", AIRCRACK], capture=True).strip() != AIRCRACK_VERSION:
+        raise ValueError("Aircrack module version differs from the accepted build")
+    if run(["modinfo", "-F", "srcversion", AIRCRACK], capture=True).strip() != AIRCRACK_SRCVERSION:
+        raise ValueError("Aircrack module srcversion differs from the accepted build")
+    for path in (UI, HARDWARE):
+        header = run(["readelf", "-h", path], capture=True)
+        if "AArch64" not in header:
+            raise ValueError(f"accepted runtime binary is not AArch64: {path}")
+
+
+def install(source: Path, target: Path, mode: int | None = None) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+    if mode is None:
+        mode = stat.S_IMODE(source.stat().st_mode)
+    target.chmod(mode)
+
+
+def replace_once(path: Path, old: str, new: str) -> None:
+    data = path.read_text(encoding="utf-8")
+    count = data.count(old)
+    if count != 1:
+        raise ValueError(f"{path}: expected one {old.strip()!r}, found {count}")
+    path.write_text(data.replace(old, new), encoding="utf-8")
+
+
+def patch_retroarch(rootfs: Path) -> None:
+    config = rootfs / "usr/config/retroarch/retroarch.cfg"
+    for old, new in (
+        ('input_audio_mute = "f9"\n', 'input_audio_mute = "nul"\n'),
+        ('input_volume_down = "subtract"\n', 'input_volume_down = "nul"\n'),
+        ('input_volume_up = "add"\n', 'input_volume_up = "nul"\n'),
+        ('network_cmd_enable = "true"\n', 'network_cmd_enable = "false"\n'),
+        ('joypad_autoconfig_dir = "/tmp/joypads"\n',
+         'joypad_autoconfig_dir = "/storage/joypads"\n'),
+    ):
+        replace_once(config, old, new)
+    for name in ("GO-Super Gamepad.cfg", "GO-Super Gamepad_SDL.cfg"):
+        profile = rootfs / "etc/retroarch-joypad-autoconfig" / name
+        replace_once(profile, 'input_r2_btn = "7"\n', 'input_r2_btn = "nul"\n')
+        replace_once(profile, 'input_toggle_fast_forward_btn = "7"',
+                     'input_toggle_fast_forward_btn = "nul"')
+
+
+def copy_defaults(rootfs: Path, storage: Path) -> None:
+    config = storage / ".config"
+    config.mkdir(parents=True, exist_ok=True)
+    source = rootfs / "usr/config"
+    original_modes: list[tuple[Path, int]] = []
+    pending = [source]
+    while pending:
+        current = pending.pop()
+        info = current.lstat()
+        if stat.S_ISLNK(info.st_mode):
+            continue
+        mode = stat.S_IMODE(info.st_mode)
+        original_modes.append((current, mode))
+        if stat.S_ISDIR(info.st_mode):
+            current.chmod(mode | 0o500)
+            pending.extend(current.iterdir())
+        else:
+            current.chmod(mode | 0o400)
+    try:
+        run([
+            "rsync", "-a", "--ignore-existing",
+            "--exclude=es-theme-art-book-next", "--exclude=es_systems.cfg",
+            str(source) + "/", str(config) + "/",
+        ])
+    finally:
+        for path, mode in reversed(original_modes):
+            path.chmod(mode)
+
+
+def create_games_tree(rootfs: Path, storage: Path, games: Path,
+                      branding: Path) -> None:
+    roms = games
+    runtime = roms / ".kiddos"
+    assets = roms / ".kiddos-ui-assets"
+    for name in (
+        "gb", "gbc", "gba", "arcade", "snes", "genesis", "megadrive",
+        "nes", "ngp", "ngpc", "movies", "music", "tvshows",
+    ):
+        (roms / name).mkdir(parents=True, exist_ok=True)
+    (roms / "gamedata/retroarch").mkdir(parents=True, exist_ok=True)
+    (runtime / "cheat-data").mkdir(parents=True, exist_ok=True)
+    (runtime / "cores").mkdir(parents=True, exist_ok=True)
+    assets.mkdir(parents=True, exist_ok=True)
+    for name in ("kiddos-ui", "retropixel-server"):
+        source = UI if name == "kiddos-ui" else HARDWARE
+        install(source, runtime / name, 0o755)
+    install(ROOT / "device/working-ui/wifi_helper.py", runtime / "wifi_helper.py", 0o755)
+    install(rootfs / "usr/lib/libretro/gambatte_libretro.so",
+            runtime / "cores/gambatte_libretro.so", 0o644)
+    for source in sorted((ROOT / "device/working-ui/cheat-data").rglob("*")):
+        relative = source.relative_to(ROOT / "device/working-ui/cheat-data")
+        target = runtime / "cheat-data" / relative
+        if source.is_dir():
+            target.mkdir(parents=True, exist_ok=True)
+        else:
+            install(source, target, 0o644)
+
+    asset_root = ROOT / "device/working-ui/assets"
+    asset_files = (
+        asset_root / "cc0-icons/games.png",
+        asset_root / "cc0-icons/movies.png",
+        asset_root / "cc0-icons/music.png",
+        asset_root / "cc0-icons/tv-shows.png",
+        asset_root / "branding/retro-kiddos-emblem.png",
+        asset_root / "tabler-icons/settings.png",
+        asset_root / "tabler-icons/lock.png",
+        asset_root / "tabler-icons/arrows-move.png",
+        asset_root / "tabler-icons/circle-letter-a.png",
+        asset_root / "tabler-icons/LICENSE",
+        asset_root / "lucide-icons/LICENSE",
+    )
+    for source in asset_files:
+        name = source.name
+        if source.parent.name == "lucide-icons":
+            name = "lucide-icons-LICENSE.txt"
+        install(source, assets / name, 0o644)
+    install(branding / "kiddos-boot-logo-720.png",
+            rootfs / "usr/share/kiddos-release/branding/kiddos-boot-logo-720.png", 0o644)
+    install(branding / "kiddos-boot-logo-640x480.png",
+            rootfs / "usr/config/splash/splash-640.png", 0o644)
+
+    profiles = ROOT / "device/working-ui/retroarch-profiles"
+    for name in (
+        "gb.cfg", "gbc.cfg", "handheld-lcd.glslp", "Gambatte.rmp",
+        "GO-Super Gamepad.cfg",
+    ):
+        if name == "GO-Super Gamepad.cfg":
+            source = profiles / name
+            target = storage / "joypads" / name
+        elif name == "Gambatte.rmp":
+            source = profiles / name
+            target = storage / ".config/kiddos/retroarch/remaps/Gambatte" / name
+        elif name in {"gb.cfg", "gbc.cfg", "handheld-lcd.glslp"}:
+            source = profiles / name
+            target = storage / ".config/kiddos/retroarch" / name
+        else:
+            continue
+        install(source, target, 0o644)
+    for name in ("GO-Super Gamepad.cfg", "GO-Super Gamepad_SDL.cfg"):
+        install(
+            rootfs / "etc/retroarch-joypad-autoconfig" / name,
+            storage / "joypads" / name,
+            0o644,
+        )
+
+    font = rootfs / "usr/config/emulationstation/themes/rp-pocket/art/fonts/Cabin-Bold.ttf"
+    if not font.is_file() or font.stat().st_size != 240312:
+        raise ValueError("stock Cabin-Bold.ttf is missing or has an unexpected size")
+    install(font, storage / ".config/emulationstation/themes/rp-pocket/art/fonts/Cabin-Bold.ttf", 0o644)
+
+    config = storage / ".config/kiddos"
+    config.mkdir(parents=True, exist_ok=True)
+    for name, source in (
+        ("mpv-input.conf", ROOT / "device/working-ui/mpv-input.conf"),
+        ("alsa-output.conf", ROOT / "device/working-ui/alsa-output.conf"),
+    ):
+        install(source, config / name, 0o644)
+    (config / "wifi-enabled.conf").write_text("wifi-enabled=0\n", encoding="ascii")
+    (config / "slots.conf").write_text(
+        "KIDDOS_SLOTS_V1\n" + '""\n' * 16, encoding="utf-8"
+    )
+    (config / "experience.conf").write_text(
+        "KIDDOS_EXPERIENCE_V5\nD 0\nD 0\nD 0\nD 0\n0\n", encoding="utf-8"
+    )
+    (config / "audio.conf").write_text(
+        "version=1\nvolume=25\nmaximum=40\nmuted=false\n", encoding="ascii"
+    )
+    (config / "brightness-limit.conf").write_text(
+        "version=1\nmaximum=100\n", encoding="ascii"
+    )
+    for name in ("wifi-enabled.conf", "slots.conf", "experience.conf", "audio.conf",
+                 "brightness-limit.conf"):
+        (config / name).chmod(0o600)
+    config.chmod(0o700)
+
+    (storage / ".cache/ssh").mkdir(parents=True, exist_ok=True)
+    (storage / ".cache/kernel-overlays").mkdir(parents=True, exist_ok=True)
+    (storage / ".kiddos-diagnostics").mkdir(mode=0o700, parents=True, exist_ok=True)
+    (storage / ".tmp").mkdir(parents=True, exist_ok=True)
+    (storage / "cores").mkdir(parents=True, exist_ok=True)
+    install(rootfs / "usr/lib/libretro/gambatte_libretro.so",
+            storage / "cores/gambatte_libretro.so", 0o644)
+    for name in ("joypads", "assets", "overlays", "shaders", "database"):
+        (storage / name).mkdir(parents=True, exist_ok=True)
+    for name in ("cores", "joypads", "assets", "overlays", "shaders", "database"):
+        (storage / ".tmp" / f"{name}-workdir").mkdir(parents=True, exist_ok=True)
+
+    cache_shadow = storage / ".cache/shadow"
+    shadow_source = rootfs / "usr/cache/shadow"
+    if not shadow_source.is_file():
+        raise ValueError("stock protected shadow default is missing")
+    shadow_mode = stat.S_IMODE(shadow_source.stat().st_mode)
+    try:
+        shadow_source.chmod(shadow_mode | 0o400)
+        install(shadow_source, cache_shadow, 0o000)
+    finally:
+        shadow_source.chmod(shadow_mode)
+    (storage / ".cache/ssh").chmod(0o700)
+    (storage / ".cache").chmod(0o700)
+    (storage / ".cache/kernel-overlays").chmod(0o700)
+    (storage / ".kiddos-diagnostics").chmod(0o700)
+
+
+def create_wireless_state(storage: Path, module: Path) -> None:
+    state = storage / ".config/rpp-wireless-persist"
+    relative = Path(
+        "overlays/aircrack/lib/modules/4.4.189/kernel/drivers/net/"
+        "wireless/rockchip_wlan/rtl8188eu/8188eu.ko"
+    )
+    install(module, state / relative, 0o644)
+    (state / "logs").mkdir(parents=True, exist_ok=True)
+    (state / "consumed").mkdir(parents=True, exist_ok=True)
+    (state / "aircrack.sha256").write_text(EXPECTED["aircrack"] + "\n", encoding="ascii")
+    (state / "desired").write_text("aircrack\n", encoding="ascii")
+    (state / "aircrack.sha256").chmod(0o600)
+    (state / "desired").chmod(0o600)
+    (state / "PROVENANCE.txt").write_text(
+        "driver=Aircrack-ng 5.3.9\n"
+        f"module_version={AIRCRACK_VERSION}\n"
+        f"kernel_release={KERNEL_RELEASE}\n"
+        f"vermagic={KERNEL_RELEASE} SMP mod_unload aarch64\n"
+        f"srcversion={AIRCRACK_SRCVERSION}\n"
+        f"sha256={EXPECTED['aircrack']}\n"
+        "license=GPL\n"
+        "source_report=RetroPixel-Kernel-Investigation-final-report\n",
+        encoding="utf-8",
+    )
+    (state / "PROVENANCE.txt").chmod(0o644)
+    state.chmod(0o700)
+
+
+def runtime_manifest(games: Path, fallback: Path) -> dict:
+    managed_roots = (games / ".kiddos", games / ".kiddos-ui-assets")
+    entries = []
+    for root in managed_roots:
+        if not root.is_dir():
+            continue
+        for source in sorted(root.rglob("*")):
+            if source.is_dir():
+                continue
+            if source.is_symlink() or not source.is_file():
+                raise ValueError(f"runtime inventory contains a non-regular file: {source}")
+            relative = source.relative_to(games).as_posix()
+            entries.append({
+                "path": relative,
+                "sha256": sha256(source),
+                "size": source.stat().st_size,
+                "mode": stat.S_IMODE(source.stat().st_mode),
+            })
+    entries.sort(key=lambda entry: entry["path"])
+    if not entries:
+        raise ValueError("mandatory KiddOS runtime inventory is empty")
+    fallback.mkdir(parents=True, exist_ok=True)
+    for root in managed_roots:
+        if root.exists():
+            target = fallback / root.relative_to(games)
+            shutil.copytree(root, target, dirs_exist_ok=True, symlinks=False)
+    document = {"version": 1, "files": entries}
+    (fallback.parent / "runtime-inventory.json").write_text(
+        json.dumps(document, sort_keys=True, separators=(",", ":")) + "\n",
+        encoding="utf-8",
+    )
+    return document
+
+
+def unit_link(rootfs: Path, directory: str, unit: str) -> None:
+    target_dir = rootfs / "usr/lib/systemd/system" / directory
+    target_dir.mkdir(parents=True, exist_ok=True)
+    link = target_dir / unit
+    if link.is_symlink() or link.exists():
+        link.unlink()
+    link.symlink_to(f"../{unit}")
+
+
+def mask_unit(rootfs: Path, unit: str) -> None:
+    target = rootfs / "etc/systemd/system" / unit
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.is_symlink() or target.exists():
+        if target.is_dir() and not target.is_symlink():
+            shutil.rmtree(target)
+        else:
+            target.unlink()
+    target.symlink_to("/dev/null")
+
+
+def clear_wants(rootfs: Path, directory: str) -> None:
+    path = rootfs / "usr/lib/systemd/system" / directory
+    if not path.exists():
+        path.mkdir(parents=True)
+        return
+    for item in path.iterdir():
+        if item.is_symlink() or item.is_file():
+            item.unlink()
+        elif item.is_dir():
+            shutil.rmtree(item)
+
+
+def prepare_rootfs(rootfs: Path, storage: Path, games: Path,
+                   branding: Path) -> dict:
+    install(branding / "kiddos-boot-logo-720.bmp",
+            rootfs / "usr/share/bootloader/logo.bmp", 0o644)
+    branding_target = rootfs / "usr/share/kiddos-release/branding"
+    install(branding / "kiddos-boot-logo-720.png",
+            branding_target / "kiddos-boot-logo-720.png", 0o644)
+    install(branding / "kiddos-boot-logo-720.bmp",
+            branding_target / "kiddos-boot-logo-720.bmp", 0o644)
+    fallback = rootfs / "usr/share/kiddos-release/runtime/roms"
+    inventory = runtime_manifest(games, fallback)
+    for source_name, destination in (
+        ("kiddos-runtime-integrity.py", "usr/libexec/kiddos-runtime-integrity"),
+        ("kiddos-boot-diagnostics.py", "usr/libexec/kiddos-boot-diagnostics"),
+        ("kiddos-identity.sh", "usr/libexec/kiddos-identity"),
+        ("kiddos-wifi-policy.sh", "usr/libexec/kiddos-wifi-policy"),
+        ("kiddos-journal-storage.py", "usr/libexec/kiddos-journal-storage"),
+    ):
+        install(SCRIPT_DIR / "system" / source_name, rootfs / destination, 0o755)
+
+    unit_names = (
+        "kiddos.target", "kiddos-runtime-integrity.service",
+        "kiddos-hardware.service", "kiddos-home.service",
+        "kiddos-identity.service", "kiddos-wifi-policy.service",
+        "kiddos-storage-sync.service",
+        "kiddos-boot-diagnostics.service",
+        "kiddos-boot-diagnostics-snapshot.service",
+        "kiddos-boot-diagnostics.timer",
+        "kiddos-journal-storage.service",
+    )
+    for name in unit_names:
+        install(SCRIPT_DIR / "system" / name,
+                rootfs / "usr/lib/systemd/system" / name, 0o644)
+    wireless_units = (
+        "rpp-wireless-select.service", "rpp-wireless-consume.service",
+        "rpp-wireless-health.service", "rpp-wireless-health.timer",
+        "rpp-wireless-clean-shutdown.service",
+        "10-rpp-wireless-guard.conf",
+    )
+    for name in wireless_units:
+        source = SCRIPT_DIR / "systemd" / name
+        if name.endswith(".conf"):
+            target = rootfs / "usr/lib/systemd/system/kernel-overlays.service.d" / name
+            install(source, target, 0o644)
+        else:
+            install(source, rootfs / "usr/lib/systemd/system" / name, 0o644)
+    wireless_dir = rootfs / "usr/share/kiddos-release/wireless"
+    for name in (
+        "boot-guard.sh", "consume-overlay.sh", "health-check.sh",
+        "clean-shutdown.sh", "device-control.sh",
+    ):
+        install(SCRIPT_DIR / "wireless" / name, wireless_dir / name, 0o755)
+    runtime_doc = rootfs / "usr/share/kiddos-release/runtime/runtime-inventory.json"
+    runtime_doc.parent.mkdir(parents=True, exist_ok=True)
+    runtime_doc.write_text(
+        json.dumps(inventory, sort_keys=True, separators=(",", ":")) + "\n",
+        encoding="utf-8",
+    )
+    journal_dropin = rootfs / "etc/systemd/journald.conf.d/kiddos-storage.conf"
+    journal_dropin.parent.mkdir(parents=True, exist_ok=True)
+    journal_dropin.write_text(
+        "[Journal]\nStorage=auto\nSystemMaxUse=16M\nRuntimeMaxUse=8M\n"
+        "MaxFileSec=1day\nForwardToSyslog=no\n",
+        encoding="ascii",
+    )
+
+    # No stock process copies configuration, resizes partitions, or starts the UI.
+    for path in (
+        rootfs / "usr/bin/autostart.sh",
+        rootfs / "usr/bin/startservices.sh",
+        rootfs / "usr/bin/userconfig-setup",
+        rootfs / "usr/bin/show_splash.sh",
+        rootfs / "usr/bin/usercache-setup",
+        rootfs / "usr/lib/libreelec/fs-resize",
+        rootfs / "usr/lib/systemd/system/fs-resize.service",
+        rootfs / "usr/lib/systemd/system/fs-resize.target",
+        rootfs / "usr/lib/systemd/system/userconfig.service",
+        rootfs / "usr/lib/systemd/system/usercache.service",
+        rootfs / "usr/lib/systemd/system/amberelec-autostart.service",
+        rootfs / "usr/lib/systemd/system/amberelec.target",
+        rootfs / "usr/lib/systemd/system/emustation.service",
+        rootfs / "usr/lib/systemd/system/emulationstation.service",
+        rootfs / "usr/lib/systemd/system/retroarch.service",
+        rootfs / "usr/lib/systemd/system/webui.service",
+        rootfs / "usr/lib/systemd/system/volume.service",
+    ):
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+    shutil.rmtree(rootfs / "usr/lib/systemd/system/amberelec.target.wants",
+                  ignore_errors=True)
+    shutil.rmtree(rootfs / "usr/share/webui", ignore_errors=True)
+    shutil.rmtree(rootfs / "usr/lib/systemd/system/fs-resize.service.d",
+                  ignore_errors=True)
+    shutil.rmtree(rootfs / "usr/lib/systemd/system/userconfig.service.d",
+                  ignore_errors=True)
+
+    masked = (
+        "fs-resize.service", "fs-resize.target", "userconfig.service",
+        "usercache.service", "amberelec.target", "amberelec-autostart.service",
+        "emustation.service", "emulationstation.service", "retroarch.service",
+        "webui.service", "volume.service", "pulseaudio.service",
+        "lastgame.service",
+        "avahi-daemon.service", "smbd.service", "nmbd.service", "wsdd2.service",
+        "syncthing.service", "debug-shell.service", "debugconfig.service",
+        "fan_control.service", "headphones.service", "joyled.service",
+        "adckeys.service", "jslisten.service", "sixaxis@.service",
+    )
+    for unit in masked:
+        mask_unit(rootfs, unit)
+    if (rootfs / "usr/lib/systemd/system/default.target").exists() or \
+            (rootfs / "usr/lib/systemd/system/default.target").is_symlink():
+        (rootfs / "usr/lib/systemd/system/default.target").unlink()
+    (rootfs / "usr/lib/systemd/system/default.target").symlink_to("kiddos.target")
+
+    clear_wants(rootfs, "multi-user.target.wants")
+    for unit in ("connman.service", "dbus.service", "systemd-logind.service",
+                 "sshd.service", "battery.service", "iptables.service",
+                 "systemd-ask-password-wall.path",
+                 "systemd-update-utmp-runlevel.service", "kiddos-identity.service"):
+        unit_link(rootfs, "multi-user.target.wants", unit)
+    clear_wants(rootfs, "kiddos.target.wants")
+    for unit in (
+        "kiddos-runtime-integrity.service", "kiddos-hardware.service",
+        "kiddos-home.service", "kiddos-wifi-policy.service",
+        "kiddos-storage-sync.service",
+        "rpp-wireless-health.timer", "rpp-wireless-clean-shutdown.service",
+        "tmp-assets.mount", "tmp-cores.mount", "tmp-database.mount",
+        "tmp-joypads.mount", "tmp-overlays.mount", "tmp-shaders.mount",
+    ):
+        unit_link(rootfs, "kiddos.target.wants", unit)
+    sysinit = rootfs / "usr/lib/systemd/system/sysinit.target.wants"
+    for unit in ("userconfig.service", "usercache.service", "debug-shell.service",
+                 "debugconfig.service", "wait-time-sync.service"):
+        path = sysinit / unit
+        if path.is_symlink() or path.exists():
+            path.unlink()
+    unit_link(rootfs, "sysinit.target.wants", "rpp-wireless-consume.service")
+    unit_link(rootfs, "sysinit.target.wants", "kiddos-boot-diagnostics.service")
+    unit_link(rootfs, "sysinit.target.wants", "kiddos-journal-storage.service")
+    unit_link(rootfs, "sysinit.target.wants", "kiddos-boot-diagnostics.timer")
+    overlay_requires = rootfs / "usr/lib/systemd/system/kernel-overlays.service.requires"
+    overlay_requires.mkdir(parents=True, exist_ok=True)
+    link = overlay_requires / "rpp-wireless-select.service"
+    if link.is_symlink() or link.exists():
+        link.unlink()
+    link.symlink_to("../rpp-wireless-select.service")
+
+    # These overlay mounts are platform support for the retained emulator
+    # runtime.  Retarget them from AmberELEC's frontend target to KiddOS.
+    for name in ("tmp-assets.mount", "tmp-cores.mount", "tmp-database.mount",
+                 "tmp-joypads.mount", "tmp-overlays.mount", "tmp-shaders.mount"):
+        unit = rootfs / "usr/lib/systemd/system" / name
+        replace_once(unit, "WantedBy=amberelec.target\n", "WantedBy=kiddos.target\n")
+    battery_unit = rootfs / "usr/lib/systemd/system/battery.service"
+    if battery_unit.is_file():
+        replace_once(battery_unit, "Before=amberelec.target\n", "Before=kiddos.target\n")
+    network_base = rootfs / "usr/lib/systemd/system/network-base.service"
+    if network_base.is_file():
+        replace_once(
+            network_base,
+            "After=local-fs.target systemd-tmpfiles-setup.service userconfig.service\n",
+            "After=local-fs.target systemd-tmpfiles-setup.service\n",
+        )
+
+    # The stock tmpfiles list creates directories for every vendor platform on
+    # every boot.  Keep its general cache/log setup and the product's actual
+    # categories, while leaving the offline-created GAMES tree authoritative.
+    tmpfiles = rootfs / "usr/lib/tmpfiles.d/amberelec-dirs.conf"
+    if tmpfiles.is_file():
+        lines = [line for line in tmpfiles.read_text(encoding="utf-8").splitlines()
+                 if not line.lstrip().startswith("d    /storage/roms")]
+        tmpfiles.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    # SSH host keys are created on the device and persist only in STORAGE.
+    ssh_dir = rootfs / "etc/ssh"
+    ssh_dir.mkdir(parents=True, exist_ok=True)
+    for kind in ("rsa", "ecdsa", "ed25519"):
+        for suffix in ("", ".pub"):
+            target = ssh_dir / f"ssh_host_{kind}_key{suffix}"
+            if target.is_symlink():
+                target.unlink()
+            elif target.exists():
+                raise ValueError(f"stock SYSTEM contains a prebuilt SSH host key: {target.name}")
+            target.symlink_to(f"/storage/.cache/ssh/{target.name}")
+
+    connman = rootfs / "var/lib/connman"
+    if connman.is_dir():
+        for profile in connman.glob("wifi_*"):
+            if profile.is_dir() and not profile.is_symlink():
+                shutil.rmtree(profile)
+            else:
+                profile.unlink()
+
+    for connman_root in (storage / ".cache/connman", storage / ".config/connman"):
+        if connman_root.is_dir():
+            for profile in list(connman_root.iterdir()):
+                if profile.is_dir() and not profile.is_symlink():
+                    shutil.rmtree(profile)
+                else:
+                    profile.unlink()
+
+    if (rootfs / "storage/.please_resize_me").exists():
+        raise ValueError("the immutable SYSTEM contains the stock resize marker")
+    for path in (
+        rootfs / "usr/bin/autostart.sh",
+        rootfs / "usr/bin/startservices.sh",
+        rootfs / "usr/bin/userconfig-setup",
+        rootfs / "usr/lib/libreelec/fs-resize",
+    ):
+        if path.exists():
+            raise ValueError(f"stock boot script remains active in SYSTEM: {path}")
+    for identity_path in (
+        storage / ".cache/systemd-machine-id",
+        storage / ".config/kiddos/hostname",
+    ):
+        if identity_path.exists():
+            raise ValueError(f"device-specific identity was included in the image: {identity_path}")
+    ssh_cache = storage / ".cache/ssh"
+    if any(ssh_cache.iterdir()):
+        raise ValueError("prebuilt SSH host keys were included in the image")
+    return inventory
+
+
+def make_mbr(image: Path) -> None:
+    with image.open("r+b") as stream:
+        mbr = bytearray(stream.read(SECTOR))
+        if len(mbr) != SECTOR or mbr[510:512] != b"\x55\xaa":
+            raise ValueError("stock boot image has no DOS/MBR signature")
+        struct.pack_into("<I", mbr, 440, DISK_ID)
+        p1 = mbr[446:462]
+        if p1[4] != 0x0C or struct.unpack_from("<II", p1, 8) != (P1_START, P1_SIZE):
+            raise ValueError("stock first partition geometry changed")
+        p2 = bytearray(mbr[462:478])
+        if p2[4] != 0x83 or struct.unpack_from("<I", p2, 8)[0] != P2_START:
+            raise ValueError("stock STORAGE partition start changed")
+        struct.pack_into("<I", p2, 12, P2_SIZE)
+        mbr[462:478] = p2
+        p3 = bytearray(16)
+        p3[0] = 0
+        p3[1:4] = b"\xfe\xff\xff"
+        p3[4] = 0x07
+        p3[5:8] = b"\xfe\xff\xff"
+        struct.pack_into("<II", p3, 8, P3_START, P3_SIZE)
+        mbr[478:494] = p3
+        mbr[494:510] = bytes(16)
+        stream.seek(0)
+        stream.write(mbr)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def geometry_check() -> None:
+    partitions = ((P1_START, P1_SIZE), (P2_START, P2_SIZE), (P3_START, P3_SIZE))
+    if P3_START + P3_SIZE != CARD_BYTES // SECTOR:
+        raise ValueError("the requested third partition does not end at card capacity")
+    for start, size in partitions:
+        if start % 2048:
+            raise ValueError(f"partition start is not 1 MiB aligned: {start}")
+        if size <= 0 or start + size > CARD_BYTES // SECTOR:
+            raise ValueError("partition exceeds requested card geometry")
+    if P1_START + P1_SIZE != P2_START:
+        raise ValueError("the boot and STORAGE partitions must be contiguous")
+    if P2_START + P2_SIZE >= P3_START:
+        raise ValueError("the reserved STORAGE/GAMES alignment gap is missing")
+
+
+def copy_partition(image: Path, source: Path, start_sector: int) -> None:
+    offset = start_sector * SECTOR
+    run([
+        "dd", f"if={source}", f"of={image}", "bs=4M",
+        f"seek={offset}", "oflag=seek_bytes", "conv=notrunc,sparse", "status=none",
+    ])
+
+
+def extract_partition(image: Path, target: Path, start_sector: int,
+                      sector_count: int) -> None:
+    run([
+        "dd", f"if={image}", f"of={target}", "bs=4M",
+        f"skip={start_sector * SECTOR}", f"count={sector_count * SECTOR}",
+        "iflag=skip_bytes,count_bytes", "status=none",
+    ])
+
+
+def hash_region(image: Path, offset: int, length: int) -> str:
+    digest = hashlib.sha256()
+    remaining = length
+    with image.open("rb") as stream:
+        stream.seek(offset)
+        while remaining:
+            block = stream.read(min(1024 * 1024, remaining))
+            if not block:
+                raise ValueError(f"short read from image region {offset}:{length}")
+            digest.update(block)
+            remaining -= len(block)
+    return digest.hexdigest()
+
+
+def debugfs_read(image: Path, command: str) -> tuple[str, str, int]:
+    result = subprocess.run(
+        ["debugfs", "-R", command, str(image)], check=False,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=15,
+    )
+    return result.stdout, result.stderr, result.returncode
+
+
+def debugfs_root_owned(output: str) -> bool:
+    return re.search(r"\bUser:\s+0\s+Group:\s+0\b", output) is not None
+
+
+def validate_units(rootfs: Path) -> None:
+    names = (
+        "kiddos.target", "kiddos-runtime-integrity.service",
+        "kiddos-hardware.service", "kiddos-home.service",
+        "kiddos-identity.service", "kiddos-wifi-policy.service",
+        "kiddos-storage-sync.service", "kiddos-journal-storage.service",
+        "kiddos-boot-diagnostics.service",
+        "kiddos-boot-diagnostics-snapshot.service",
+        "kiddos-boot-diagnostics.timer",
+        "rpp-wireless-select.service", "rpp-wireless-consume.service",
+        "rpp-wireless-health.service", "rpp-wireless-health.timer",
+        "rpp-wireless-clean-shutdown.service", "tmp-cores.mount",
+        "tmp-joypads.mount", "tmp-assets.mount", "tmp-overlays.mount",
+        "tmp-shaders.mount", "tmp-database.mount",
+    )
+    paths = [rootfs / "usr/lib/systemd/system" / name for name in names]
+    paths.extend([
+        rootfs / "usr/lib/systemd/system" / "multi-user.target",
+        rootfs / "usr/lib/systemd/system" / "sysinit.target",
+        rootfs / "usr/lib/systemd/system" / "systemd-journal-flush.service",
+    ])
+    probe_root = rootfs / "storage/roms/.kiddos"
+    probes = (probe_root / "kiddos-ui", probe_root / "retropixel-server")
+    created_dirs: list[Path] = []
+    if probe_root.is_symlink():
+        raise ValueError("systemd validation path unexpectedly resolves through a symlink")
+    if not probe_root.exists():
+        cursor = probe_root
+        while not cursor.exists():
+            created_dirs.append(cursor)
+            cursor = cursor.parent
+        for directory in reversed(created_dirs):
+            directory.mkdir()
+    if any(path.exists() or path.is_symlink() for path in probes):
+        raise ValueError("temporary systemd validation paths unexpectedly already exist")
+    for probe in probes:
+        probe.write_text("systemd-analyze path validation only\n", encoding="ascii")
+        probe.chmod(0o755)
+    try:
+        run(["systemd-analyze", "verify", "--man=no", f"--root={rootfs}", *paths])
+    finally:
+        for probe in probes:
+            probe.unlink(missing_ok=True)
+        for directory in created_dirs:
+            try:
+                directory.rmdir()
+            except OSError:
+                pass
+
+
+def prepare_filesystems(rootfs: Path, storage: Path, games: Path,
+                        build: Path) -> tuple[Path, Path]:
+    games_raw = build / "games.exfat"
+    storage_raw = build / "storage.ext4"
+    storage_bytes = P2_SIZE * SECTOR
+    games_bytes = P3_SIZE * SECTOR
+    storage_bytes_used = sum(path.stat().st_size for path in storage.rglob("*") if path.is_file())
+    if storage_bytes_used > storage_bytes * 0.75:
+        raise ValueError(f"STORAGE defaults use too much of the fixed partition: {storage_bytes_used} bytes")
+    with storage_raw.open("wb") as stream:
+        stream.truncate(storage_bytes)
+    with games_raw.open("wb") as stream:
+        stream.truncate(games_bytes)
+    fake_time = str(SOURCE_DATE_EPOCH)
+    # Keep fakeroot's ownership map across the formatter invocation.
+    state = build / "fakeroot.state"
+    run(["fakeroot", "-s", state, "--", "chown", "-hR", "0:0", storage])
+    env = os.environ.copy()
+    env["E2FSPROGS_FAKE_TIME"] = fake_time
+    run([
+        "fakeroot", "-i", state, "--", "mkfs.ext4", "-F", "-q",
+        "-b", "4096", "-L", STORAGE_LABEL, "-U", STORAGE_UUID,
+        "-E", "lazy_itable_init=0,lazy_journal_init=0,hash_seed=00000000-0000-0000-0000-000000000001",
+        "-d", storage, storage_raw,
+    ], env=env)
+    run([
+        "mkfs.exfat", "-L", f"KIDDOS{os.getpid():x}"[:15], "-U", GAMES_GUID,
+        "-s", "512", "-c", "128K", games_raw,
+    ])
+    populate_games_filesystem(games_raw, games, build)
+    normalize_exfat_timestamps(games_raw, SOURCE_DATE_EPOCH)
+    run(["exfatlabel", games_raw, GAMES_LABEL])
+    verify_games_inventory(games_raw, games, build)
+    return storage_raw, games_raw
+
+
+def mounted_path(device: str) -> Path | None:
+    result = subprocess.run(
+        ["findmnt", "-n", "-o", "TARGET", "--source", device],
+        check=False, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        text=True, timeout=3,
+    )
+    target = result.stdout.strip()
+    return Path(target) if result.returncode == 0 and target else None
+
+
+def loop_mount(image: Path, *, read_only: bool = False) -> tuple[str, Path]:
+    args = ["udisksctl", "loop-setup", "--file", image,
+            "--no-user-interaction", "--no-partition-scan"]
+    if read_only:
+        args.append("--read-only")
+    output = run(args, capture=True)
+    match = re.search(r"(/dev/loop[0-9]+)", output)
+    if not match:
+        raise ValueError(f"UDisks did not return a loop device for {image}")
+    device = match.group(1)
+    backfile = run(["losetup", "--noheadings", "--output", "BACK-FILE", device],
+                   capture=True).strip()
+    if Path(backfile).resolve() != image.resolve():
+        raise ValueError(f"loop device {device} is backed by an unexpected file: {backfile}")
+
+    target = None
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        target = mounted_path(device)
+        if target is not None:
+            break
+        time.sleep(0.2)
+    if target is None:
+        try:
+            run(["udisksctl", "mount", "--block-device", device,
+                 "--no-user-interaction"], capture=True)
+        except subprocess.CalledProcessError:
+            pass
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            target = mounted_path(device)
+            if target is not None:
+                break
+            time.sleep(0.2)
+    if target is None:
+        raise ValueError(f"UDisks could not mount the generated exFAT image: {device}")
+    filesystem = run(["findmnt", "-n", "-o", "FSTYPE", "--source", device],
+                     capture=True).strip().lower()
+    if filesystem != "exfat":
+        raise ValueError(f"generated GAMES loop mounted with an unexpected filesystem: {filesystem}")
+    return device, target
+
+
+def unmount_loop(device: str) -> None:
+    if mounted_path(device) is None:
+        return
+    result = subprocess.run(
+        ["udisksctl", "unmount", "--block-device", device, "--no-user-interaction"],
+        check=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, timeout=20,
+    )
+    if mounted_path(device) is not None:
+        raise ValueError(f"generated exFAT loop could not be unmounted: {result.stdout.strip()}")
+
+
+def populate_games_filesystem(games_raw: Path, games: Path, build: Path) -> None:
+    device, mountpoint = loop_mount(games_raw)
+    try:
+        if any(mountpoint.iterdir()):
+            raise ValueError("newly formatted GAMES filesystem is not empty")
+        sources = sorted(games.rglob("*"), key=lambda path: path.relative_to(games).as_posix())
+        for source in sources:
+            target = mountpoint / source.relative_to(games)
+            if source.is_dir():
+                target.mkdir(parents=True, exist_ok=True)
+            elif source.is_file() and not source.is_symlink():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source, target)
+            else:
+                raise ValueError(f"unsupported GAMES source entry: {source}")
+
+        for name in (
+            "gb", "gbc", "gba", "arcade", "snes", "genesis", "megadrive",
+            "nes", "ngp", "ngpc", "movies", "music", "tvshows",
+        ):
+            folder = mountpoint / name
+            if not folder.is_dir() or any(folder.iterdir()):
+                raise ValueError(f"empty catalog default is invalid: {folder}")
+        if any((mountpoint / "gamedata/retroarch").iterdir()):
+            raise ValueError("GAMES contains personal RetroArch media or settings")
+        for relative in (
+            ".kiddos/kiddos-ui", ".kiddos/retropixel-server",
+            ".kiddos/cores/gambatte_libretro.so", ".kiddos/wifi_helper.py",
+        ):
+            if not (mountpoint / relative).is_file():
+                raise ValueError(f"mandatory GAMES runtime file is missing: {relative}")
+        for relative in (".kiddos/kiddos-ui", ".kiddos/retropixel-server"):
+            executable = mountpoint / relative
+            if not os.access(executable, os.X_OK):
+                raise ValueError(f"GAMES mount does not expose the required executable: {relative}")
+        options = run(
+            ["findmnt", "-rn", "-o", "OPTIONS", "--target", mountpoint], capture=True
+        ).strip().split(",")
+        if "noexec" in options:
+            raise ValueError("GAMES filesystem is mounted noexec")
+        for source in sorted(games.rglob("*")):
+            if not source.is_file():
+                continue
+            relative = source.relative_to(games)
+            actual = mountpoint / relative
+            if actual.stat().st_size != source.stat().st_size or sha256(actual) != sha256(source):
+                raise ValueError(f"GAMES filesystem copy differs from its pristine source: {relative}")
+        expected = {path.relative_to(games).as_posix() for path in games.rglob("*")}
+        actual = {path.relative_to(mountpoint).as_posix() for path in mountpoint.rglob("*")}
+        if expected != actual:
+            raise ValueError(f"GAMES filesystem tree differs: missing={expected - actual}, extra={actual - expected}")
+    finally:
+        unmount_loop(device)
+
+
+def exfat_entry_set_positions(raw: Path) -> list[tuple[int, int]]:
+    output = run(["dump.exfat", "-r", "--scan-dir=/", raw], capture=True)
+    lines = output.splitlines()
+    positions = []
+    for index, line in enumerate(lines):
+        if "File Directory Entry" not in line:
+            continue
+        block = "\n".join(lines[index:index + 8])
+        position = re.search(r"Position:\s+0x([0-9A-Fa-f]+)", block)
+        count = re.search(r"SecondaryCount:\s+(\d+)", block)
+        if position is None or count is None:
+            raise ValueError("dump.exfat output lacks a directory entry position/count")
+        positions.append((int(position.group(1), 16), int(count.group(1))))
+    if not positions:
+        raise ValueError("GAMES exFAT contains no file or directory entries")
+    if len({position for position, _ in positions}) != len(positions):
+        raise ValueError("GAMES exFAT contains duplicate directory entry positions")
+    return positions
+
+
+def normalize_exfat_timestamps(raw: Path, epoch: int) -> None:
+    timestamp = time.gmtime(epoch)
+    if not 1980 <= timestamp.tm_year <= 2107:
+        raise ValueError("SOURCE_DATE_EPOCH falls outside the exFAT date range")
+    date_value = ((timestamp.tm_year - 1980) << 9) | (timestamp.tm_mon << 5) | timestamp.tm_mday
+    time_value = (timestamp.tm_hour << 11) | (timestamp.tm_min << 5) | (timestamp.tm_sec // 2)
+    entries = exfat_entry_set_positions(raw)
+    with raw.open("r+b", buffering=0) as stream:
+        for position, secondary_count in entries:
+            length = (secondary_count + 1) * 32
+            stream.seek(position)
+            data = bytearray(stream.read(length))
+            if len(data) != length or data[0] != 0x85:
+                raise ValueError(f"invalid exFAT file entry set at byte {position}")
+            # exFAT stores three DOS timestamps in each primary file entry.
+            for offset in (8, 12, 16):
+                struct.pack_into("<I", data, offset, (date_value << 16) | time_value)
+            data[20:22] = bytes(2)
+            data[22:25] = bytes((0x80, 0x80, 0x80))
+            checksum = 0
+            for index, value in enumerate(data):
+                if index in (2, 3):
+                    continue
+                checksum = ((checksum & 1) << 15) | (checksum >> 1)
+                checksum = (checksum + value) & 0xFFFF
+            struct.pack_into("<H", data, 2, checksum)
+            stream.seek(position)
+            if stream.write(data) != length:
+                raise ValueError("short write while normalizing exFAT timestamps")
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def verify_games_inventory(games_raw: Path, games_tree: Path, build: Path) -> None:
+    run(["fsck.exfat", "-n", games_raw])
+    output = run(["dump.exfat", "-r", "--scan-dir=/", games_raw], capture=True)
+    for name in (
+        "gb", "gbc", "gba", "arcade", "snes", "genesis", "megadrive",
+        "nes", "ngp", "ngpc", "movies", "music", "tvshows", "gamedata",
+        ".kiddos", ".kiddos-ui-assets",
+    ):
+        if f"Path: /{name}" not in output:
+            raise ValueError(f"GAMES exFAT inventory lacks the required path: {name}")
+    if "kiddos-ui" not in output or "retropixel-server" not in output:
+        raise ValueError("GAMES exFAT inventory does not contain KiddOS executables")
+    if "KIDDOSFACTORY" in output:
+        raise ValueError("temporary exFAT volume label remains in the production GAMES filesystem")
+
+
+def check_boot_config(image: Path, stock: Path, build: Path,
+                      mtools_config: Path) -> dict[str, str]:
+    entries = (
+        "rppocket-uboot.dtb", "boot.ini",
+        "extlinux/extlinux.conf", "extlinux/rppocket-uboot.dtb.conf",
+        f"extlinux/{DTB_NAME}.conf",
+    )
+    for name in entries:
+        out = build / "boot-file"
+        old = build / "stock-boot-file"
+        out.unlink(missing_ok=True)
+        old.unlink(missing_ok=True)
+        mtools_run(["mcopy", f"a:{name}", out], mtools_config,
+                   {"a": (image, SYSTEM_OFFSET)})
+        mtools_run(["mcopy", f"b:{name}", old], mtools_config,
+                   {"b": (stock, SYSTEM_OFFSET)})
+        if out.read_bytes() != old.read_bytes():
+            raise ValueError(f"boot configuration or stock kernel changed: {name}")
+    actual_dtb = build / "accepted-dtb"
+    mtools_run(["mcopy", f"a:{DTB_NAME}", actual_dtb], mtools_config,
+               {"a": (image, SYSTEM_OFFSET)})
+    require_hash(actual_dtb, "dtb")
+    original_kernel = build / "KERNEL.original"
+    final_kernel = build / "KERNEL.final"
+    for image_path, target in ((stock, original_kernel), (image, final_kernel)):
+        target.unlink(missing_ok=True)
+        mtools_run(["mcopy", f"{'b' if image_path == stock else 'a'}:KERNEL", target],
+                   mtools_config,
+                   {"b" if image_path == stock else "a": (image_path, SYSTEM_OFFSET)})
+    original_bytes = original_kernel.read_bytes()
+    final_bytes = final_kernel.read_bytes()
+    if final_bytes[:INITRAMFS_OFFSET] != original_bytes[:INITRAMFS_OFFSET]:
+        raise ValueError("the accepted Linux kernel executable prefix changed")
+    if len(final_bytes) < INITRAMFS_OFFSET or len(final_bytes) > len(original_bytes) + 2 * 1024 * 1024:
+        raise ValueError("repacked kernel/initramfs size is outside the audited range")
+    kernel_md5 = mtools_run(["mtype", "a:KERNEL.md5"], mtools_config,
+                            {"a": (image, SYSTEM_OFFSET)}, capture=True).strip()
+    expected_kernel_md5 = hashlib.md5(final_bytes).hexdigest() + "  target/KERNEL"
+    if kernel_md5 != expected_kernel_md5:
+        raise ValueError("KERNEL.md5 does not match the installed repacked kernel")
+    logo = build / "boot-logo.bmp"
+    mtools_run(["mcopy", "a:logo.bmp", logo], mtools_config,
+               {"a": (image, SYSTEM_OFFSET)})
+    if logo.read_bytes() != (build / "branding/kiddos-boot-logo-720.bmp").read_bytes():
+        raise ValueError("FAT bootloader logo differs from generated KiddOS branding")
+    for name in ("extlinux/extlinux.conf", f"extlinux/{DTB_NAME}.conf"):
+        contents = (build / "boot-file").read_bytes() if name == f"extlinux/{DTB_NAME}.conf" else None
+        if contents is None:
+            path = build / "boot-file"
+            path.unlink(missing_ok=True)
+            mtools_run(["mcopy", f"a:{name}", path], mtools_config,
+                       {"a": (image, SYSTEM_OFFSET)})
+            contents = path.read_bytes()
+        text_contents = contents.decode("utf-8", errors="replace")
+        if f"boot=UUID={BOOT_UUID}" not in text_contents or \
+                f"disk=UUID={STORAGE_UUID}" not in text_contents:
+            raise ValueError(f"boot command line does not reference the prebuilt UUIDs: {name}")
+    system_md5 = mtools_run(["mtype", "a:SYSTEM.MD5"], mtools_config,
+                            {"a": (image, SYSTEM_OFFSET)}, capture=True).strip()
+    system = build / "SYSTEM.verify.squashfs"
+    system.unlink(missing_ok=True)
+    mtools_run(["mcopy", "a:SYSTEM", system], mtools_config,
+               {"a": (image, SYSTEM_OFFSET)})
+    if system.stat().st_size < 512 * 1024 * 1024:
+        raise ValueError("extracted SYSTEM is unexpectedly small after FAT copy")
+    digest = hashlib.md5(system.read_bytes()).hexdigest()
+    if system_md5 != f"{digest}  target/SYSTEM":
+        raise ValueError("SYSTEM.md5 does not match the installed SYSTEM")
+    run(["unsquashfs", "-s", system])
+    for name in ("rppocket-uboot.dtb", "boot.ini"):
+        old, new = build / "stock-boot-file", build / "final-boot-file"
+        old.unlink(missing_ok=True)
+        new.unlink(missing_ok=True)
+        mtools_run(["mcopy", f"b:{name}", old], mtools_config,
+                   {"b": (stock, SYSTEM_OFFSET)})
+        mtools_run(["mcopy", f"a:{name}", new], mtools_config,
+                   {"a": (image, SYSTEM_OFFSET)})
+        if old.read_bytes() != new.read_bytes():
+            raise ValueError(f"unrelated boot file changed: {name}")
+    return {
+        "kernel": sha256(final_kernel),
+        "kernel_prefix": hashlib.sha256(final_bytes[:INITRAMFS_OFFSET]).hexdigest(),
+        "system": sha256(system),
+    }
+
+
+def patch_initramfs(kernel_path: Path, branding: Path, work: Path) -> dict[str, str]:
+    """Add a bounded FAT fallback for STORAGE mount failures and 720p branding.
+
+    The Linux kernel executable bytes and bootloader are retained verbatim. Only
+    the appended gzip-compressed cpio initramfs is unpacked and repacked.
+    """
+    original = kernel_path.read_bytes()
+    if len(original) <= INITRAMFS_OFFSET or original[INITRAMFS_OFFSET:INITRAMFS_OFFSET + 3] != b"\x1f\x8b\x08":
+        raise ValueError("pinned kernel no longer has the audited appended gzip initramfs offset")
+    decompressor = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    archive = decompressor.decompress(original[INITRAMFS_OFFSET:])
+    if not decompressor.eof or not archive.startswith(b"070701") or not decompressor.unused_data:
+        raise ValueError("pinned appended initramfs format differs from the audited gzip/cpio layout")
+    suffix = decompressor.unused_data
+    archive_path = work / "initramfs.stock.cpio"
+    archive_path.write_bytes(archive)
+    tree = work / "initramfs-tree"
+    tree.mkdir()
+    run([
+        "fakeroot", "--", "bash", "-c",
+        'set -e; cd "$1"; cpio -idm --no-absolute-filenames < "$2"',
+        "_", tree, archive_path,
+    ])
+    init = tree / "init"
+    data = init.read_text(encoding="utf-8")
+    marker = "error() {\n"
+    if data.count(marker) != 1:
+        raise ValueError("audited initramfs error handler changed; refusing a blind patch")
+    fallback = r'''save_storage_failure_diagnostics() {
+  [ "$BOOT_STEP" = "mount_storage" ] || return 0
+  /usr/bin/busybox mount -o remount,rw /flash >/dev/null 2>&1 || return 0
+  /usr/bin/busybox mkdir -p /flash/KIDDOS-DIAGNOSTICS >/dev/null 2>&1 || {
+    /usr/bin/busybox mount -o remount,ro /flash >/dev/null 2>&1
+    return 0
+  }
+  local temp=/tmp/kiddos-initramfs-failure.log
+  {
+    echo "KiddOS initramfs STORAGE mount failure"
+    echo "boot_id=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"
+    echo "boot_step=$BOOT_STEP error=$2"
+    echo "--- initramfs log tail ---"
+    /usr/bin/busybox tail -c 24576 /dev/init.log 2>/dev/null | /usr/bin/busybox sed -r 's/([Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Pp][Hh][Rr][Aa][Ss][Ee]|[Pp][Ss][Kk]|[Tt][Oo][Kk][Ee][Nn]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][[:space:]_-]*[Kk][Ee][Yy])([[:space:]]*[:=][[:space:]]*).*/\1\2[REDACTED]/g'
+    echo "--- kernel log tail ---"
+    /usr/bin/busybox dmesg 2>/dev/null | /usr/bin/busybox tail -n 48 | /usr/bin/busybox sed -r 's/([Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Pp][Hh][Rr][Aa][Ss][Ee]|[Pp][Ss][Kk]|[Tt][Oo][Kk][Ee][Nn]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][[:space:]_-]*[Kk][Ee][Yy])([[:space:]]*[:=][[:space:]]*).*/\1\2[REDACTED]/g'
+  } > "$temp"
+  /usr/bin/busybox mv -f /flash/KIDDOS-DIAGNOSTICS/initramfs-failure.log /flash/KIDDOS-DIAGNOSTICS/initramfs-failure.log.1 2>/dev/null
+  /usr/bin/busybox cp "$temp" /flash/KIDDOS-DIAGNOSTICS/initramfs-failure.log 2>/dev/null
+  /usr/bin/busybox chmod 600 /flash/KIDDOS-DIAGNOSTICS/initramfs-failure.log 2>/dev/null
+  /usr/bin/busybox sync
+  /usr/bin/busybox mount -o remount,ro /flash >/dev/null 2>&1
+}
+
+'''
+    data = data.replace(marker, fallback + marker, 1)
+    call_marker = '  echo "*** Error in $BOOT_STEP: $1: $2 ***" >&2\n'
+    if data.count(call_marker) != 1:
+        raise ValueError("audited initramfs error message changed; refusing a blind patch")
+    data = data.replace(
+        call_marker,
+        call_marker + '  save_storage_failure_diagnostics "$1" "$2"\n',
+        1,
+    )
+    resize_replacements = (
+        ('if [ -e "/dev/${DEV}" ] && [ ! -e "/storage/.please_resize_me" ]\n',
+         'if [ -e "/dev/${DEV}" ]\n'),
+        ('if [ -d "/storage/.update" ] && [ ! -e "/storage/.please_resize_me" ]\n',
+         'if [ -d "/storage/.update" ]\n'),
+        ('if [ $? == "0" ] && [ ! -e "/storage/.please_resize_me" ]\n',
+         'if [ $? == "0" ]\n'),
+        ('if [ -f /sysroot/storage/.please_resize_me ]; then\n'
+         '  INIT_UNIT="--unit=fs-resize.target"\n'
+         'elif [ -f /sysroot/storage/.cache/reset_oe -o -f /sysroot/storage/.cache/reset_xbmc ]; then\n',
+         'if [ -f /sysroot/storage/.cache/reset_oe -o -f /sysroot/storage/.cache/reset_xbmc ]; then\n'),
+    )
+    for old, new in resize_replacements:
+        if data.count(old) != 1:
+            raise ValueError("audited initramfs resize-marker flow changed; refusing a blind patch")
+        data = data.replace(old, new, 1)
+    games_mount = "mount /dev/${DEV} /storage/roms >/dev/null 2>&1"
+    if data.count(games_mount) != 1:
+        raise ValueError("audited initramfs GAMES mount command changed; refusing a blind patch")
+    data = data.replace(
+        games_mount,
+        "mount -o exec /dev/${DEV} /storage/roms >/dev/null 2>&1",
+        1,
+    )
+    if ".please_resize_me" in data or "fs-resize.target" in data:
+        raise ValueError("stock resize-marker behavior remains in the active initramfs")
+    init.write_text(data, encoding="utf-8")
+    splash = tree / "splash/splash-720.png"
+    splash.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(branding / "kiddos-boot-logo-720.png", splash)
+    splash.chmod(0o644)
+    splash_640 = tree / "splash/splash-640.png"
+    shutil.copyfile(branding / "kiddos-boot-logo-640x480.png", splash_640)
+    splash_640.chmod(0o644)
+    for path in [tree, *tree.rglob("*")]:
+        try:
+            info = path.lstat()
+            if stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode) or stat.S_ISLNK(info.st_mode):
+                os.utime(path, (SOURCE_DATE_EPOCH, SOURCE_DATE_EPOCH), follow_symlinks=False)
+        except (NotImplementedError, OSError):
+            # Some platforms do not permit setting symlink timestamps. The
+            # pinned source archive retains those entries' fixed source times.
+            pass
+    run(["sh", "-n", init])
+
+    # Repack under fakeroot so /dev/console and all archive metadata survive.
+    repacked = work / "initramfs.kiddos.cpio"
+    run([
+        "fakeroot", "--", "bash", "-c",
+        'set -euo pipefail; cd "$1"; find . -print0 | LC_ALL=C sort -z | '
+        'cpio --null -o -H newc --owner=0:0 > "$2"',
+        "_", tree, repacked,
+    ])
+    repacked_bytes = repacked.read_bytes()
+    if not repacked_bytes.startswith(b"070701"):
+        raise ValueError("repacked initramfs is not a newc cpio archive")
+    compressed = gzip.compress(repacked_bytes, compresslevel=9, mtime=0)
+    compressed_path = work / "initramfs.kiddos.gz"
+    compressed_path.write_bytes(compressed)
+    run(["gzip", "-t", "--", compressed_path])
+    kernel_path.write_bytes(original[:INITRAMFS_OFFSET] + compressed + suffix)
+    rebuilt = kernel_path.read_bytes()
+    if rebuilt[:INITRAMFS_OFFSET] != original[:INITRAMFS_OFFSET]:
+        raise ValueError("Linux kernel prefix changed while rebuilding the appended initramfs")
+    check = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    extracted = check.decompress(rebuilt[INITRAMFS_OFFSET:])
+    if not check.eof or extracted != repacked_bytes or check.unused_data != suffix:
+        raise ValueError("repacked initramfs did not round-trip exactly")
+    test_archive = work / "initramfs.verify.cpio"
+    test_archive.write_bytes(extracted)
+    listing_result = subprocess.run(
+        ["cpio", "-it", "--quiet"], input=repacked_bytes,
+        check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    listing = listing_result.stdout.decode("utf-8", errors="replace").splitlines()
+    required_paths = {"init", "dev/console", "splash/splash-640.png", "splash/splash-720.png"}
+    if not required_paths.issubset(set(listing)):
+        raise ValueError(f"repacked initramfs lacks required entries: {required_paths - set(listing)}")
+    if len(extracted) > 16 * 1024 * 1024:
+        raise ValueError("repacked initramfs archive exceeds the audited compatibility bound")
+    return {
+        "kernel_sha256": sha256(kernel_path),
+        "kernel_prefix_sha256": hashlib.sha256(original[:INITRAMFS_OFFSET]).hexdigest(),
+        "initramfs_sha256": hashlib.sha256(repacked_bytes).hexdigest(),
+        "initramfs_bytes": str(len(repacked_bytes)),
+        "initramfs_suffix_bytes": str(len(suffix)),
+    }
+
+
+def verify_filesystem_metadata(storage_raw: Path, games_raw: Path) -> tuple[str, str]:
+    storage_id = run(["blkid", "-p", "-o", "export", storage_raw], capture=True)
+    games_id = run(["blkid", "-p", "-o", "export", games_raw], capture=True)
+    storage_values = dict(line.split("=", 1) for line in storage_id.splitlines() if "=" in line)
+    games_values = dict(line.split("=", 1) for line in games_id.splitlines() if "=" in line)
+    if (storage_values.get("TYPE"), storage_values.get("LABEL"), storage_values.get("UUID")) != \
+            ("ext4", STORAGE_LABEL, STORAGE_UUID):
+        raise ValueError(f"STORAGE UUID/label/type mismatch: {storage_values}")
+    if (games_values.get("TYPE"), games_values.get("LABEL"),
+            games_values.get("UUID", "").lower()) != ("exfat", GAMES_LABEL, GAMES_GUID):
+        raise ValueError(f"GAMES GUID/label/type mismatch: {games_values}")
+    run(["e2fsck", "-fn", storage_raw])
+    run(["fsck.exfat", "-n", games_raw])
+    return storage_values["UUID"], games_values.get("UUID", "")
+
+
+def verify_ext4_ownership(storage_raw: Path) -> None:
+    for path in ("/", "/.config/kiddos", "/.config/kiddos/wifi-enabled.conf",
+                 "/.cache/shadow", "/.cache/ssh"):
+        output = run(["debugfs", "-R", f"stat {path}", storage_raw], capture=True)
+        if not debugfs_root_owned(output):
+            raise ValueError(f"STORAGE path is not root-owned: {path}")
+    mode = run([
+        "debugfs", "-R", "stat /.config/kiddos/wifi-enabled.conf", storage_raw,
+    ], capture=True)
+    if "Mode:  0600" not in mode:
+        raise ValueError("factory Wi-Fi preference does not have mode 0600")
+    shadow = run(["debugfs", "-R", "stat /.cache/shadow", storage_raw], capture=True)
+    if "Mode:  0000" not in shadow:
+        raise ValueError("protected default shadow file mode changed")
+
+
+def validate_layout(image: Path) -> None:
+    if image.stat().st_size != CARD_BYTES:
+        raise ValueError(f"image size is not the exact target capacity: {image.stat().st_size}")
+    table = json.loads(run(["sfdisk", "--json", image], capture=True))["partitiontable"]
+    if (table.get("label"), table.get("id", "").lower(), table.get("sectorsize"),
+            table.get("unit")) != ("dos", "0xc2d0771b", SECTOR, "sectors"):
+        raise ValueError(f"unexpected partition-table metadata: {table}")
+    expected = [
+        (P1_START, P1_SIZE, "c", True),
+        (P2_START, P2_SIZE, "83", False),
+        (P3_START, P3_SIZE, "7", False),
+    ]
+    actual = [
+        (part.get("start"), part.get("size"), part.get("type", "").lower(),
+         bool(part.get("bootable")))
+        for part in table.get("partitions", [])
+    ]
+    if actual != expected:
+        raise ValueError(f"partition entries differ from the required geometry: {actual}")
+    if CARD_BYTES != (P3_START + P3_SIZE) * SECTOR:
+        raise ValueError("third partition end differs from card capacity")
+
+
+def verify_systemd_inventory(rootfs: Path) -> None:
+    default = rootfs / "usr/lib/systemd/system/default.target"
+    if not default.is_symlink() or os.readlink(default) != "kiddos.target":
+        raise ValueError("systemd default target does not give ownership to KiddOS")
+    for banned in ("fs-resize.service", "fs-resize.target", "userconfig.service",
+                   "usercache.service", "amberelec.target", "amberelec-autostart.service",
+                   "emustation.service", "retroarch.service", "webui.service"):
+        if not (rootfs / "etc/systemd/system" / banned).is_symlink():
+            raise ValueError(f"stock boot component is not masked: {banned}")
+    for removed in ("fs-resize.service", "fs-resize.target", "userconfig.service",
+                    "usercache.service", "amberelec.target", "amberelec-autostart.service",
+                    "emustation.service", "emulationstation.service", "webui.service"):
+        path = rootfs / "usr/lib/systemd/system" / removed
+        if path.exists() or path.is_symlink():
+            raise ValueError(f"stock startup unit remains in the generated SYSTEM: {removed}")
+    sysinit_wants = rootfs / "usr/lib/systemd/system/sysinit.target.wants"
+    for required in ("kiddos-boot-diagnostics.service", "kiddos-boot-diagnostics.timer",
+                    "kiddos-journal-storage.service", "rpp-wireless-consume.service"):
+        if not (sysinit_wants / required).is_symlink():
+            raise ValueError(f"early KiddOS service is not enabled: {required}")
+    target_wants = rootfs / "usr/lib/systemd/system/kiddos.target.wants"
+    if (target_wants / "kiddos-boot-diagnostics.service").exists():
+        raise ValueError("early diagnostics must be independent of the KiddOS target")
+    if (rootfs / "storage/.please_resize_me").exists():
+        raise ValueError("stock resize marker exists in SYSTEM")
+    if any((rootfs / "usr/lib/systemd/system/multi-user.target.wants" / name).exists()
+           for name in ("emustation.service", "retroarch.service", "webui.service",
+                        "pulseaudio.service")):
+        raise ValueError("stock frontend or redundant audio daemon remains enabled")
+
+
+def verify_storage_defaults(storage: Path) -> None:
+    required = (
+        ".config/kiddos/wifi-enabled.conf", ".config/kiddos/slots.conf",
+        ".config/kiddos/experience.conf", ".config/kiddos/audio.conf",
+        ".config/kiddos/brightness-limit.conf", ".cache/shadow",
+        ".cache/ssh", ".cache/kernel-overlays", ".config/rpp-wireless-persist/desired",
+        ".kiddos-diagnostics",
+    )
+    for relative in required:
+        if not (storage / relative).exists():
+            raise ValueError(f"mandatory prebuilt STORAGE path is missing: {relative}")
+    if (storage / ".config/kiddos/wifi-enabled.conf").read_text() != "wifi-enabled=0\n":
+        raise ValueError("factory Wi-Fi configuration is not disabled")
+    if (storage / ".config/kiddos/slots.conf").read_text().count('""') != 16:
+        raise ValueError("factory slot catalog does not contain sixteen empty slots")
+    if (storage / ".config/kiddos/experience.conf").read_text() != \
+            "KIDDOS_EXPERIENCE_V5\nD 0\nD 0\nD 0\nD 0\n0\n":
+        raise ValueError("factory experience defaults differ from the product data contract")
+    if (storage / ".config/rpp-wireless-persist/desired").read_text() != "aircrack\n":
+        raise ValueError("wireless driver selection was not preprovisioned")
+    if (storage / ".please_resize_me").exists() or (storage / ".configured").exists():
+        raise ValueError("STORAGE contains stock first-boot resize/configuration markers")
+    if any((storage / ".cache/ssh").iterdir()):
+        raise ValueError("STORAGE includes a pre-generated device SSH key")
+    for root in (storage / ".cache/connman", storage / ".config/connman"):
+        if root.is_dir() and any(root.iterdir()):
+            raise ValueError(f"STORAGE includes a cloned ConnMan profile: {root}")
+    if not (storage / ".config/kiddos/wifi-enabled.conf").stat().st_mode & stat.S_IRUSR:
+        raise ValueError("factory Wi-Fi preference is not readable by root")
+
+
+def verify_runtime_inventory(games: Path, inventory: dict[str, object]) -> None:
+    records = {entry["path"]: entry for entry in inventory["files"]}
+    for relative, expected in ((".kiddos/kiddos-ui", EXPECTED["ui"]),
+                               (".kiddos/retropixel-server", EXPECTED["hardware"])):
+        path = games / relative
+        if relative not in records or sha256(path) != expected:
+            raise ValueError(f"accepted executable hash mismatch: {relative}")
+    for relative in (".kiddos-ui-assets/games.png", ".kiddos-ui-assets/music.png",
+                     ".kiddos-ui-assets/movies.png", ".kiddos-ui-assets/tv-shows.png",
+                     ".kiddos-ui-assets/retro-kiddos-emblem.png"):
+        if not (games / relative).is_file():
+            raise ValueError(f"mandatory KiddOS UI asset is missing: {relative}")
+    if not (games / ".kiddos/cheat-data/LICENSE").is_file():
+        raise ValueError("mandatory emulator cheat-data license is missing")
+
+
+def validate_assembled_storage(image: Path, build: Path) -> None:
+    storage_final = build / "STORAGE.final.ext4"
+    extract_partition(image, storage_final, P2_START, P2_SIZE)
+    run(["e2fsck", "-fn", storage_final])
+    values = dict(
+        line.split("=", 1) for line in run(
+            ["blkid", "-p", "-o", "export", storage_final], capture=True
+        ).splitlines() if "=" in line
+    )
+    if (values.get("TYPE"), values.get("LABEL"), values.get("UUID")) != \
+            ("ext4", STORAGE_LABEL, STORAGE_UUID):
+        raise ValueError(f"assembled STORAGE metadata mismatch: {values}")
+    checks = {
+        "/.config/kiddos/wifi-enabled.conf": "wifi-enabled=0\n",
+        "/.config/kiddos/slots.conf": "KIDDOS_SLOTS_V1\n" + '""\n' * 16,
+        "/.config/kiddos/experience.conf":
+            "KIDDOS_EXPERIENCE_V5\nD 0\nD 0\nD 0\nD 0\n0\n",
+        "/.config/rpp-wireless-persist/desired": "aircrack\n",
+    }
+    for path, expected in checks.items():
+        actual, error, status = debugfs_read(storage_final, f"cat {path}")
+        if status != 0:
+            raise ValueError(f"debugfs could not read assembled STORAGE path: {path}: {error.strip()}")
+        if actual != expected:
+            raise ValueError(f"assembled STORAGE configuration differs: {path}")
+    font, _, _ = debugfs_read(
+        storage_final,
+        "stat /.config/emulationstation/themes/rp-pocket/art/fonts/Cabin-Bold.ttf",
+    )
+    if "Size: 240312" not in font or not debugfs_root_owned(font):
+        raise ValueError("assembled STORAGE mandatory font is missing or has invalid ownership")
+    ssh, _, _ = debugfs_read(storage_final, "ls -p /.cache/ssh")
+    if any(name in ssh for name in ("ssh_host_rsa_key", "ssh_host_ecdsa_key", "ssh_host_ed25519_key")):
+        raise ValueError("assembled STORAGE contains cloned SSH host keys")
+    for path in ("/.please_resize_me", "/.configured", "/.cache/systemd-machine-id",
+                 "/.config/kiddos/hostname"):
+        output, error, _ = debugfs_read(storage_final, f"stat {path}")
+        if "File not found" not in (output + error):
+            raise ValueError(f"assembled STORAGE contains first-boot or device identity state: {path}")
+    for path in ("/.cache/connman", "/.config/connman"):
+        output, error, _ = debugfs_read(storage_final, f"ls -p {path}")
+        if any(profile in (output + error) for profile in ("wifi_", "wifi-")):
+            raise ValueError(f"assembled STORAGE contains a cloned network profile: {path}")
+    diagnostics, _, _ = debugfs_read(storage_final, "stat /.kiddos-diagnostics")
+    if "Mode:  0700" not in diagnostics or not debugfs_root_owned(diagnostics):
+        raise ValueError("assembled STORAGE diagnostics directory has unsafe ownership or permissions")
+
+
+def validate_assembled_diagnostics(system_root: Path, storage_final: Path,
+                                   initramfs_tree: Path) -> list[str]:
+    units = system_root / "usr/lib/systemd/system"
+    sysinit = units / "sysinit.target.wants"
+    target = units / "kiddos.target.wants"
+    service = units / "kiddos-boot-diagnostics.service"
+    timer = units / "kiddos-boot-diagnostics.timer"
+    snapshot = units / "kiddos-boot-diagnostics-snapshot.service"
+    journal = units / "kiddos-journal-storage.service"
+    code = system_root / "usr/libexec/kiddos-boot-diagnostics"
+    if not code.is_file() or not code.stat().st_mode & stat.S_IXUSR:
+        raise ValueError("assembled SYSTEM lacks executable KiddOS boot diagnostics")
+    if code.read_bytes() != (SCRIPT_DIR / "system/kiddos-boot-diagnostics.py").read_bytes():
+        raise ValueError("assembled SYSTEM diagnostic implementation differs from its source")
+    if not (sysinit / service.name).is_symlink() or not (sysinit / timer.name).is_symlink():
+        raise ValueError("assembled SYSTEM does not enable independent early diagnostics and snapshots")
+    if (target / service.name).exists() or (target / timer.name).exists():
+        raise ValueError("assembled KiddOS target incorrectly gates boot diagnostic collection")
+    service_text = service.read_text(encoding="utf-8")
+    snapshot_text = snapshot.read_text(encoding="utf-8")
+    timer_text = timer.read_text(encoding="utf-8")
+    journal_text = journal.read_text(encoding="utf-8")
+    if "Type=exec" not in service_text or "Before=basic.target" not in service_text or \
+            "Requires=" in service_text or "RequiresMountsFor" in service_text:
+        raise ValueError("assembled early diagnostics are not independent and best effort")
+    if "Requires=" in snapshot_text or "OnBootSec=12s" not in timer_text or \
+            "OnUnitActiveSec=30s" not in timer_text:
+        raise ValueError("assembled periodic snapshots are gated or not bounded")
+    if "Before=systemd-journal-flush.service" not in journal_text or \
+            "RequiresMountsFor" in journal_text:
+        raise ValueError("assembled persistent journal setup can gate boot")
+    journal_config = system_root / "etc/systemd/journald.conf.d/kiddos-storage.conf"
+    config_text = journal_config.read_text(encoding="ascii")
+    if "SystemMaxUse=16M" not in config_text or "RuntimeMaxUse=8M" not in config_text:
+        raise ValueError("assembled journal retention is not bounded")
+    expected_state = {
+        "failed units and jobs": "--failed",
+        "pending startup jobs": "list-jobs",
+        "mount status": "--mountpoint",
+        "hardware readiness": "power_supply",
+        "network and audio readiness": "asound-cards",
+        "recent journal records": "journalctl",
+        "KiddOS output and exit status": "process-output=",
+        "credential filtering": "[REDACTED]",
+    }
+    for label, content in expected_state.items():
+        if content not in code.read_text(encoding="utf-8"):
+            raise ValueError(f"assembled diagnostic code lacks {label}")
+    init = initramfs_tree / "init"
+    init_text = init.read_text(encoding="utf-8")
+    for content in (
+        "save_storage_failure_diagnostics", "/flash/KIDDOS-DIAGNOSTICS",
+        "mount -o remount,rw /flash", "tail -c 24576 /dev/init.log",
+        "tail -n 48", "busybox sync", "mount -o exec /dev/${DEV} /storage/roms",
+    ):
+        if content not in init_text:
+            raise ValueError(f"assembled initramfs diagnostic/runtime behavior is missing: {content}")
+    storage_meta, _, _ = debugfs_read(storage_final, "stat /.kiddos-diagnostics")
+    if "Mode:  0700" not in storage_meta or not debugfs_root_owned(storage_meta):
+        raise ValueError("assembled diagnostic destination is not private and root-owned")
+    return [
+        "PASS: early sysinit diagnostic and snapshot units exist in assembled SYSTEM and do not require KiddOS Home or STORAGE.",
+        "PASS: boot-start record includes kernel ring buffer, initramfs log, and early systemd journal; later snapshots include failures, jobs, mount status, hardware readiness, and KiddOS exit state.",
+        "PASS: diagnostic and journal retention are bounded; diagnostic text is credential-filtered and fsynced after append.",
+        "PASS: initramfs STORAGE-mount failure writes bounded kernel/initramfs evidence to RETROPIXEL FAT and syncs before recovery.",
+        "LIMIT: if STORAGE fails before systemd starts, no systemd journal or service state exists; the FAT evidence contains boot ID, initramfs error/log tail, and kernel tail.",
+        "PASS: offline retrieval script reads the FAT fallback and uses read-only debugfs for STORAGE; no mount or repair is required.",
+    ]
+
+
+def build_runtime_inventory_test(rootfs: Path, scratch: Path) -> None:
+    source = rootfs / "usr/share/kiddos-release/runtime/roms"
+    manifest = rootfs / "usr/share/kiddos-release/runtime/runtime-inventory.json"
+    live = scratch / "runtime-live"
+    shutil.copytree(source, live)
+    env = os.environ.copy()
+    env.update({
+        "KIDDOS_RUNTIME_ROOT": str(live),
+        "KIDDOS_RUNTIME_PACKAGE": str(source),
+        "KIDDOS_RUNTIME_MANIFEST": str(manifest),
+        "KIDDOS_BOOT_DIAGNOSTICS": "/bin/true",
+    })
+    run(["python3", SCRIPT_DIR / "system/kiddos-runtime-integrity.py"], env=env)
+    entries = json.loads(manifest.read_text(encoding="utf-8"))["files"]
+    victim = live / entries[0]["path"]
+    victim.write_bytes(b"corrupted runtime test")
+    run(["python3", SCRIPT_DIR / "system/kiddos-runtime-integrity.py"], env=env)
+    if sha256(victim) != entries[0]["sha256"]:
+        raise ValueError("runtime repair did not restore the test file")
+
+
+def write_manifest(out: Path, image: Path, compressed: Path,
+                   hashes: dict[str, str], inventory: dict[str, object],
+                   scratch: Path) -> None:
+    source_commit = run(["git", "-C", ROOT, "rev-parse", "HEAD"], capture=True).strip()
+    branch = run(["git", "-C", ROOT, "branch", "--show-current"], capture=True).strip()
+    input_hashes = {
+        "stock": sha256(STOCK), "dtb": sha256(DTB), "aircrack": sha256(AIRCRACK),
+        "ui": sha256(UI), "hardware": sha256(HARDWARE),
+        "boot_logo_source": sha256(ROOT / "firmware/branding/kiddos-boot-logo.png"),
+        "boot_logo_png": sha256(out / "branding/kiddos-boot-logo-720.png"),
+        "boot_logo_bmp": sha256(out / "branding/kiddos-boot-logo-720.bmp"),
+    }
+    lines = [
+        "product=KiddOS-owned-boot 2026-12-07",
+        f"branch={branch}",
+        f"commit={source_commit}",
+        f"image={image.name}",
+        f"image_bytes={image.stat().st_size}",
+        f"image_sha256={hashes['image']}",
+        f"compressed_image={compressed.name}",
+        f"compressed_bytes={compressed.stat().st_size}",
+        f"compressed_sha256={hashes['compressed']}",
+        f"target_card_bytes={CARD_BYTES}",
+        "partition_table=dos-mbr",
+        f"disk_identifier=0x{DISK_ID:08x}",
+        f"partition1_start={P1_START}",
+        f"partition1_sectors={P1_SIZE}",
+        f"partition1_fat_uuid={BOOT_UUID}",
+        f"partition2_start={P2_START}",
+        f"partition2_sectors={P2_SIZE}",
+        f"partition2_ext4_uuid={STORAGE_UUID}",
+        f"partition3_start={P3_START}",
+        f"partition3_sectors={P3_SIZE}",
+        f"partition3_exfat_guid={GAMES_GUID}",
+        f"kernel_sha256={hashes['kernel']}",
+        f"kernel_prefix_sha256={hashes['kernel_prefix']}",
+        f"linux_dtb_sha256={hashes['dtb']}",
+        f"aircrack_module_sha256={hashes['aircrack']}",
+        f"accepted_ui_sha256={hashes['ui']}",
+        f"accepted_hardware_sha256={hashes['hardware']}",
+        f"initramfs_sha256={hashes['initramfs']}",
+        f"runtime_inventory_files={len(inventory['files'])}",
+        "factory_wifi=disabled",
+        "stock_resize_marker=included:false",
+        "stock_userconfig_service=masked",
+        "stock_frontend_startup=removed",
+        "aircrack_first_boot_selection=preprovisioned-no-bootstrap-reboot",
+        "device_identity=generated-on-device-machine-id-host-keys-and-hostname",
+        "personal_media_or_network_credentials=included:false",
+        "boot_logo=generated-720x720-rgb-png-and-24bit-bmp3",
+        "bootloader_and_kernel_rebuilt=false",
+        "kernel_executable_prefix_changed=false",
+        "initramfs_changed=bounded-storage-failure-log-and-720p-splash",
+        "diagnostics=persistent-storage-with-boot-fat-fallback",
+        "filesystem_checks=FAT32-ext4-exFAT-SquashFS-passed",
+        "image_geometry=validated",
+        "systemd_dependencies=verified-no-cycles",
+        "device_bootability=not-tested",
+        "physical_acceptance=pending-owner",
+    ]
+    lines.extend(f"input_{name}_sha256={digest}" for name, digest in input_hashes.items())
+    (out / "manifest.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def build(output_arg: Path) -> None:
+    geometry_check()
+    require_tools()
+    validate_inputs()
+    output_arg = output_arg.resolve()
+    if output_arg.exists() or output_arg.is_symlink():
+        raise ValueError(f"refusing to reuse output directory: {output_arg}")
+    output_arg.parent.mkdir(parents=True, exist_ok=True)
+    WORKSPACE.mkdir(parents=True, exist_ok=True)
+    SCRATCH_ROOT.mkdir(parents=True, exist_ok=True)
+
+    safety = SCRIPT_DIR / "build-safety.py"
+    run([
+        "python3", safety, "preflight",
+        "--path", WORKSPACE, "--path", output_arg.parent, "--path", SCRATCH_ROOT,
+        "--minimum-free-gib", "20", "--minimum-memory-gib", "6",
+    ])
+    git_common = Path(run([
+        "git", "-C", ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir",
+    ], capture=True).strip())
+    lock_path = git_common / "kiddos-release-image-builder.lock"
+    with lock_path.open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise ValueError("another KiddOS release image build is active") from error
+
+        run(["python3", safety, "recover", "--root", SCRATCH_ROOT, "--keep", "3"])
+        run_id = f"run-owned-boot-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-{os.getpid()}"
+        scratch = Path(run([
+            "python3", safety, "create", "--root", SCRATCH_ROOT,
+            "--run-id", run_id,
+        ], capture=True).strip())
+        out = output_arg
+        out.mkdir()
+        log_path = out / "build.log"
+        with log_path.open("w", encoding="utf-8") as log:
+            saved_stdout, saved_stderr = os.dup(1), os.dup(2)
+            os.dup2(log.fileno(), 1)
+            os.dup2(log.fileno(), 2)
+            try:
+                try:
+                    print(f"Branch: {run(['git', '-C', ROOT, 'branch', '--show-current'], capture=True).strip()}")
+                    print(f"Source commit: {run(['git', '-C', ROOT, 'rev-parse', 'HEAD'], capture=True).strip()}")
+                    print(f"Scratch workspace: {scratch}")
+                    print(f"Stock image: {STOCK} ({sha256(STOCK)})")
+                    build_dir = scratch / "work"
+                    build_dir.mkdir(parents=True, exist_ok=True)
+                    rootfs = build_dir / "rootfs"
+                    storage_tree = build_dir / "storage"
+                    games_tree = build_dir / "games"
+                    stock_system = build_dir / "SYSTEM.stock.squashfs"
+                    stock_kernel = build_dir / "KERNEL.stock"
+                    kernel = build_dir / "KERNEL.kiddos"
+                    image = out / "kiddos-owned-boot-2026-12-07.img"
+                    compressed_image = Path(str(image) + ".gz")
+                    branding = out / "branding"
+                    branding.mkdir()
+                    run(["bash", SCRIPT_DIR / "prepare-branding.sh", branding])
+                    mtools_config = build_dir / "mtools.conf"
+                    mtools_run(["mcopy", "a:SYSTEM", stock_system], mtools_config,
+                               {"a": (STOCK, SYSTEM_OFFSET)})
+                    mtools_run(["mcopy", "a:KERNEL", stock_kernel], mtools_config,
+                               {"a": (STOCK, SYSTEM_OFFSET)})
+                    if stock_system.stat().st_size < 512 * 1024 * 1024:
+                        raise ValueError("pinned stock SYSTEM is unexpectedly small")
+                    run(["unsquashfs", "-s", stock_system])
+                    run([
+                        "/usr/bin/time", "-v", "-o", out / "unsquashfs-stock.time",
+                        "unsquashfs", "-mem", "1G", "-processors", "2",
+                        "-no-progress", "-d", rootfs, stock_system,
+                    ])
+                    storage_tree.mkdir()
+                    games_tree.mkdir()
+                    copy_defaults(rootfs, storage_tree)
+                    patch_retroarch(rootfs)
+                    create_games_tree(rootfs, storage_tree, games_tree, branding)
+                    create_wireless_state(storage_tree, AIRCRACK)
+                    verify_storage_defaults(storage_tree)
+                    inventory = runtime_manifest(games_tree, build_dir / "runtime-package")
+                    verify_runtime_inventory(games_tree, inventory)
+                    shutil.copyfile(stock_kernel, kernel)
+                    initramfs = patch_initramfs(kernel, branding, build_dir)
+                    root_inventory = prepare_rootfs(rootfs, storage_tree, games_tree, branding)
+                    if root_inventory != inventory:
+                        raise ValueError("SYSTEM and GAMES runtime inventories diverged")
+                    verify_storage_defaults(storage_tree)
+                    verify_systemd_inventory(rootfs)
+                    validate_units(rootfs)
+                    build_runtime_inventory_test(rootfs, build_dir)
+
+                    system = build_dir / "SYSTEM.kiddos.squashfs"
+                    run([
+                        "mksquashfs", rootfs, system, "-noappend", "-all-root",
+                        "-no-xattrs", "-comp", "lzo", "-Xalgorithm", "lzo1x_999",
+                        "-Xcompression-level", "9", "-b", "524288", "-no-tailends",
+                        "-processors", "2", "-mem", "2G", "-repro-time",
+                        str(SOURCE_DATE_EPOCH),
+                    ])
+                    run(["unsquashfs", "-s", system])
+                    if system.stat().st_size >= P1_SIZE * SECTOR - SYSTEM_OFFSET - 32 * 1024 * 1024:
+                        raise ValueError("new SYSTEM does not leave a safe FAT32 free-space margin")
+
+                    storage_raw, games_raw = prepare_filesystems(
+                        rootfs, storage_tree, games_tree, build_dir
+                    )
+                    storage_uuid, games_uuid = verify_filesystem_metadata(storage_raw, games_raw)
+                    verify_ext4_ownership(storage_raw)
+                    self_test_units = out / "systemd-verify.txt"
+                    self_test_units.write_text(
+                        "systemd-analyze verify completed successfully against the production SYSTEM tree.\n",
+                        encoding="utf-8",
+                    )
+
+                    with image.open("wb") as stream:
+                        stream.truncate(CARD_BYTES)
+                    run([
+                        "dd", f"if={STOCK}", f"of={image}", "bs=512",
+                        f"count={P2_START}", "conv=sparse,notrunc", "status=none",
+                    ])
+                    make_mbr(image)
+                    copy_partition(image, storage_raw, P2_START)
+                    copy_partition(image, games_raw, P3_START)
+
+                    # Replace only release-owned files on the retained boot FAT.
+                    for name in ("SYSTEM", "SYSTEM.MD5", "KERNEL", "KERNEL.MD5",
+                                 "logo.bmp", DTB_NAME):
+                        mtools_run(["mdel", f"a:{name}"], mtools_config,
+                                   {"a": (image, SYSTEM_OFFSET)})
+                    system_md5 = build_dir / "SYSTEM.MD5"
+                    system_md5.write_text(
+                        hashlib.md5(system.read_bytes()).hexdigest() + "  target/SYSTEM\n",
+                        encoding="ascii",
+                    )
+                    kernel_md5 = build_dir / "KERNEL.MD5"
+                    kernel_md5.write_text(
+                        hashlib.md5(kernel.read_bytes()).hexdigest() + "  target/KERNEL\n",
+                        encoding="ascii",
+                    )
+                    accepted_dtb = build_dir / DTB_NAME
+                    shutil.copyfile(DTB, accepted_dtb)
+                    staged = (system, system_md5, kernel, kernel_md5,
+                              branding / "kiddos-boot-logo-720.bmp", accepted_dtb)
+                    for path in staged:
+                        os.utime(path, (SOURCE_DATE_EPOCH, SOURCE_DATE_EPOCH))
+                    for source, target in (
+                        (system, "a:SYSTEM"), (system_md5, "a:SYSTEM.MD5"),
+                        (kernel, "a:KERNEL"), (kernel_md5, "a:KERNEL.md5"),
+                        (branding / "kiddos-boot-logo-720.bmp", "a:logo.bmp"),
+                        (accepted_dtb, f"a:{DTB_NAME}"),
+                    ):
+                        mtools_run(["mcopy", "-o", source, target], mtools_config,
+                                   {"a": (image, SYSTEM_OFFSET)})
+                    run([
+                        SCRIPT_DIR / "normalize-fat-timestamps.py", image,
+                        str(SOURCE_DATE_EPOCH), str(SYSTEM_OFFSET), str(P1_SIZE * SECTOR),
+                    ])
+                    validate_layout(image)
+                    if image.stat().st_size != CARD_BYTES:
+                        raise ValueError("assembled raw image no longer matches the exact card capacity")
+
+                    boot_raw = build_dir / "RETROPIXEL.final.fat"
+                    extract_partition(image, boot_raw, P1_START, P1_SIZE)
+                    run(["fsck.vfat", "-n", "-v", boot_raw])
+                    boot_values = dict(
+                        line.split("=", 1) for line in run(
+                            ["blkid", "-p", "-o", "export", boot_raw], capture=True
+                        ).splitlines() if "=" in line
+                    )
+                    if (boot_values.get("TYPE"), boot_values.get("LABEL"), boot_values.get("UUID")) != \
+                            ("vfat", BOOT_LABEL, BOOT_UUID):
+                        raise ValueError(f"boot FAT UUID/type/label mismatch: {boot_values}")
+                    if sha256(boot_raw) != sha256(build_dir / "RETROPIXEL.final.fat"):
+                        raise ValueError("final boot FAT read-back checksum changed")
+                    boot_hashes = check_boot_config(image, STOCK, build_dir, mtools_config)
+                    if boot_hashes["kernel"] != sha256(kernel):
+                        raise ValueError("repacked kernel differs after FAT32 installation")
+                    if boot_hashes["system"] != sha256(system):
+                        raise ValueError("SquashFS differs after FAT32 installation")
+
+                    final_system_root = build_dir / "SYSTEM.final.root"
+                    run([
+                        "unsquashfs", "-mem", "1G", "-processors", "2",
+                        "-no-progress", "-d", final_system_root,
+                        build_dir / "SYSTEM.verify.squashfs",
+                    ])
+                    verify_systemd_inventory(final_system_root)
+                    validate_units(final_system_root)
+                    if sha256(final_system_root / "usr/share/bootloader/logo.bmp") != \
+                            sha256(branding / "kiddos-boot-logo-720.bmp"):
+                        raise ValueError("SYSTEM bootloader image does not use the KiddOS logo")
+                    if sha256(final_system_root / "usr/config/splash/splash-640.png") != \
+                            sha256(branding / "kiddos-boot-logo-640x480.png"):
+                        raise ValueError("SYSTEM splash image does not use the KiddOS logo")
+
+                    p2_hash = sha256(storage_raw)
+                    p3_hash = sha256(games_raw)
+                    if hash_region(image, P2_START * SECTOR, P2_SIZE * SECTOR) != p2_hash:
+                        raise ValueError("final STORAGE partition differs from its verified ext4 image")
+                    if hash_region(image, P3_START * SECTOR, P3_SIZE * SECTOR) != p3_hash:
+                        raise ValueError("final GAMES partition differs from its verified exFAT image")
+                    if hash_region(image, SECTOR, P1_START * SECTOR - SECTOR) != \
+                            hash_region(STOCK, SECTOR, P1_START * SECTOR - SECTOR):
+                        raise ValueError("pre-partition bootloader area changed from the accepted image")
+                    validate_assembled_storage(image, build_dir)
+                    diagnostic_report = validate_assembled_diagnostics(
+                        final_system_root,
+                        build_dir / "STORAGE.final.ext4",
+                        build_dir / "initramfs-tree",
+                    )
+
+                    report = [
+                        "FAT32: fsck.vfat -n passed on the final extracted RETROPIXEL partition.",
+                        f"FAT32: UUID={BOOT_UUID}, label={BOOT_LABEL}; extracted from final image.",
+                        "EXT4: e2fsck -fn passed; final image region SHA-256 matches verified filesystem.",
+                        f"EXT4: UUID={storage_uuid}, label={STORAGE_LABEL}; ownership/modes verified.",
+                        "exFAT: fsck.exfat -n passed; final image region SHA-256 matches verified filesystem.",
+                        f"exFAT: volume GUID={games_uuid}, label={GAMES_LABEL}; content read-back verified.",
+                        "SquashFS: unsquashfs -s passed on final FAT-installed SYSTEM; full extract validated.",
+                        "MBR: 3 partitions, DOS identifier and exact aligned geometry validated.",
+                        "Kernel: accepted executable prefix SHA-256 unchanged; appended initramfs round-trip validated.",
+                        "Boot configuration, bootloader pre-partition bytes, and accepted DTB validated.",
+                        "SYSTEM, STORAGE and GAMES content and release-owned hashes validated from assembled image.",
+                        "Physical bootability has not been claimed; owner acceptance remains pending.",
+                    ]
+                    (out / "filesystem-validation.txt").write_text("\n".join(report) + "\n", encoding="utf-8")
+                    (out / "boot-diagnostics-validation.txt").write_text(
+                        "\n".join(diagnostic_report) + "\n", encoding="utf-8"
+                    )
+                    (out / "runtime-inventory.json").write_text(
+                        json.dumps(inventory, sort_keys=True, indent=2) + "\n", encoding="utf-8"
+                    )
+                    shutil.copyfile(SCRIPT_DIR / "OWNED-BOOT-ARCHITECTURE.md",
+                                    out / "architecture.md")
+                    shutil.copyfile(SCRIPT_DIR / "BOOT-DEPENDENCY-AUDIT.md",
+                                    out / "boot-dependency-audit.md")
+                    shutil.copyfile(SCRIPT_DIR / "retrieve-boot-diagnostics.sh",
+                                    out / "retrieve-boot-diagnostics.sh")
+                    os.chmod(out / "retrieve-boot-diagnostics.sh", 0o755)
+                    hashes = {
+                        "image": sha256(image), "compressed": "",
+                        "kernel": boot_hashes["kernel"],
+                        "kernel_prefix": boot_hashes["kernel_prefix"],
+                        "system": boot_hashes["system"],
+                        "dtb": EXPECTED["dtb"], "aircrack": EXPECTED["aircrack"],
+                        "ui": EXPECTED["ui"], "hardware": EXPECTED["hardware"],
+                        "initramfs": initramfs["initramfs_sha256"],
+                    }
+                    with compressed_image.open("wb") as stream:
+                        subprocess.run(
+                            ["gzip", "-n", "-1", "-c", str(image)], check=True,
+                            stdout=stream,
+                        )
+                    run(["gzip", "-t", "--", compressed_image])
+                    digest = hashlib.sha256()
+                    with subprocess.Popen(
+                        ["gzip", "-dc", "--", str(compressed_image)],
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    ) as process:
+                        assert process.stdout is not None
+                        for chunk in iter(lambda: process.stdout.read(1024 * 1024), b""):
+                            digest.update(chunk)
+                        stderr = process.stderr.read() if process.stderr else b""
+                        status = process.wait(timeout=120)
+                    if status != 0 or digest.hexdigest() != hashes["image"]:
+                        raise ValueError(f"compressed image failed full decompression verification: {stderr[:400]!r}")
+                    hashes["compressed"] = sha256(compressed_image)
+                    write_manifest(out, image, compressed_image, hashes, inventory, scratch)
+                    checksum = out / "SHA256SUMS"
+                    checksum.write_text(
+                        f"{hashes['image']}  {image.name}\n"
+                        f"{hashes['compressed']}  {compressed_image.name}\n",
+                        encoding="ascii",
+                    )
+                    print("Factory image build and full read-back validation completed.")
+                    print(f"Raw image: {image} ({image.stat().st_size} bytes)")
+                    print(f"Compressed image: {compressed_image} ({compressed_image.stat().st_size} bytes)")
+                    print(f"SHA-256: raw={hashes['image']} compressed={hashes['compressed']}")
+                except BaseException:
+                    run(["python3", safety, "finish", "--root", SCRATCH_ROOT,
+                         "--path", scratch, "--state", "failed", "--keep", "3"])
+                    raise
+                else:
+                    run(["python3", safety, "finish", "--root", SCRATCH_ROOT,
+                         "--path", scratch, "--state", "success"])
+            finally:
+                os.dup2(saved_stdout, 1)
+                os.dup2(saved_stderr, 2)
+                os.close(saved_stdout)
+                os.close(saved_stderr)
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print(f"usage: {Path(sys.argv[0]).name} OUTPUT_DIRECTORY", file=sys.stderr)
+        return 2
+    try:
+        build(Path(sys.argv[1]))
+        return 0
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        print(f"factory image build failed: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

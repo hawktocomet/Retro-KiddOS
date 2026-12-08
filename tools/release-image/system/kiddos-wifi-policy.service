@@ -1,16 +1,12 @@
 [Unit]
 Description=Apply the persisted KiddOS Wi-Fi radio preference
-Requires=kiddos-storage-seed.service
-ConditionPathExists=!/run/kiddos-resize-in-progress
-After=connman.service kiddos-storage-seed.service
-Before=kiddos-early.service
+RequiresMountsFor=/storage
+After=connman.service local-fs.target
 
 [Service]
 Type=oneshot
-ExecStartPre=-/usr/libexec/kiddos-boot-diagnostics event wifi-policy-service phase=starting
-ExecStart=/usr/libexec/kiddos-boot-diagnostics run wifi-policy -- /usr/libexec/kiddos-wifi-policy
-ExecStartPost=-/usr/libexec/kiddos-boot-diagnostics event wifi-policy-service phase=complete
+ExecStart=/usr/libexec/kiddos-wifi-policy
 RemainAfterExit=yes
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=kiddos.target

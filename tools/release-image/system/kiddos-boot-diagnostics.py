@@ -12,13 +12,18 @@ import re
 import signal
 import subprocess
 import sys
-import tempfile
 import time
 
 
 STORAGE = Path(os.environ.get("KIDDOS_DIAGNOSTICS_STORAGE", "/storage"))
-LOG_DIR = Path(os.environ.get("KIDDOS_DIAGNOSTICS_DIR", STORAGE / ".kiddos-diagnostics"))
-LOG_FILE = LOG_DIR / "factory-boot.log"
+FLASH = Path(os.environ.get("KIDDOS_DIAGNOSTICS_FLASH", "/flash"))
+STORAGE_UUID = os.environ.get(
+    "KIDDOS_DIAGNOSTICS_STORAGE_UUID", "66a1cba6-bd6c-4d85-8545-c508246ae2ee"
+)
+STORAGE_LOG_DIR = Path(os.environ.get("KIDDOS_DIAGNOSTICS_DIR", STORAGE / ".kiddos-diagnostics"))
+FLASH_LOG_DIR = FLASH / "KIDDOS-DIAGNOSTICS"
+ACTIVE_LOG_DIR: Path | None = None
+FLASH_RW = False
 RUN_DIR = Path(os.environ.get("KIDDOS_DIAGNOSTICS_RUNTIME_DIR", "/run"))
 BOOT_ID_FILE = Path(os.environ.get("KIDDOS_DIAGNOSTICS_BOOT_ID", "/proc/sys/kernel/random/boot_id"))
 SYSTEMCTL = os.environ.get("KIDDOS_SYSTEMCTL", "/usr/bin/systemctl")
@@ -27,20 +32,77 @@ ROTATIONS = 2
 RUN_OUTPUT_LIMIT = 32 * 1024
 MONITOR_WINDOW = 35 * 60
 SECRET_VALUE = re.compile(
-    r"(?i)\b(password|passphrase|psk|credential|secret|token)\b([\t ]*[:=][\t ]*)([^\s,;]+)"
+    r"(?i)\b(password|passphrase|psk|credential|secret|token|private[ _-]?key)\b"
+    r"([\t ]*[:=][\t ]*)([^,\r\n]+)"
 )
 CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 def storage_is_mounted() -> bool:
-    if os.environ.get("KIDDOS_DIAGNOSTICS_REQUIRE_MOUNT", "1") != "1":
-        return True
-    return os.path.ismount(STORAGE)
+    """Reject initramfs tmpfs fallback; only the prebuilt ext4 volume is primary."""
+    if not os.path.ismount(STORAGE):
+        return False
+    try:
+        result = subprocess.run(
+            ["/usr/bin/findmnt", "-rn", "-o", "FSTYPE,UUID", "--target", str(STORAGE)],
+            check=False, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, timeout=2,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    fields = result.stdout.strip().split()
+    return result.returncode == 0 and fields == ["ext4", STORAGE_UUID]
+
+
+def select_log_dir() -> Path | None:
+    global ACTIVE_LOG_DIR, FLASH_RW
+    if storage_is_mounted():
+        ACTIVE_LOG_DIR = STORAGE_LOG_DIR
+        return ACTIVE_LOG_DIR
+    if not os.path.ismount(FLASH):
+        ACTIVE_LOG_DIR = None
+        return None
+    try:
+        result = subprocess.run(
+            ["/usr/bin/mount", "-o", "remount,rw", str(FLASH)],
+            check=False, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, timeout=3,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        ACTIVE_LOG_DIR = None
+        return None
+    if result.returncode != 0:
+        ACTIVE_LOG_DIR = None
+        return None
+    FLASH_RW = True
+    ACTIVE_LOG_DIR = FLASH_LOG_DIR
+    return ACTIVE_LOG_DIR
+
+
+def restore_flash_read_only() -> None:
+    global FLASH_RW
+    if not FLASH_RW:
+        return
+    try:
+        subprocess.run(
+            ["/usr/bin/sync", "-f", str(FLASH_LOG_DIR)],
+            check=False, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, timeout=3,
+        )
+        subprocess.run(
+            ["/usr/bin/mount", "-o", "remount,ro", str(FLASH)],
+            check=False, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, timeout=3,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    FLASH_RW = False
 
 
 def sanitize(value: str, limit: int = 1200) -> str:
-    value = CONTROL.sub("?", value).replace("\r", " ").replace("\n", " ")
+    value = CONTROL.sub("?", value)
     value = SECRET_VALUE.sub(lambda match: match.group(1) + match.group(2) + "[REDACTED]", value)
+    value = value.replace("\r", " ").replace("\n", " ")
     return value[:limit]
 
 
@@ -60,83 +122,202 @@ def sync_directory(path: Path) -> None:
         os.close(descriptor)
 
 
-def rotate_log(incoming_size: int) -> None:
-    if not LOG_FILE.exists() or LOG_FILE.stat().st_size + incoming_size <= LOG_LIMIT:
+def rotate_log(log_dir: Path, incoming_size: int) -> None:
+    log_file = log_dir / "factory-boot.log"
+    if not log_file.exists() or log_file.stat().st_size + incoming_size <= LOG_LIMIT:
         return
-    oldest = LOG_FILE.with_name(LOG_FILE.name + f".{ROTATIONS}")
+    oldest = log_file.with_name(log_file.name + f".{ROTATIONS}")
     try:
         oldest.unlink()
     except FileNotFoundError:
         pass
     for index in range(ROTATIONS - 1, 0, -1):
-        source = LOG_FILE.with_name(LOG_FILE.name + f".{index}")
+        source = log_file.with_name(log_file.name + f".{index}")
         if source.exists():
-            os.replace(source, LOG_FILE.with_name(LOG_FILE.name + f".{index + 1}"))
-    if LOG_FILE.exists():
-        os.replace(LOG_FILE, LOG_FILE.with_name(LOG_FILE.name + ".1"))
-    sync_directory(LOG_DIR)
+            os.replace(source, log_file.with_name(log_file.name + f".{index + 1}"))
+    if log_file.exists():
+        os.replace(log_file, log_file.with_name(log_file.name + ".1"))
+    sync_directory(log_dir)
 
 
 def append_event(message: str, limit: int = 1200) -> bool:
-    if not storage_is_mounted():
+    log_dir = ACTIVE_LOG_DIR if ACTIVE_LOG_DIR is not None else select_log_dir()
+    if log_dir is None:
         return False
-    LOG_DIR.mkdir(parents=True, exist_ok=True)
-    os.chmod(LOG_DIR, 0o700)
-    line = (
-        f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} "
-        f"boot={boot_id()} {sanitize(message, min(limit, LOG_LIMIT - 100))}\n"
-    ).encode("utf-8", errors="replace")
-    if len(line) > LOG_LIMIT:
-        line = line[:LOG_LIMIT]
-    lock_path = LOG_DIR / ".factory-boot.lock"
-    with lock_path.open("a+b") as lock:
-        os.fchmod(lock.fileno(), 0o600)
-        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-        rotate_log(len(line))
-        with LOG_FILE.open("ab") as output:
-            os.fchmod(output.fileno(), 0o600)
-            output.write(line)
-            output.flush()
-            os.fsync(output.fileno())
-        sync_directory(LOG_DIR)
-        fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
-    return True
+    try:
+        log_dir.mkdir(parents=True, exist_ok=True)
+        os.chmod(log_dir, 0o700)
+        line = (
+            f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} "
+            f"boot={boot_id()} {sanitize(message, min(limit, LOG_LIMIT - 100))}\n"
+        ).encode("utf-8", errors="replace")
+        if len(line) > LOG_LIMIT:
+            line = line[:LOG_LIMIT]
+        log_file = log_dir / "factory-boot.log"
+        lock_path = log_dir / ".factory-boot.lock"
+        with lock_path.open("a+b") as lock:
+            os.fchmod(lock.fileno(), 0o600)
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            rotate_log(log_dir, len(line))
+            with log_file.open("ab") as output:
+                os.fchmod(output.fileno(), 0o600)
+                output.write(line)
+                output.flush()
+                os.fsync(output.fileno())
+            sync_directory(log_dir)
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+        return True
+    except OSError:
+        # Diagnostic storage is best effort; failure cannot gate KiddOS.
+        return False
 
 
-def marker_phase() -> str:
+def startup_phase() -> str:
+    if not storage_is_mounted():
+        return "storage-unmounted"
     if (STORAGE / ".please_resize_me").exists():
-        return "awaiting-resize"
-    if not (STORAGE / ".configured").exists():
-        return "stock-initialization-pending"
-    if not (STORAGE / ".config/kiddos/release-seed-complete").exists():
-        return "awaiting-runtime-seed"
-    return "runtime-inventory-complete"
+        return "unexpected-resize-marker"
+    if not (STORAGE / ".config/kiddos/wifi-enabled.conf").is_file():
+        return "factory-config-incomplete"
+    if not Path("/usr/share/kiddos-release/runtime/runtime-inventory.json").is_file():
+        return "runtime-manifest-missing"
+    return "prebuilt-runtime"
 
 
 def run_systemctl(arguments: list[str]) -> str:
     try:
         result = subprocess.run(
             [SYSTEMCTL, *arguments], check=False, stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT, text=True, timeout=5, env=os.environ.copy(),
+            stderr=subprocess.STDOUT, text=True, timeout=2, env=os.environ.copy(),
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         return f"unavailable:{type(error).__name__}"
-    return sanitize(result.stdout, 9000).strip() or "none"
+    body = sanitize(result.stdout, 7000).strip() or "none"
+    return f"exit={result.returncode}:{body}"
+
+
+def run_findmnt() -> str:
+    try:
+        storage = subprocess.run(
+            ["/usr/bin/findmnt", "-rn", "-o", "TARGET,SOURCE,FSTYPE", "--mountpoint", "/storage"],
+            check=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, timeout=1, env=os.environ.copy(),
+        )
+        games = subprocess.run(
+            ["/usr/bin/findmnt", "-rn", "-o", "TARGET,SOURCE,FSTYPE", "--mountpoint", "/storage/roms"],
+            check=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, timeout=1, env=os.environ.copy(),
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return f"unavailable:{type(error).__name__}"
+    storage_text = sanitize(storage.stdout, 900).strip() or "unmounted"
+    games_text = sanitize(games.stdout, 900).strip() or "unmounted"
+    return f"storage={storage_text}; games={games_text}"
+
+
+def hardware_readiness() -> str:
+    result = []
+    for name in ("backlight", "drm", "input", "power_supply"):
+        path = Path("/sys/class") / name
+        try:
+            devices = sorted(entry.name for entry in path.iterdir())
+        except OSError:
+            devices = []
+        result.append(f"{name}={','.join(devices[:12]) or 'none'}")
+    for name in ("dri", "fb"):
+        path = Path("/dev") / name
+        try:
+            devices = sorted(entry.name for entry in path.iterdir())
+        except OSError:
+            devices = []
+        result.append(f"dev-{name}={','.join(devices[:12]) or 'none'}")
+    network = Path("/sys/class/net")
+    try:
+        interfaces = sorted(entry.name for entry in network.iterdir())
+    except OSError:
+        interfaces = []
+    result.append(f"net={','.join(interfaces[:16]) or 'none'}")
+    sound = Path("/dev/snd")
+    try:
+        nodes = sorted(entry.name for entry in sound.iterdir())
+    except OSError:
+        nodes = []
+    result.append(f"dev-snd={','.join(nodes[:16]) or 'none'}")
+    try:
+        cards = Path("/proc/asound/cards").read_text(encoding="utf-8", errors="replace")
+        result.append(f"asound-cards={sanitize(cards, 700).strip() or 'none'}")
+    except OSError:
+        result.append("asound-cards=unavailable")
+    return ";".join(result)
+
+
+def bounded_command(command: list[str], timeout: float, byte_limit: int) -> str:
+    try:
+        result = subprocess.run(
+            command, check=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, timeout=timeout, env=os.environ.copy(),
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return f"unavailable:{type(error).__name__}"
+    value = sanitize(result.stdout, byte_limit)
+    if len(result.stdout.encode("utf-8", errors="replace")) > byte_limit:
+        value += " [truncated]"
+    return value.strip() or "none"
+
+
+def journal_tail() -> str:
+    return bounded_command(
+        ["/usr/bin/journalctl", "-b", "-n", "90", "--no-pager", "-o", "short-monotonic"],
+        2, 12000,
+    )
+
+
+def early_log_tail() -> str:
+    for candidate in (STORAGE / "init.log", Path("/dev/init.log")):
+        try:
+            if candidate.is_file():
+                with candidate.open("rb") as source:
+                    source.seek(max(0, candidate.stat().st_size - 12000))
+                    return sanitize(source.read(12000).decode("utf-8", errors="replace"), 12000)
+        except OSError:
+            continue
+    return "unavailable"
+
+
+def kernel_tail() -> str:
+    try:
+        result = subprocess.run(
+            ["/usr/bin/dmesg"], check=False, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True, timeout=1.5, env=os.environ.copy(),
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return f"unavailable:{type(error).__name__}"
+    value = result.stdout
+    byte_limit = 16000
+    encoded_size = len(value.encode("utf-8", errors="replace"))
+    if encoded_size > byte_limit:
+        value = value[:5000] + "\n[early kernel log middle truncated]\n" + value[-10000:]
+    value = sanitize(value, byte_limit)
+    if encoded_size > byte_limit:
+        value += " [truncated]"
+    return value.strip() or "none"
 
 
 def snapshot() -> int:
-    if not storage_is_mounted():
-        return 0
+    select_log_dir()
     failed = run_systemctl(["--failed", "--no-legend", "--no-pager"])
     jobs = run_systemctl(["list-jobs", "--no-legend", "--no-pager"])
     units = (
-        "fs-resize.service", "userconfig.service", "kiddos-storage-seed.service",
-        "kiddos-hardware.service", "kiddos-wifi-policy.service", "kiddos-early.service",
-        "kiddos-firstboot-identity.service", "kiddos-early-waiter.service",
-        "kiddos-ui.service", "connman.service",
-        "kernel-overlays.service", "systemd-modules-load.service", "storage.mount",
-        "storage-roms.mount", "rpp-wireless-select.service",
-        "rpp-wireless-consume.service", "rpp-wireless-health.service",
+        "kiddos.target", "kiddos-runtime-integrity.service",
+        "kiddos-identity.service", "kiddos-hardware.service",
+        "kiddos-home.service", "kiddos-splash.service",
+        "kiddos-wifi-policy.service", "kiddos-storage-sync.service",
+        "connman.service", "sshd.service", "kernel-overlays.service",
+        "network-base.service", "systemd-modules-load.service",
+        "systemd-udevd.service", "systemd-udev-trigger.service", "storage.mount",
+        "rpp-wireless-select.service", "rpp-wireless-consume.service",
+        "rpp-wireless-health.service", "storage-roms.mount",
+        "kiddos-journal-storage.service", "systemd-journal-flush.service",
     )
     states = run_systemctl(["show", "--no-pager", "-p", "Id", "-p",
                             "ConditionResult", "-p",
@@ -144,7 +325,9 @@ def snapshot() -> int:
                             "SubState", "-p", "Result", "-p", "NRestarts", "-p",
                             "ExecMainCode", "-p", "ExecMainStatus", *units])
     snapshot_text = (
-        f"phase={marker_phase()} failed={failed} jobs={jobs} states={states}"
+        f"phase={startup_phase()} failed={failed} jobs={jobs} states={states} "
+        f"mounts={run_findmnt()} hardware={hardware_readiness()} "
+        f"journal-tail={journal_tail()}"
     )
     digest = hashlib.sha256(snapshot_text.encode("utf-8")).hexdigest()
     RUN_DIR.mkdir(parents=True, exist_ok=True)
@@ -153,8 +336,10 @@ def snapshot() -> int:
         previous = state_file.read_text(encoding="ascii").strip()
     except OSError:
         previous = ""
-    if digest != previous:
-        append_event("systemd-snapshot " + snapshot_text, limit=14000)
+    recorded = digest == previous or append_event(
+        "systemd-snapshot " + snapshot_text, limit=14000
+    )
+    if recorded:
         state_file.write_text(digest + "\n", encoding="ascii")
         os.chmod(state_file, 0o600)
 
@@ -177,8 +362,7 @@ def snapshot() -> int:
 
 
 def begin() -> int:
-    if not storage_is_mounted():
-        return 1
+    select_log_dir()
     RUN_DIR.mkdir(parents=True, exist_ok=True)
     started_file = RUN_DIR / "kiddos-boot-diagnostics.started"
     started_file.write_text(f"{time.monotonic()}\n", encoding="ascii")
@@ -186,94 +370,21 @@ def begin() -> int:
     state_dir = STORAGE / ".config/rpp-wireless-persist"
     try:
         desired = (state_dir / "desired").read_text(encoding="ascii").strip()
-        wireless = f"wireless-selection-armed:{desired}"
+        wireless = f"wireless-selection-preprovisioned:{desired}"
     except OSError:
         wireless = "wireless-selection-state=not-yet-provisioned"
-    append_event(f"boot-start phase={marker_phase()} wireless={wireless}")
+    append_event(
+        f"boot-start phase={startup_phase()} wireless={wireless} "
+        f"early-kernel={kernel_tail()} early-initramfs={early_log_tail()} "
+        f"early-systemd-journal={journal_tail()}",
+        limit=30000,
+    )
     return 0
-
-
-def prepare_early_log(path: Path) -> int:
-    if not storage_is_mounted():
-        return 1
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if not path.exists():
-        descriptor = os.open(path, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o600)
-        os.fchmod(descriptor, 0o600)
-        os.close(descriptor)
-        return 0
-    if path.stat().st_size <= 128 * 1024:
-        os.chmod(path, 0o600)
-        return 0
-    with path.open("rb") as source:
-        source.seek(-128 * 1024, os.SEEK_END)
-        tail = source.read()
-    first_line = tail.find(b"\n")
-    if first_line >= 0:
-        tail = tail[first_line + 1:]
-    descriptor, temporary_name = tempfile.mkstemp(prefix=".kiddos-boot-log-", dir=path.parent)
-    temporary = Path(temporary_name)
-    try:
-        with os.fdopen(descriptor, "wb") as output:
-            output.write(tail)
-            output.flush()
-            os.fchmod(output.fileno(), 0o600)
-            os.fsync(output.fileno())
-        os.replace(temporary, path)
-        sync_directory(path.parent)
-    except Exception:
-        try:
-            temporary.unlink()
-        except OSError:
-            pass
-        raise
-    append_event("early-launcher-log bounded action=trimmed-to-128KiB")
-    return 0
-
-
-def capture_early_log(path: Path, previous_size: int) -> None:
-    try:
-        size = path.stat().st_size
-        truncated = size < previous_size or size - previous_size > RUN_OUTPUT_LIMIT
-        offset = previous_size if size >= previous_size and size - previous_size <= RUN_OUTPUT_LIMIT else max(0, size - RUN_OUTPUT_LIMIT)
-        with path.open("rb") as source:
-            source.seek(offset)
-            data = source.read(RUN_OUTPUT_LIMIT)
-    except OSError:
-        return
-    lines = data.decode("utf-8", errors="replace").splitlines()
-    batch: list[str] = []
-    batch_size = 0
-
-    def flush() -> None:
-        nonlocal batch, batch_size
-        if batch:
-            append_event("component=early-launcher process-output=" + "\n".join(batch), limit=3000)
-            batch = []
-            batch_size = 0
-
-    for line in lines:
-        safe_line = sanitize(line, 2400)
-        if batch and batch_size + len(safe_line) > 2048:
-            flush()
-        batch.append(safe_line)
-        batch_size += len(safe_line)
-    flush()
-    if truncated:
-        append_event(f"component=early-launcher process-output=truncated limit={RUN_OUTPUT_LIMIT}")
 
 
 def captured_run(component: str, command: list[str]) -> int:
     if not command:
         return 2
-    early_log = STORAGE / ".config/kiddos-boot.log" if component == "early-launcher" else None
-    previous_early_size = 0
-    if early_log is not None:
-        prepare_early_log(early_log)
-        try:
-            previous_early_size = early_log.stat().st_size
-        except OSError:
-            pass
     append_event(f"component={component} process=starting command={Path(command[0]).name}")
     try:
         child = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -349,9 +460,6 @@ def captured_run(component: str, command: list[str]) -> int:
     flush_output()
     if status < 0:
         status = 128 + -status
-    if early_log is not None:
-        capture_early_log(early_log, previous_early_size)
-        prepare_early_log(early_log)
     append_event(f"component={component} process=exited status={status}")
     return status
 
@@ -363,23 +471,22 @@ def main() -> int:
     commands.add_parser("snapshot", help="record changed systemd failures, jobs and unit state")
     event_parser = commands.add_parser("event", help="record a bounded diagnostic event")
     event_parser.add_argument("message", nargs="+")
-    log_parser = commands.add_parser("prepare-early-log", help="bound the early-launcher text log")
-    log_parser.add_argument("path", type=Path)
     run_parser = commands.add_parser("run", help="capture a bounded child process output and status")
     run_parser.add_argument("component")
     run_parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
 
     if args.action == "begin":
-        return begin()
-    if args.action == "snapshot":
-        return snapshot()
-    if args.action == "event":
-        return 0 if append_event(" ".join(args.message)) else 1
-    if args.action == "prepare-early-log":
-        return prepare_early_log(args.path)
-    command = args.command[1:] if args.command[:1] == ["--"] else args.command
-    return captured_run(args.component, command)
+        result = begin()
+    elif args.action == "snapshot":
+        result = snapshot()
+    elif args.action == "event":
+        result = 0 if append_event(" ".join(args.message)) else 1
+    else:
+        command = args.command[1:] if args.command[:1] == ["--"] else args.command
+        result = captured_run(args.component, command)
+    restore_flash_read_only()
+    return result
 
 
 if __name__ == "__main__":

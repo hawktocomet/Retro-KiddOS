@@ -1,5 +1,5 @@
 #!/bin/sh
-# Reuses the stock machine-id and persists a unique device hostname.
+# Reuses the generated machine-id and persists a unique device hostname.
 set -eu
 
 STATE=/storage/.config/kiddos/hostname

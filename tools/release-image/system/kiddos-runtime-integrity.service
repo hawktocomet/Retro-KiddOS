@@ -1,0 +1,14 @@
+[Unit]
+Description=Verify and repair mandatory KiddOS runtime files
+RequiresMountsFor=/storage/roms
+After=local-fs.target storage.mount
+Before=kiddos-hardware.service kiddos-home.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/kiddos-runtime-integrity
+TimeoutStartSec=120s
+RemainAfterExit=yes
+
+[Install]
+WantedBy=kiddos.target

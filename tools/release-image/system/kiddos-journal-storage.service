@@ -1,0 +1,15 @@
+[Unit]
+Description=Place the system journal on persistent STORAGE
+DefaultDependencies=no
+After=var.mount local-fs.target
+Before=systemd-journal-flush.service
+ConditionPathIsMountPoint=/storage
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/kiddos-journal-storage
+TimeoutStartSec=5s
+RemainAfterExit=yes
+
+[Install]
+WantedBy=sysinit.target
