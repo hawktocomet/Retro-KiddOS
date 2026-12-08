@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -49,11 +50,28 @@ class ExfatPublicationIntegrationTests(unittest.TestCase):
         self.library = Library(root / "library")
         self.device_id = self.library.create_device("Blue")
         token = "exfat-loop-test"
-        volume = Volume(self.root, token, "KTEST", os.statvfs(self.root).f_frsize)
+        card = self.root / f"service-acceptance-{uuid4().hex}"
+        card.mkdir()
+        self.addCleanup(shutil.rmtree, card, True)
+        volume = Volume(card, token, "KTEST", os.statvfs(card).f_frsize)
         self.engine = SyncEngine(self.library, lambda: [volume])
         source = root / "synthetic.mp4"
         source.write_bytes(b"first staged payload")
         self.sources = {"movies/Loopback movie.mp4": source}
+        self.card = card
+        self.preserved = {
+            ".kiddos/kiddos-ui": b"synthetic runtime UI",
+            ".kiddos/retropixel-server": b"synthetic runtime service",
+            ".kiddos-ui-assets/assets.json": b'{"fixture":"runtime assets"}',
+            "nes/Existing.srm": b"synthetic saved game",
+            "storage/.config/kiddos/slots.conf": b"nes/Synthetic game.nes\n",
+            "storage/.config/kiddos/experience.conf": b"sound=on\nbrightness=5\n",
+            "unrelated.txt": b"user-owned file",
+        }
+        for relative, content in self.preserved.items():
+            path = card / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
 
     def wanted(self):
         return {
@@ -68,7 +86,7 @@ class ExfatPublicationIntegrationTests(unittest.TestCase):
         return fail
 
     def test_registration_publication_incremental_collision_and_recovery(self):
-        card = self.root
+        card = self.card
         (card / CONTROL).mkdir()
         reserved_identity = str(uuid4())
         self.library.execute(
@@ -84,6 +102,8 @@ class ExfatPublicationIntegrationTests(unittest.TestCase):
         target = card / "movies/Loopback movie.mp4"
         self.engine.apply(self.engine.preview(self.device_id, self.wanted()))
         self.assertEqual(target.read_bytes(), b"first staged payload")
+        for relative, content in self.preserved.items():
+            self.assertEqual((card / relative).read_bytes(), content, relative)
 
         source = self.sources["movies/Loopback movie.mp4"]
         source.write_bytes(b"incremental replacement payload")
@@ -98,6 +118,8 @@ class ExfatPublicationIntegrationTests(unittest.TestCase):
         self.engine.resume(self.device_id)
         self.assertEqual(target.read_bytes(), b"incremental replacement payload")
         self.assertIsNone(self.engine.pending(self.device_id))
+        for relative, content in self.preserved.items():
+            self.assertEqual((card / relative).read_bytes(), content, relative)
 
         unmanaged = card / "movies/Unmanaged.mp4"
         unmanaged.write_bytes(b"keep this collision")
@@ -119,6 +141,8 @@ class ExfatPublicationIntegrationTests(unittest.TestCase):
         self.engine.resume(self.device_id)
         self.assertEqual(target.read_bytes(), b"recovered after published boundary")
         self.assertIsNone(self.engine.pending(self.device_id))
+        for relative, content in self.preserved.items():
+            self.assertEqual((card / relative).read_bytes(), content, relative)
 
         pending = card / f"{CONTROL}/.identity-collision.pending"
         existing = card / f"{CONTROL}/identity-collision.json"

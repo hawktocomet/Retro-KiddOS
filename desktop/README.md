@@ -93,18 +93,21 @@ bits/ownership, or depend on extended attributes. It uses ordinary file and
 directory operations, file flushes, and intentional atomic replacement for the
 card manifest.
 
-The optional `desktop/tests/test_exfat_integration.py` exercises the SyncEngine
-on an actual exFAT mount backed by an assignment-owned regular file. It checks
-the loop device maps to the exact supplied file before running. Do not run this
-test against a physical device; run the Python test process as the normal
-desktop user.
+`desktop/tests/test_exfat_integration.py` exercises the SyncEngine on an actual
+exFAT mount backed by an assignment-owned regular file. It checks the loop
+device maps to the exact supplied file before running. It covers incremental
+replacement, collision refusal, interrupted recovery, no-overwrite metadata
+publication, and preservation sentinels for saves, preferences, and runtime
+files. Do not run this test against a physical device; run the Python test
+process as the normal desktop user.
 
 `desktop/tests/test_gui_acceptance.py` drives the Qt device and volume pickers,
-registration and retry dialogs, media import/preparation, collection
-assignment, sync confirmation, and removal/reconnection workflow. It requires
-the same explicit exFAT mount/image variables plus `KIDDOS_TEST_FFMPEG`; it
-verifies the mount maps to the supplied loop image and writes only within its
-own temporary directory on that volume. Run as the normal desktop user with
+new-device registration, migrated Blue recovery, repeated selection refresh,
+media import/preparation, all four category exports, incremental removal,
+sync confirmation, and removal/reconnection workflow. It requires the same
+explicit exFAT mount/image variables plus `KIDDOS_TEST_FFMPEG`; it verifies the
+mount maps to the supplied loop image and writes only within uniquely named
+test directories on that volume. Run as the normal desktop user with
 `QT_QPA_PLATFORM=offscreen`:
 
 ```sh
@@ -114,6 +117,9 @@ QT_QPA_PLATFORM=offscreen PYTHONPATH=desktop \
   KIDDOS_TEST_FFMPEG=/usr/bin/ffmpeg \
   build/phase5-arch/venv/bin/python -m unittest desktop.tests.test_gui_acceptance -v
 ```
+
+The December 8 UX branch exFAT run and complete regression results are recorded
+in the [exFAT acceptance report](../docs/overnight/2026-12-08-ux-exfat-acceptance.md).
 
 Source files remain in their original locations. Prepared output and artwork are
 reused by the shared library when possible. A playlist order change changes its

@@ -82,20 +82,19 @@ library workflows, preview gating, and cancellation are implemented on this
 branch `ux/dynamic-managed-devices-2026-12-08`. Implementation commit
 `dcf50fc` and this handoff's initial commit `fca69e4` are pushed to `origin`.
 Automated interaction tests use actual Qt widgets with temporary
-libraries and disposable regular directories. The full backend suite covers
-four-category preparation, export, incremental synchronization and recovery.
-ExFAT-specific integration remains a separate optional test requiring an
-explicit disposable loop image and mount; physical media acceptance has not
-been performed as part of this UX work. Windows packaging and GUI acceptance
-remain unverified.
+libraries and disposable filesystems. The exFAT service and Qt suites now run
+on a verified 512 MiB loop image. Coverage includes new dynamic device
+registration, a migrated Blue reservation, automatic recognition, selection
+retention through polling, all four category exports, incremental removal,
+collision refusal, transaction recovery, and preservation of synthetic saves,
+preferences, runtime files, and unrelated files. The complete suite ran 55
+tests: 53 passed and 2 were skipped for Windows junction behavior and the
+opt-in transfer above 4 GiB. See the [exFAT acceptance report](overnight/2026-12-08-ux-exfat-acceptance.md)
+for commands and evidence. Physical media acceptance has not been performed.
+Windows packaging and GUI acceptance remain unverified.
 
-The full suite ran 51 tests: 47 passed and 4 were skipped for optional exFAT
-mount setup, Windows junction behavior, or the opt-in large transfer. The Qt
-widgets themselves exercised registration, profile lifecycle, all four
-categories, shared-content removal, card replacement, duplicate protection,
-cancellation, and sync recovery. Synthetic screenshots from the actual Qt
-windows and dialogs are retained in ignored output at
-`build/ux-acceptance/screenshots/`.
+Synthetic screenshots from the actual Qt windows and dialogs are retained in
+ignored output at `build/ux-acceptance/screenshots/`.
 
 ## Visual rationale and limits
 
@@ -107,13 +106,13 @@ colors identify profiles without tying them to a particular household or
 fixed device count. Recovery details stay available from the device's sync
 view when needed.
 
-The desktop workflows are now exercised visually at 1180 by 780 pixels with
-synthetic artwork and media. Windows DPI behavior and native appearance have
-not been qualified. The current branch has not been run against a disposable
-exFAT loop mount, and no physical owner media acceptance has been performed.
-The provisioning entry point still opens CLI guidance rather than a graphical
-destructive setup wizard. These are remaining release gates, not claims of
-physical acceptance.
+The desktop workflows are exercised visually at 1180 by 780 pixels with
+synthetic artwork and media, and sync workflows have now been exercised on
+disposable exFAT. Windows DPI behavior and native appearance have not been
+qualified, and no physical owner media acceptance has been performed. The
+provisioning entry point still opens CLI guidance rather than a graphical
+destructive setup wizard. These remain release gates; automated exFAT results
+do not establish physical acceptance.
 
 ## Preserved boundaries
 
