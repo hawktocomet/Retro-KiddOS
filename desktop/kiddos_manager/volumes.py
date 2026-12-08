@@ -2,10 +2,13 @@
 from contextlib import contextmanager
 import ctypes
 from ctypes import wintypes
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 
 # Only query Windows storage metadata; the Storage partition is never opened.
 INVENTORY = r"""
@@ -53,7 +56,109 @@ def windows_volumes():
     return volumes
 
 
+LSBLK_COLUMNS = (
+    "PATH,TYPE,SIZE,MODEL,SERIAL,TRAN,RM,RO,PKNAME,PARTN,FSTYPE,LABEL,UUID,PARTUUID,"
+    "MOUNTPOINTS,WWN"
+)
+REMOVABLE_TRANSPORTS = {"usb", "mmc", "sd"}
+MIN_KIDDOS_CARD_BYTES = 7_948_206_080
+GAMES_FS_UUID = "ff77-fe05"
+
+
+def _is_removable(value):
+    return value is True or value == 1 or (isinstance(value, str) and value.casefold() in {"1", "true"})
+
+
+def _mountpoints(value):
+    if isinstance(value, str):
+        return [value] if value and value != "[SWAP]" else []
+    if isinstance(value, list):
+        return [item for item in value if isinstance(item, str) and item and item != "[SWAP]"]
+    return []
+
+
+def linux_volumes(inventory=None):
+    """Return mounted GAMES volumes on identifiable removable KiddOS cards."""
+    from .sync import Volume
+
+    if inventory is None:
+        result = subprocess.run(
+            ["lsblk", "--json", "--bytes", "--output", LSBLK_COLUMNS],
+            check=True, capture_output=True, text=True, timeout=15,
+        )
+        inventory = json.loads(result.stdout)
+    volumes = []
+    for disk in inventory.get("blockdevices", []):
+        if disk.get("type") != "disk" or disk.get("ro") or not _is_removable(disk.get("rm")):
+            continue
+        transport = str(disk.get("tran") or "").casefold()
+        if transport not in REMOVABLE_TRANSPORTS:
+            continue
+        try:
+            capacity = int(disk.get("size") or 0)
+        except (TypeError, ValueError):
+            continue
+        if capacity < MIN_KIDDOS_CARD_BYTES:
+            continue
+        children = sorted(
+            (entry for entry in disk.get("children", []) if entry.get("type") == "part"),
+            key=lambda entry: int(entry.get("partn") or 0),
+        )
+        if len(children) != 3:
+            continue
+        boot, storage, games = children
+        try:
+            starts = tuple(int(entry.get("start") or 0) for entry in children)
+            numbers = tuple(int(entry.get("partn") or 0) for entry in children)
+        except (TypeError, ValueError):
+            continue
+        if starts != (32_768, 4_227_072, 6_324_224) or numbers != (1, 2, 3):
+            continue
+        if (boot.get("fstype") not in {"vfat", "fat", "fat32"}
+                or boot.get("label") != "RETROPIXEL"
+                or storage.get("fstype") != "ext4" or storage.get("label") != "STORAGE"
+                or games.get("fstype") != "exfat" or games.get("label") != "GAMES"):
+            continue
+        fs_uuid = str(games.get("uuid") or "").strip().casefold()
+        device_id = str(disk.get("wwn") or disk.get("serial") or "").strip()
+        disk_path = str(disk.get("path") or "").strip()
+        mountpoints = _mountpoints(games.get("mountpoints"))
+        if (fs_uuid != GAMES_FS_UUID or not device_id or not disk_path
+                or len(mountpoints) != 1):
+            continue
+        root = Path(mountpoints[0]).resolve()
+        if not root.is_dir():
+            continue
+        stable = f"{device_id}|{capacity}|{disk.get('model') or ''}|{transport}"
+        token = "linux:" + sha256(stable.encode("utf-8")).hexdigest() + ":" + fs_uuid
+        try:
+            cluster = os.statvfs(root).f_frsize or 32768
+        except OSError:
+            cluster = 32768
+        model = str(disk.get("model") or "removable card").strip()
+        volumes.append(Volume(
+            root, token, f"{model} · GAMES", cluster,
+            Path(disk_path), stable,
+        ))
+    return volumes
+
+
+def host_volumes():
+    if os.name == "nt":
+        return windows_volumes()
+    if sys.platform == "linux":
+        return linux_volumes()
+    return []
+
+
 def verify_binding(volume):
+    if volume.token.startswith("linux:"):
+        matches = [candidate for candidate in linux_volumes()
+                   if candidate.token == volume.token]
+        if (len(matches) != 1 or matches[0].root != volume.root
+                or matches[0].device != volume.device or matches[0].binding != volume.binding):
+            raise ValueError("GAMES card identity or mount changed. Refresh the device list.")
+        return
     if not volume.token.startswith("win:"):
         return
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -74,6 +179,37 @@ def verify_binding(volume):
 
 
 def validate_library_root(path):
+    if sys.platform == "linux":
+        existing = Path(path).expanduser()
+        while not existing.exists() and existing.parent != existing:
+            existing = existing.parent
+        existing = existing.resolve(strict=True)
+        result = subprocess.run(
+            ["findmnt", "--json", "--target", str(existing), "--output", "TARGET,SOURCE,FSTYPE"],
+            check=True, capture_output=True, text=True, timeout=15,
+        )
+        records = json.loads(result.stdout).get("filesystems", [])
+        if len(records) != 1:
+            raise ValueError("Could not identify the library filesystem.")
+        filesystem = str(records[0].get("fstype") or "").casefold()
+        if filesystem in {"nfs", "nfs4", "cifs", "smb3", "sshfs", "9p", "ceph",
+                          "glusterfs", "afs", "tmpfs", "ramfs"}:
+            raise ValueError("Choose a writable local disk for the Media Manager library.")
+        source = str(records[0].get("source") or "").split("[", 1)[0]
+        if source.startswith("/dev/"):
+            ancestry = subprocess.run(
+                ["lsblk", "--inverse", "--noheadings", "--raw", "--output", "TYPE,RM,TRAN", source],
+                check=True, capture_output=True, text=True, timeout=15,
+            ).stdout.splitlines()
+            for line in ancestry:
+                values = line.split()
+                if len(values) >= 3 and (
+                    values[1] == "1" or values[2].casefold() in REMOVABLE_TRANSPORTS
+                ):
+                    raise ValueError("Keep the Media Manager library on the computer, not a removable card.")
+        if not os.access(existing, os.W_OK):
+            raise ValueError("Choose a writable local directory for the Media Manager library.")
+        return
     if os.name != "nt":
         return
     existing = path
@@ -96,6 +232,28 @@ def validate_library_root(path):
         not get_info(volume_path.value, None, 0, None, None, None, fs_name, len(fs_name)) or
         fs_name.value.casefold() != "ntfs"):
         raise ValueError("Choose a library directory on a local fixed NTFS drive.")
+
+
+def safe_remove(volume):
+    """Power off an explicitly selected Linux removable drive after verification."""
+    if os.name == "nt":
+        raise ValueError("Use Windows Safely Remove Hardware and wait for its completion message.")
+    if not volume.token.startswith("linux:") or volume.device is None:
+        raise ValueError("The selected volume has no verified removable-device binding.")
+    verify_binding(volume)
+    if not shutil.which("udisksctl"):
+        raise ValueError("Install udisks2 or use the desktop's Safely Remove action.")
+    try:
+        subprocess.run(
+            ["udisksctl", "power-off", "--block-device", str(volume.device)],
+            check=True, capture_output=True, text=True, timeout=45,
+        )
+    except subprocess.CalledProcessError as error:
+        detail = (error.stderr or error.stdout or "Device could not be safely removed.").strip()
+        raise OSError(detail) from error
+    except subprocess.TimeoutExpired as error:
+        raise OSError("Safe removal timed out. Keep the card inserted and inspect its status.") from error
+    return True
 
 
 @contextmanager

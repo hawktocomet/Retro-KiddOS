@@ -19,7 +19,7 @@ from .library import DEVICES, PLATFORMS, Library
 from .metadata import MoviePosters, boxart_url, local_title
 from .prepare import Processor
 from .sync import SyncEngine
-from .volumes import validate_library_root, windows_volumes
+from .volumes import host_volumes, safe_remove, validate_library_root
 
 LABELS = {"game": "Games", "movie": "Movies", "playlist": "Music · Playlists",
           "track": "Music · Tracks", "season": "TV Shows · Seasons", "episode": "TV Shows · Episodes"}
@@ -30,7 +30,7 @@ class MainWindow(QMainWindow):
     task_progress = Signal(str)
     volume_done = Signal(object)
 
-    def __init__(self, library, processor=None, enumerate_volumes=windows_volumes):
+    def __init__(self, library, processor=None, enumerate_volumes=host_volumes):
         super().__init__()
         self.library = library
         self.processor = processor or Processor()
@@ -201,8 +201,13 @@ class MainWindow(QMainWindow):
         self.button(layout, "Preview synchronization", self.preview_sync)
         self.button(layout, "Review pending transfer", self.resume_sync)
         self.button(layout, "Discard unpublished staging", self.discard_sync)
-        safe = QLabel("After synchronization finishes, use Windows Safely Remove Hardware. "
-                      "Wait for Windows to confirm removal before unplugging the card.")
+        if sys.platform == "linux":
+            self.button(layout, "Safely remove card", self.safe_remove_card)
+            safe_text = "After verification, use Safely remove card or your desktop's Eject action."
+        else:
+            safe_text = ("After synchronization finishes, use Windows Safely Remove Hardware. "
+                         "Wait for Windows to confirm removal before unplugging the card.")
+        safe = QLabel(safe_text)
         safe.setWordWrap(True)
         layout.addWidget(safe)
         layout.addStretch()
@@ -340,9 +345,19 @@ class MainWindow(QMainWindow):
                         "has not started? Only temporary staging files will be cleared.", "Discard staging"):
             self.submit("Discard staging", lambda: self.sync.discard_staging(device, token))
 
+    def safe_remove_card(self):
+        _, token = self.destination()
+        volume = self.sync.find_volume(token, self.sync.candidates())
+        if self.confirm("Safely remove card", f"Flush and safely remove {volume.label}?\n"
+                        "Other mounted partitions on the same drive will also be unmounted.", "Eject card"):
+            self.submit("Safe removal", lambda: safe_remove(volume))
+
     def sync_finished(self, _):
-        self.library.log("Synchronization", "Installation verified. Use Windows safe removal.")
-        self.statusBar().showMessage("Installation verified. Use Windows safe removal.")
+        message = ("Installation verified. Safely remove the card before unplugging it."
+                   if sys.platform == "linux" else
+                   "Installation verified. Use Windows Safely Remove Hardware.")
+        self.library.log("Synchronization", message)
+        self.statusBar().showMessage(message)
         self.refresh()
 
     def preview(self, *_):

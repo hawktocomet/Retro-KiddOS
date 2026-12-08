@@ -32,6 +32,8 @@ class Volume:
     token: str
     label: str
     cluster: int = 32768
+    device: Path | None = None
+    binding: str | None = None
 
 
 @dataclass(frozen=True)

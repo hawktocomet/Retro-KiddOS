@@ -255,7 +255,9 @@ class Processor:
                 raise ValueError("Source changed during validation. Retry the item.")
             if row["kind"] == "track":
                 self.local_track_metadata(library, item_id, path, info)
-            detail = f"{choice.mode.capitalize()} verified on Windows. Handheld profile pending physical validation."
+            host = "Windows" if os.name == "nt" else "Linux" if sys.platform.startswith("linux") else sys.platform
+            detail = (f"{choice.mode.capitalize()} verified with FFmpeg on {host}. "
+                      "Handheld profile pending physical validation.")
             if target != path and target.stat().st_size > path.stat().st_size:
                 detail += " Prepared output is larger than the original."
             if choice.video and len(info["streams"]) > 1 + bool(choice.audio):
