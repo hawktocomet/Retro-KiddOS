@@ -43,6 +43,7 @@ def store_image(library, item, path, display_name=None):
         if target.exists() and digest(target) != digest(temp):
             raise OSError("Cached artwork failed verification")
         temp.replace(target)
+        library.execute("DELETE FROM item_artwork_source WHERE item=?", (item,))
         library.execute("UPDATE item SET artwork=?,artwork_name=? WHERE id=?",
                         (name, display_name or path.name, item))
     finally:

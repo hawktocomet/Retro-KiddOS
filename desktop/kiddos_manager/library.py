@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from hashlib import file_digest
 from pathlib import Path
+import os
 import re
 import sqlite3
 import unicodedata
@@ -32,7 +33,7 @@ CREATE TABLE item (
  source TEXT, platform TEXT, artwork TEXT, artwork_name TEXT,
  prepared TEXT, fingerprint TEXT, output_hash TEXT, profile TEXT,
  status TEXT NOT NULL DEFAULT 'pending', detail TEXT NOT NULL DEFAULT '',
- group_name TEXT, number INTEGER,
+ group_name TEXT, number INTEGER, album TEXT, artist TEXT, album_mbid TEXT,
  UNIQUE(kind, source)
 );
 CREATE TABLE membership (
@@ -61,7 +62,20 @@ CREATE TABLE activity (
  time TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE preference (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-PRAGMA user_version=2;
+CREATE TABLE artwork_cache (
+ cache_key TEXT PRIMARY KEY, body TEXT NOT NULL, expires_at TEXT NOT NULL
+);
+CREATE TABLE acquired_art (
+ source_url TEXT PRIMARY KEY, artwork TEXT NOT NULL, provider TEXT NOT NULL,
+ page_url TEXT NOT NULL DEFAULT '', creator TEXT NOT NULL DEFAULT '',
+ license TEXT NOT NULL DEFAULT '', license_url TEXT NOT NULL DEFAULT '',
+ attribution TEXT NOT NULL DEFAULT '', cached_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE item_artwork_source (
+ item INTEGER NOT NULL REFERENCES item(id) ON DELETE CASCADE,
+ source_url TEXT NOT NULL REFERENCES acquired_art(source_url), PRIMARY KEY(item,source_url)
+);
+PRAGMA user_version=3;
 """
 
 V1_TABLES = {
@@ -105,10 +119,28 @@ class Library:
             elif version == 1:
                 self._backup_v1()
                 self._migrate_v1()
+                self._backup_v2()
+                self._migrate_v2()
             elif version == 2:
+                self._backup_v2()
+                self._migrate_v2()
+            elif version == 3:
                 return
-            elif version != 1:
+            else:
                 raise ValueError(f"Unsupported library database version {version}")
+
+    @staticmethod
+    def _sync_backup(backup):
+        """Flush a verified backup, syncing its parent directory where supported."""
+        with backup.open("r+b") as stream:
+            os.fsync(stream.fileno())
+        if os.name == "nt":
+            return
+        directory = os.open(backup.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
 
     def _backup_v1(self):
         """Make a verified, immutable SQLite backup before a real v1 upgrade."""
@@ -131,14 +163,57 @@ class Library:
         else:
             destination.close()
             source.close()
-        with backup.open("rb") as stream:
-            import os
-            os.fsync(stream.fileno())
-        directory = os.open(self.root, os.O_RDONLY)
+        self._sync_backup(backup)
+
+    def _backup_v2(self):
+        """Make and verify a recovery copy before artwork metadata migration."""
+        from time import time_ns
+
+        backup = self.db.with_name(f"{self.db.name}.pre-v3-{time_ns()}.bak")
+        source = sqlite3.connect(self.db, timeout=15)
+        destination = sqlite3.connect(backup)
         try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+            source.backup(destination)
+            result = destination.execute("PRAGMA integrity_check").fetchone()[0]
+            version = destination.execute("PRAGMA user_version").fetchone()[0]
+            if result != "ok" or version != 2:
+                raise sqlite3.DatabaseError("The pre-migration library backup did not verify")
+        except Exception:
+            destination.close()
+            source.close()
+            backup.unlink(missing_ok=True)
+            raise
+        else:
+            destination.close()
+            source.close()
+        self._sync_backup(backup)
+
+    def _migrate_v2(self):
+        """Add portable track tags and reusable, attributed artwork caches."""
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                db.execute("ALTER TABLE item ADD COLUMN album TEXT")
+                db.execute("ALTER TABLE item ADD COLUMN artist TEXT")
+                db.execute("ALTER TABLE item ADD COLUMN album_mbid TEXT")
+                db.execute("""CREATE TABLE artwork_cache (
+                    cache_key TEXT PRIMARY KEY, body TEXT NOT NULL, expires_at TEXT NOT NULL
+                )""")
+                db.execute("""CREATE TABLE acquired_art (
+                    source_url TEXT PRIMARY KEY, artwork TEXT NOT NULL, provider TEXT NOT NULL,
+                    page_url TEXT NOT NULL DEFAULT '', creator TEXT NOT NULL DEFAULT '',
+                    license TEXT NOT NULL DEFAULT '', license_url TEXT NOT NULL DEFAULT '',
+                    attribution TEXT NOT NULL DEFAULT '', cached_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )""")
+                db.execute("""CREATE TABLE item_artwork_source (
+                    item INTEGER NOT NULL REFERENCES item(id) ON DELETE CASCADE,
+                    source_url TEXT NOT NULL REFERENCES acquired_art(source_url), PRIMARY KEY(item,source_url)
+                )""")
+                db.execute("PRAGMA user_version=3")
+                db.commit()
+            except Exception:
+                db.rollback()
+                raise
 
     @staticmethod
     def _device_columns(db):
@@ -271,6 +346,56 @@ class Library:
 
     def set_preference(self, key, value):
         self.execute("INSERT OR REPLACE INTO preference VALUES (?,?)", (key, value))
+
+    def cached_search(self, key):
+        rows = self.rows("SELECT body,expires_at FROM artwork_cache WHERE cache_key=?", (key,))
+        if not rows:
+            return None
+        from datetime import datetime, timezone
+        if rows[0]["expires_at"] <= datetime.now(timezone.utc).isoformat():
+            self.execute("DELETE FROM artwork_cache WHERE cache_key=?", (key,))
+            return None
+        return rows[0]["body"]
+
+    def cache_search(self, key, body, expires_at):
+        self.execute("INSERT OR REPLACE INTO artwork_cache(cache_key,body,expires_at) VALUES (?,?,?)",
+                     (key, body, expires_at))
+
+    def cached_artwork(self, source_url):
+        rows = self.rows("SELECT * FROM acquired_art WHERE source_url=?", (source_url,))
+        return rows[0] if rows else None
+
+    def record_artwork(self, source_url, artwork, provider, *, page_url="", creator="",
+                       license_name="", license_url="", attribution="", item=None):
+        self.execute("""INSERT INTO acquired_art
+            (source_url,artwork,provider,page_url,creator,license,license_url,attribution)
+            VALUES (?,?,?,?,?,?,?,?)
+            ON CONFLICT(source_url) DO UPDATE SET artwork=excluded.artwork,
+                provider=excluded.provider,page_url=excluded.page_url,creator=excluded.creator,
+                license=excluded.license,license_url=excluded.license_url,
+                attribution=excluded.attribution,cached_at=CURRENT_TIMESTAMP""",
+                     (source_url, artwork, provider, page_url, creator, license_name,
+                      license_url, attribution))
+        if item is not None:
+            self.execute("INSERT OR REPLACE INTO item_artwork_source(item,source_url) VALUES (?,?)",
+                         (item, source_url))
+
+    def artwork_credit(self, artwork=None, *, item=None):
+        rows = self.artwork_credits(artwork, item=item)
+        return rows[0] if rows else None
+
+    def artwork_credits(self, artwork=None, *, item=None):
+        if item is not None:
+            return self.rows("""SELECT acquired_art.* FROM acquired_art
+                JOIN item_artwork_source ON item_artwork_source.source_url=acquired_art.source_url
+                WHERE item_artwork_source.item=? ORDER BY acquired_art.provider,acquired_art.creator""",
+                             (item,))
+        return self.rows("SELECT * FROM acquired_art WHERE artwork=? ORDER BY cached_at DESC",
+                         (artwork,))
+
+    def copy_artwork_credit(self, source_item, target_item):
+        self.execute("""INSERT OR IGNORE INTO item_artwork_source(item,source_url)
+            SELECT ?,source_url FROM item_artwork_source WHERE item=?""", (target_item, source_item))
 
     def log(self, operation, message):
         self.execute("INSERT INTO activity(operation,message) VALUES (?,?)", (operation, message))

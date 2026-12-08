@@ -8,6 +8,27 @@ from kiddos_manager.prepare import PROFILE
 
 
 class CatalogTests(unittest.TestCase):
+    def test_disconnected_direct_network_source_requests_reconnection(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            library = Library(root / "library")
+            device = library.create_device("Network source test")
+            share = root / "mounted-smb" / "Movies"
+            share.mkdir(parents=True)
+            source = share / "Compatible movie.mp4"
+            source.write_bytes(b"synthetic direct-compatible source")
+            item, _ = library.import_file("movie", source)
+            artwork = library.art / "poster.png"
+            artwork.write_bytes(b"synthetic artwork")
+            library.execute("""UPDATE item SET status='candidate',profile=?,fingerprint=?,
+                               output_hash=?,artwork=? WHERE id=?""",
+                            (PROFILE, digest(source), digest(source), artwork.name, item))
+            library.assign(device, item)
+            source.unlink()
+
+            with self.assertRaisesRegex(ValueError, "Reconnect the network share or drive"):
+                build_export(library, device)
+
     def test_playlist_and_shared_season_exports(self):
         with TemporaryDirectory() as temporary:
             root = Path(temporary)

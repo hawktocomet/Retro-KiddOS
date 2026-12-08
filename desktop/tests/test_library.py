@@ -1,4 +1,5 @@
 from pathlib import Path
+from pathlib import PureWindowsPath
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -18,6 +19,36 @@ class LibraryTests(unittest.TestCase):
             self.assertEqual(library.import_file("movie", original), (item, False))
             self.assertEqual(Library(library.root).item(item)["source"], str(original))
             self.assertEqual(digest(original), expected)
+
+    def test_network_mount_source_is_a_persistent_reference_not_a_local_copy(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            mount = root / "smb-mounted" / "Media"
+            mount.mkdir(parents=True)
+            original = mount / "Film.mp4"
+            original.write_bytes(b"source on disposable share mount")
+            original_hash = digest(original)
+            library = Library(root / "library")
+            item, _ = library.import_file("movie", original)
+            self.assertEqual(library.item(item)["source"], str(original.resolve()))
+            self.assertFalse(any(path.name == original.name for path in library.cache.iterdir()))
+            self.assertEqual(digest(original), original_hash)
+
+            # Simulate an unmounted share, then reopen the library. The stored
+            # source reference survives so the parent can reconnect and retry.
+            original.unlink()
+            reopened = Library(library.root)
+            self.assertEqual(reopened.item(item)["source"], str(original.resolve()))
+            self.assertFalse(Path(reopened.item(item)["source"]).exists())
+
+    def test_windows_unc_and_mapped_drive_paths_keep_their_host_path_forms(self):
+        unc = PureWindowsPath(r"\\media-pc\Movies\A Film.mkv")
+        mapped = PureWindowsPath(r"Z:\Television\Show\Season 01")
+        self.assertTrue(unc.is_absolute())
+        self.assertEqual(unc.anchor, "\\\\media-pc\\Movies\\")
+        self.assertEqual(str(unc), r"\\media-pc\Movies\A Film.mkv")
+        self.assertEqual(mapped.drive, "Z:")
+        self.assertEqual(str(mapped), r"Z:\Television\Show\Season 01")
 
     def test_transaction_preserves_membership(self):
         with TemporaryDirectory() as temporary:

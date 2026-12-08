@@ -13,7 +13,7 @@ from uuid import uuid4
 from .artwork import store_image
 from .errors import OperationCancelled
 from .library import digest
-from .metadata import PublicArtwork, release_cover_url
+from .metadata import release_cover_url
 
 PROFILE = "candidate-avc-main31-640-aac-v1"
 MP4 = {".mp4", ".m4v"}
@@ -119,20 +119,29 @@ def duration(info):
 
 
 class Processor:
-    def __init__(self, ffmpeg=None):
+    def __init__(self, ffmpeg=None, ffprobe=None):
         local = Path(__file__).resolve().parents[1]
         bundle = Path(getattr(sys, "_MEIPASS", local)) / "ffmpeg"
-        bundled = bundle / "ffmpeg.exe"
-        candidate = ffmpeg or (bundled if bundled.is_file() else shutil.which("ffmpeg"))
-        self.ffmpeg = Path(candidate).resolve() if candidate else None
-        self.public_art = PublicArtwork()
+        suffix = ".exe" if os.name == "nt" else ""
+        bundled_ffmpeg = bundle / f"ffmpeg{suffix}"
+        bundled_ffprobe = bundle / f"ffprobe{suffix}"
+        ffmpeg_candidate = (ffmpeg or (bundled_ffmpeg if bundled_ffmpeg.is_file() else None)
+                            or shutil.which("ffmpeg") or shutil.which("ffmpeg.exe"))
+        ffprobe_candidate = (ffprobe or (bundled_ffprobe if bundled_ffprobe.is_file() else None)
+                             or shutil.which("ffprobe") or shutil.which("ffprobe.exe"))
+        self.ffmpeg = Path(ffmpeg_candidate).resolve() if ffmpeg_candidate else None
+        if ffprobe_candidate:
+            self.ffprobe = Path(ffprobe_candidate).resolve()
+        elif self.ffmpeg:
+            self.ffprobe = self.ffmpeg.with_name("ffprobe" + self.ffmpeg.suffix)
+        else:
+            self.ffprobe = None
         self.cancelled = lambda: False
 
     def run(self, program, args, timeout):
-        if not self.ffmpeg:
+        binary = self.ffmpeg if program == "ffmpeg" else self.ffprobe
+        if not binary:
             raise ValueError("FFmpeg is missing. Use the packaged application or install FFmpeg and FFprobe.")
-        binary = self.ffmpeg if program == "ffmpeg" else self.ffmpeg.with_name(
-            "ffprobe" + self.ffmpeg.suffix)
         process = subprocess.Popen([str(binary), *map(str, args)], stdin=subprocess.DEVNULL,
                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                    text=True, encoding="utf-8", errors="replace",
@@ -169,6 +178,13 @@ class Processor:
     def local_track_metadata(self, library, item_id, path, info):
         row = library.item(item_id)
         tags = {key.casefold(): value for key, value in info["format"].get("tags", {}).items()}
+        album = str(tags.get("album", "")).strip()[:200]
+        artist = str(tags.get("album_artist") or tags.get("artist") or "").strip()[:200]
+        release_url = release_cover_url(tags)
+        album_mbid = release_url.split("/release/", 1)[-1].split("/", 1)[0] if release_url else ""
+        if album or artist or album_mbid:
+            library.execute("UPDATE item SET album=?,artist=?,album_mbid=? WHERE id=?",
+                            (album or None, artist or None, album_mbid or None, item_id))
         if not row["profile"] and row["title"] == path.stem and tags.get("title", "").strip():
             library.execute("UPDATE item SET title=? WHERE id=?", (tags["title"][:200].strip(), item_id))
         if row["artwork"]:
@@ -178,7 +194,6 @@ class Processor:
                      and stream.get("codec_name") in {"mjpeg", "png"}
                      and 0 < stream.get("width", 0) * stream.get("height", 0) <= 40_000_000)
         if not cover:
-            self.public_art.fill(library, item_id, release_cover_url(tags), "Cover Art Archive")
             return
         temporary = library.temp / f"embedded-{uuid4().hex}.png"
         try:

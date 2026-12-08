@@ -37,6 +37,9 @@ class QtWidgetAcceptanceTests(unittest.TestCase):
         self.volume = Volume(self.card_root, "widget-test-volume", "Synthetic GAMES")
         self.volumes = [self.volume]
         self.window = MainWindow(self.library, enumerate_volumes=lambda: list(self.volumes))
+        self.artwork_search_patch = patch("kiddos_manager.ui.ArtworkProviders.search", return_value=[])
+        self.artwork_search_patch.start()
+        self.addCleanup(self.artwork_search_patch.stop)
         self.window.show()
         self.warnings = []
         self.warning_patch = patch("kiddos_manager.ui.QMessageBox.warning",

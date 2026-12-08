@@ -119,7 +119,10 @@ def build_export(library, device):
         source = Path(row["source"])
         if row["kind"] != "game" and row["profile"] != PROFILE:
             raise ValueError(f'Outdated preparation profile for {row["title"]}')
-        if source.is_file() and digest(source) != row["fingerprint"]:
+        source_exists = source.is_file()
+        if not row["prepared"] and not source_exists:
+            raise ValueError(f'Source location is unavailable for {row["title"]}. Reconnect the network share or drive and retry.')
+        if source_exists and digest(source) != row["fingerprint"]:
             raise ValueError(f'Original changed for {row["title"]}. Retry preparation.')
         if row["prepared"]:
             return library.cache / row["prepared"]

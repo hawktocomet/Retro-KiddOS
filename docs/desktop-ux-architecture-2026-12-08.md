@@ -18,9 +18,11 @@ corrected and committed at the UX branch base before this architecture work.
   successful sync, and an archive timestamp.
 - `collection.device` and the active `card.device` store profile IDs. Featured
   picks are one assigned, category-compatible item per device and category.
-- Fresh schema version 2 starts with no managed profiles. A version 1 database
-  is mapped from the distinct device keys already present in its collection,
-  card, and related device-key tables. A truly empty v1 database remains empty.
+- The original dynamic-device migration introduced schema version 2 with no
+  pre-created profiles. Artwork and network-source metadata advance to schema
+  version 3 without adding any device profiles. A version 1 database is mapped
+  from the distinct device keys already present in its collection, card, and
+  related device-key tables. A truly empty v1 database remains empty.
 - The migration runs under one SQLite write transaction with deferred foreign
   key checks. Before changing a real v1 library, SQLite's backup API creates a
   unique same-library backup; the backup is checked with `integrity_check` and
@@ -95,6 +97,56 @@ Windows packaging and GUI acceptance remain unverified.
 
 Synthetic screenshots from the actual Qt windows and dialogs are retained in
 ignored output at `build/ux-acceptance/screenshots/`.
+
+## Artwork acquisition and network sources
+
+Schema version 3 adds cached provider-search responses, reusable normalized
+artwork assets, per-item attribution links, and track album/artist/MusicBrainz
+tags. Version 2 databases are backed up and upgraded in a transaction before
+the first GUI operation; version 1 databases first complete their existing
+dynamic-device migration. The migration has fixture coverage and never uses
+the owner's actual database in development.
+
+Artwork requests run in the existing background task pool. Provider URLs are
+restricted to selected HTTPS services; Openverse downloads use its image
+thumbnail endpoint, and Cover Art Archive redirects are limited to the
+Internet Archive host family. The GUI applies a sole confident exact match,
+and prompts with previews for ambiguous or less certain results. Manual image
+selection remains available offline. Search responses are cached in SQLite,
+downloads are converted into the existing local PNG store, and identical
+assets are reused across items and devices. Artwork provenance is associated
+with each item rather than only the image hash, so identical image bytes from
+different providers do not display the wrong credit. Playlist collages retain
+the credits of their constituent images.
+
+ROM game art uses the exact imported filename in the Libretro thumbnails
+repository. If that entry is missing, Openverse offers user-confirmed results.
+Arcade short-name resolution uses `mame -listfull` only when MAME is already
+installed locally; no MAME package is required. Movies use the anonymous
+Openverse API because TMDB requires an API key and its terms impose additional
+application attribution requirements. TVmaze exact show/season matches use
+season images with a show-art fallback. Music uses embedded art first, then
+tagged Cover Art Archive IDs or an exact MusicBrainz album/artist result. A
+single-album playlist inherits its album cover; mixed playlists can use a
+locally generated collage. Openverse matches remain parent-confirmed because
+its own terms state that license metadata may be inaccurate.
+
+Import dialogs keep source paths as `pathlib.Path` references. Linux CIFS
+mount paths, Windows UNC paths and mapped drives go through the host Qt file
+picker. Original source media is never copied into the local library or
+modified; compatible media is read from the source during sync, while only
+required prepared output and artwork are cached locally. Missing shares leave
+the path reference intact and report a reconnect/retry message. The application
+does not implement SMB credentials, network discovery, or a separate share
+client. The shared code continues to use platform adapters for removable-card
+discovery and safe removal, and discovers FFmpeg/FFprobe per host. Windows
+packaging and physical validation remain post-Christmas work; Windows path
+representation has unit coverage, not a Windows runtime acceptance claim.
+
+Provider selection, access, licensing, rate limits, live checks and known
+coverage gaps are recorded in the [artwork/provider assessment](desktop-artwork-and-network-sources.md).
+The latest full desktop suite and its explicit exFAT skips are recorded in the
+[artwork/network acceptance report](overnight/2026-12-08-artwork-network-acceptance.md).
 
 ## Visual rationale and limits
 

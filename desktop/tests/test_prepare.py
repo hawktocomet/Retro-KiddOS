@@ -12,6 +12,26 @@ from kiddos_manager.prepare import Processor, choose
 
 @unittest.skipUnless(os.environ.get("KIDDOS_TEST_FFMPEG"), "Set KIDDOS_TEST_FFMPEG")
 class PreparationTests(unittest.TestCase):
+    def test_network_mount_source_is_read_in_place_and_prepared_in_local_cache(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            share = root / "mounted-smb" / "Movies"
+            share.mkdir(parents=True)
+            library = Library(root / "library")
+            processor = Processor(os.environ["KIDDOS_TEST_FFMPEG"])
+            source = share / "Synthetic network movie.mkv"
+            processor.run("ffmpeg", ["-v", "error", "-f", "lavfi", "-i",
+                          "testsrc2=size=320x240:rate=12", "-t", "1", "-c:v", "ffv1", source], 30)
+            before = digest(source)
+            item, _ = library.import_file("movie", source)
+            processor.prepare(library, item)
+
+            row = library.item(item)
+            self.assertEqual(row["source"], str(source.resolve()))
+            self.assertTrue(row["prepared"])
+            self.assertTrue((library.cache / row["prepared"]).is_file())
+            self.assertEqual(digest(source), before)
+
     def test_conversion_reuse_direct_and_failures(self):
         with TemporaryDirectory() as temporary:
             root = Path(temporary)

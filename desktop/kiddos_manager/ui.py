@@ -7,20 +7,21 @@ import sys
 from tempfile import TemporaryDirectory
 from threading import Event
 
-from PySide6.QtCore import QSettings, QLockFile, QSize, Qt, QSignalBlocker, Signal, QTimer
+from PySide6.QtCore import QSettings, QLockFile, QStandardPaths, QSize, Qt, QSignalBlocker, Signal, QTimer
 from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QFrame,
     QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
     QMainWindow, QMessageBox, QPushButton, QPlainTextEdit, QProgressBar, QScrollArea,
-    QStackedWidget, QVBoxLayout, QWidget,
+    QStackedWidget, QSpinBox, QVBoxLayout, QWidget,
 )
 
 from .artwork import find_sidecar, store_image
+from .artwork_providers import ArtworkMatch, ArtworkProviders, media_title_year
 from .catalog import build_export, episode_number, inspect_rom
 from .errors import OperationCancelled
 from .library import ASSIGNABLE, PLATFORMS, Library
-from .metadata import MoviePosters, boxart_url, local_title
+from .metadata import infer_season_details, local_title
 from .prepare import Processor
 from .sync import SyncEngine
 from .volumes import host_volumes, safe_remove, validate_library_root
@@ -115,10 +116,123 @@ class DeviceAssignmentDialog(QDialog):
                 if self.devices.item(index).checkState() == Qt.CheckState.Checked]
 
 
+class ArtworkMatchDialog(QDialog):
+    """Let the parent confirm an uncertain artwork result with a local preview."""
+    def __init__(self, matches, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Choose artwork")
+        self.setMinimumSize(620, 440)
+        self.matches = matches
+        self.action = {"action": "cancel"}
+        layout = QVBoxLayout(self)
+        intro = QLabel("Choose the image that best matches this entertainment. Provider and license details are shown below.")
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+        columns = QHBoxLayout()
+        self.results = QListWidget()
+        self.results.setMinimumWidth(260)
+        self.results.setIconSize(QSize(54, 64))
+        self.preview = QLabel("Artwork preview")
+        self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.preview.setMinimumSize(220, 250)
+        self.preview.setStyleSheet("background: #edf3f8; border-radius: 9px; color: #607184;")
+        columns.addWidget(self.results, 1)
+        columns.addWidget(self.preview, 1)
+        layout.addLayout(columns, 1)
+        self.credit = QLabel()
+        self.credit.setWordWrap(True)
+        self.credit.setObjectName("muted")
+        layout.addWidget(self.credit)
+        actions = QHBoxLayout()
+        self.search_button = QPushButton("Search again")
+        self.search_button.clicked.connect(self.search_again)
+        actions.addWidget(self.search_button)
+        self.manual_button = QPushButton("Choose image…")
+        self.manual_button.clicked.connect(self.choose_manual)
+        actions.addWidget(self.manual_button)
+        actions.addStretch()
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        actions.addWidget(cancel)
+        self.use_button = QPushButton("Use selected artwork")
+        self.use_button.setObjectName("primaryButton")
+        self.use_button.clicked.connect(self.use_selected)
+        actions.addWidget(self.use_button)
+        layout.addLayout(actions)
+        for match in matches:
+            label = match.title
+            if match.subtitle:
+                label += "\n" + match.subtitle
+            self.results.addItem(label)
+        self.results.currentRowChanged.connect(self.show_preview)
+        if matches:
+            self.results.setCurrentRow(0)
+
+    def show_preview(self, index):
+        if not 0 <= index < len(self.matches):
+            return
+        match = self.matches[index]
+        if match.preview_path:
+            pixmap = QPixmap(match.preview_path)
+            if not pixmap.isNull():
+                self.preview.setPixmap(pixmap.scaled(self.preview.size(),
+                    Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+            else:
+                self.preview.setText("Preview unavailable")
+        else:
+            self.preview.setText("Preview unavailable")
+        detail = " · ".join(part for part in (match.provider, match.creator,
+            match.license_name or "License not stated", match.page_url) if part)
+        self.credit.setText(detail)
+
+    def use_selected(self):
+        if self.results.currentRow() >= 0:
+            self.action = {"action": "use", "index": self.results.currentRow()}
+            self.accept()
+
+    def search_again(self):
+        query, ok = QInputDialog.getText(self, "Search artwork again", "Title or search terms")
+        if ok and query.strip():
+            self.action = {"action": "search", "query": query.strip()}
+            self.accept()
+
+    def choose_manual(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Choose artwork image", "",
+                                               "Images (*.png *.jpg *.jpeg *.webp)")
+        if path:
+            self.action = {"action": "manual", "path": path}
+            self.accept()
+
+
+class SeasonDetailsDialog(QDialog):
+    def __init__(self, show, number, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Edit show and season")
+        layout = QVBoxLayout(self)
+        form = QFormLayout()
+        self.show_edit = QLineEdit(show or "")
+        self.show_edit.setMaxLength(200)
+        self.season_number = QSpinBox()
+        self.season_number.setRange(0, 99)
+        self.season_number.setValue(number or 0)
+        form.addRow("Show name", self.show_edit)
+        form.addRow("Season", self.season_number)
+        layout.addLayout(form)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel |
+                                   QDialogButtonBox.StandardButton.Save)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def values(self):
+        return self.show_edit.text().strip(), self.season_number.value()
+
+
 class MainWindow(QMainWindow):
     task_done = Signal(object)
     task_progress = Signal(str)
     volume_done = Signal(object)
+    artwork_prompt = Signal(object)
 
     def __init__(self, library, processor=None, enumerate_volumes=host_volumes):
         super().__init__()
@@ -126,7 +240,7 @@ class MainWindow(QMainWindow):
         self.processor = processor or Processor()
         self.cancel_event = Event()
         self.processor.cancelled = self.cancel_event.is_set
-        self.posters = MoviePosters()
+        self.artwork_providers = ArtworkProviders()
         self.current_device_id = None
         self._collection_device = None
         self.current_library_target = None
@@ -134,6 +248,7 @@ class MainWindow(QMainWindow):
         self.volume_pool = ThreadPoolExecutor(max_workers=1)
         self.inventory_running = False
         self.volume_done.connect(self.update_volumes)
+        self.artwork_prompt.connect(self.resolve_artwork_prompt)
         self.busy = False
         self.setWindowTitle("KiddOS Media Manager")
         self.menuBar().addAction("About", self.about)
@@ -372,9 +487,9 @@ class MainWindow(QMainWindow):
         self.details.setWordWrap(True)
         right.addWidget(self.details)
         self.edit_title_button = self.button(right, "Edit title", self.edit_title)
+        self.edit_season_button = self.button(right, "Edit show and season", self.edit_season_details)
         self.replace_artwork_button = self.button(right, "Replace artwork", self.replace_artwork)
-        if self.posters.token:
-            self.button(right, "Find poster", self.lookup_artwork)
+        self.search_artwork_button = self.button(right, "Search again", self.lookup_artwork)
         self.retry_button = self.button(right, "Retry preparation", self.retry)
         self.review_game_button = self.button(right, "Review game format", self.review_game)
         self.assign_button = self.button(right, "Choose devices", self.assign, primary=True)
@@ -693,6 +808,9 @@ class MainWindow(QMainWindow):
             "Artwork is required": "Add artwork before syncing this entertainment.",
             "needs preparation or review": "Finish preparing or reviewing this entertainment before syncing.",
             "Choose an original file outside": "Choose an original file outside the KiddOS library folder.",
+            "source is unavailable": "The source file is unavailable. Reconnect the network share or drive, then retry.",
+            "Source location is unavailable": "Reconnect the network share or drive, then retry this item.",
+            "source folder is unavailable": "Reconnect the network share or drive, then choose the folder again.",
             "Unsupported ROM extension": "This game file type is not supported.",
             "Unsupported video extension": "This video file type is not supported.",
             "Unsupported audio extension": "This audio file type is not supported.",
@@ -719,8 +837,12 @@ class MainWindow(QMainWindow):
     def about(self):
         QMessageBox.about(self, "KiddOS Media Manager",
                           "KiddOS Media Manager · Christmas 2026\n\n"
-                          "Optional poster lookup by TMDB. This product uses the TMDB API "
-                          "but is not endorsed or certified by TMDB.")
+                          "Artwork search uses Libretro thumbnails, Openverse, MusicBrainz and the Cover Art Archive, "
+                          "and TVmaze. This application uses the Openverse API but is not endorsed or certified "
+                          "by Openverse. Credits and license details are shown with acquired artwork. "
+                          "TVmaze metadata is provided under CC BY-SA and attributed to "
+                          "<a href='https://www.tvmaze.com/'>TVmaze</a>. "
+                          "Original artwork remains owned by its respective rights holders.")
 
     def handle(self, step):
         try:
@@ -1364,6 +1486,8 @@ class MainWindow(QMainWindow):
                                           else "Create season")
         self.edit_order_button.setEnabled(False)
         self.edit_title_button.setEnabled(bool(row))
+        self.edit_season_button.setVisible(bool(row and row["kind"] == "season"))
+        self.edit_season_button.setEnabled(bool(row and row["kind"] == "season"))
         self.replace_artwork_button.setEnabled(bool(row))
         retry_needed = bool(row and row["kind"] in {"movie", "track", "episode"}
                             and row["status"] in {"pending", "error"})
@@ -1406,7 +1530,18 @@ class MainWindow(QMainWindow):
         if row["artwork_name"]:
             details.append(f'Artwork · {row["artwork_name"]}')
         else:
-            details.append("Artwork needed before sync")
+            details.append("Artwork needed before sync · choose Search again or Replace artwork")
+        credits = self.library.artwork_credits(item=row["id"]) if row["artwork"] else []
+        for credit in credits:
+            details.append(f"Artwork credit · {credit['provider']}")
+            if credit["creator"]:
+                details.append(f"Creator · {credit['creator']}")
+            if credit["license"]:
+                details.append(f"License · {credit['license']}")
+            if credit["attribution"]:
+                details.append(f"Attribution · {credit['attribution']}")
+            if credit["page_url"]:
+                details.append(f"Source · {credit['page_url']}")
         if row["kind"] in ("playlist", "season"):
             details.append(f'{len(self.library.members(row["id"]))} items')
             self.edit_order_button.setEnabled(True)
@@ -1430,6 +1565,20 @@ class MainWindow(QMainWindow):
             self.library.execute("UPDATE item SET title=? WHERE id=?", (title.strip(), row["id"]))
             self.refresh()
 
+    def edit_season_details(self):
+        row = self.current()
+        if not row or row["kind"] != "season":
+            return
+        dialog = SeasonDetailsDialog(row["group_name"], row["number"], self)
+        if dialog.exec():
+            show, number = dialog.values()
+            if not show:
+                raise ValueError("Enter a show name")
+            self.library.execute("UPDATE item SET group_name=?,number=?,title=? WHERE id=?",
+                                 (show, number, f"{show} Season {number:02d}", row["id"]))
+            self.refresh()
+            self.submit("Artwork", lambda: self.acquire_artwork(row["id"], show))
+
     def replace_artwork(self):
         row = self.current()
         if not row:
@@ -1441,47 +1590,55 @@ class MainWindow(QMainWindow):
             self.refresh()
 
     def share_show_artwork(self, item):
-        row = self.library.item(item)
-        if row["kind"] == "season":
-            self.library.execute("""UPDATE item SET artwork=?,artwork_name=?
-                                    WHERE kind='season' AND group_name=?""",
-                                 (row["artwork"], row["artwork_name"], row["group_name"]))
-
-    def fill_poster(self, item, title=None, requested=False):
-        try:
-            if self.posters.fill(self.library, item, title):
-                self.share_show_artwork(item)
-                self.library.log("Artwork", "TMDB exact title/year match")
-            elif requested:
-                raise ValueError("No unique missing poster matched. Choose local artwork.")
-        except (OSError, ValueError, TypeError) as error:
-            if requested:
-                raise
-            self.library.log("Artwork", str(error))
+        # Each season can have its own poster; artwork belongs to this item.
+        return None
 
     def lookup_artwork(self):
         row = self.current()
-        if not row or row["kind"] not in ("movie", "season"):
-            raise ValueError("TMDB poster lookup is available for movies and shows")
-        title, ok = QInputDialog.getText(self, "TMDB poster lookup", "Public title and year",
+        if not row:
+            return
+        title, ok = QInputDialog.getText(self, "Search artwork", "Title or search terms",
                                          text=row["group_name"] or row["title"])
         if ok:
-            self.submit("Artwork", lambda: self.fill_poster(row["id"], title, requested=True))
+            self.submit("Artwork", lambda: self.acquire_artwork(row["id"], title))
+
+    def resolve_artwork_prompt(self, request):
+        item_id, matches, decision, completed = request
+        dialog = ArtworkMatchDialog(matches, self)
+        if dialog.exec():
+            decision.update(dialog.action)
+        else:
+            decision["action"] = "cancel"
+        completed.set()
+
+    def source_dialog_start(self):
+        preferred = self.library.preference("source")
+        if preferred:
+            try:
+                if Path(preferred).is_dir():
+                    return preferred
+            except OSError:
+                pass
+        return (QStandardPaths.writableLocation(QStandardPaths.StandardLocation.HomeLocation)
+                or str(Path.cwd()))
 
     def import_files(self):
         if self.category.currentData() in {"playlist", "season"}:
             raise ValueError("Select Tracks or Episodes to import individual files")
-        path, _ = QFileDialog.getOpenFileNames(self, "Import media", self.library.preference("source"))
+        path, _ = QFileDialog.getOpenFileNames(self, "Import media", self.source_dialog_start())
         if path:
             self.import_batch(path, Path(path[0]).parent)
 
     def import_folder(self):
-        path = QFileDialog.getExistingDirectory(self, "Import folder", self.library.preference("source"))
+        path = QFileDialog.getExistingDirectory(self, "Import folder", self.source_dialog_start())
         if path:
             kind = self.category.currentData()
-            container = self.make_container(kind, Path(path).name) if kind in {"playlist", "season"} else None
+            folder = Path(path)
+            season_defaults = infer_season_details(folder) if kind == "season" else None
+            container = (self.make_container(kind, folder.name, season_defaults)
+                         if kind in {"playlist", "season"} else None)
             if kind not in {"playlist", "season"} or container:
-                self.import_batch(path, Path(path), container)
+                self.import_batch(path, folder, container)
 
     def import_batch(self, inputs, recent, container=None):
         selected = self.category.currentData()
@@ -1489,7 +1646,16 @@ class MainWindow(QMainWindow):
         self.library.set_preference("source", str(recent))
 
         def work():
-            paths = sorted(Path(inputs).rglob("*")) if isinstance(inputs, str) else map(Path, inputs)
+            if isinstance(inputs, str):
+                try:
+                    paths = sorted(Path(inputs).rglob("*"), key=lambda path: str(path).casefold())
+                except OSError as error:
+                    message = ("The source folder is unavailable. Reconnect the network share or drive, "
+                               "then choose the folder again.")
+                    self.library.log("Import", message)
+                    raise ValueError(message) from error
+            else:
+                paths = map(Path, inputs)
             added = 0
             members = []
             for path in paths:
@@ -1497,7 +1663,14 @@ class MainWindow(QMainWindow):
                     if container:
                         self.library.set_members(container, members)
                     raise OperationCancelled("Import stopped at a safe point.")
-                if (not path.is_file() or path.is_symlink()
+                try:
+                    is_file = path.is_file()
+                except OSError:
+                    is_file = False
+                if not is_file:
+                    self.library.log("Import", f"{path.name}: source is unavailable. If it is on a network share, reconnect the share or drive and retry.")
+                    continue
+                if (path.is_symlink()
                     or path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".nfo"}):
                     continue
                 try:
@@ -1521,30 +1694,53 @@ class MainWindow(QMainWindow):
                             self.library.log("Artwork", f"{path.name}: {error}")
                     if kind == "game":
                         platform = inspect_rom(self.library, item)
-                        self.processor.public_art.fill(self.library, item, boxart_url(platform, path.stem),
-                                                       "Libretro thumbnails")
+                        row = self.library.item(item)
+                        game_title, _ = media_title_year(path.stem)
+                        if row["title"] == path.stem and game_title:
+                            self.library.execute("UPDATE item SET title=? WHERE id=?", (game_title, item))
+                        self.acquire_artwork(item)
                     else:
                         self.prepare_item(item)
                         if kind == "movie":
-                            self.fill_poster(item)
+                            title, year = media_title_year(self.library.item(item)["title"])
+                            self.acquire_artwork(item, f"{title} {year}".strip())
+                        elif kind == "track":
+                            self.acquire_artwork(item)
                 except OperationCancelled:
                     if container:
                         self.library.set_members(container, members)
                     raise
                 except (OSError, ValueError) as error:
-                    self.library.log("Import", f"{path.name}: {error}")
+                    if isinstance(error, (FileNotFoundError, PermissionError)):
+                        message = (f"{path.name}: source is unavailable. If it is on a network share, "
+                                   "reconnect the share or drive and retry.")
+                    else:
+                        message = f"{path.name}: {error}"
+                    self.library.log("Import", message)
             if container:
                 if kind == "episode":
                     members.sort(key=lambda item: episode_number(self.library.item(item)["title"]) or 1000)
                 self.library.set_members(container, members)
-                for name in ("poster.jpg", "poster.png", "cover.jpg", "cover.png"):
-                    image = recent / name
-                    if image.is_file():
-                        store_image(self.library, container, image)
-                        self.share_show_artwork(container)
-                        break
+                if kind == "episode":
+                    found = False
+                    for name in ("poster.jpg", "poster.png", "cover.jpg", "cover.png"):
+                        image = recent / name
+                        if image.is_file():
+                            store_image(self.library, container, image)
+                            found = True
+                            break
+                    if not found:
+                        self.acquire_artwork(container)
                 else:
-                    self.fill_poster(container)
+                    found = False
+                    for name in ("poster.jpg", "poster.png", "cover.jpg", "cover.png"):
+                        image = recent / name
+                        if image.is_file():
+                            store_image(self.library, container, image)
+                            found = True
+                            break
+                    if not found:
+                        self.acquire_playlist_artwork(container)
             self.library.log("Import", f"{added} items added")
 
         self.submit("Import", work)
@@ -1555,9 +1751,118 @@ class MainWindow(QMainWindow):
         try:
             self.processor.prepare(self.library, item_id)
         except (OSError, ValueError, KeyError) as error:
-            self.library.log("Preparation failed", f'{row["title"]}: {error}')
+            if isinstance(error, (FileNotFoundError, PermissionError)):
+                message = ("Source location is unavailable. Reconnect the network share or drive, "
+                           "then retry preparation.")
+                self.library.execute("UPDATE item SET status='error',detail=? WHERE id=?",
+                                     (message, item_id))
+                self.library.log("Preparation needs attention", f'{row["title"]}: {message}')
+            else:
+                self.library.log("Preparation failed", f'{row["title"]}: {error}')
         else:
             self.library.log("Preparation verified", self.library.item(item_id)["detail"])
+
+    def acquire_artwork(self, item_id, query=None):
+        row = self.library.item(item_id)
+        replace_existing = query is not None
+        if row["artwork"] and not replace_existing:
+            return True
+        kind = row["kind"]
+        if kind not in {"game", "movie", "season", "track", "playlist"}:
+            return False
+        current_query = query
+        skip_direct = False
+        while not self.cancel_event.is_set():
+            self.task_progress.emit(f"Finding artwork for {row['title']}…")
+            try:
+                matches = self.artwork_providers.search(self.library, item_id, kind,
+                                                        current_query, skip_direct=skip_direct,
+                                                        allow_existing=replace_existing)
+            except (OSError, ValueError, TypeError) as error:
+                self.library.log("Artwork search", f"{row['title']}: {error}")
+                return False
+            if not matches:
+                self.library.log("Artwork search", f"No confident artwork match for {row['title']}. "
+                                 "Choose Search again or select an image from your computer.")
+                return False
+            if len(matches) == 1 and matches[0].confident:
+                try:
+                    if self.artwork_providers.apply(self.library, item_id, matches[0],
+                                                    replace=replace_existing):
+                        self.share_show_artwork(item_id)
+                        self.library.log("Artwork", f"Selected an exact {matches[0].provider} match for {row['title']}.")
+                        return True
+                except (OSError, ValueError) as error:
+                    if kind == "game" and matches[0].provider == "Libretro thumbnails" and not skip_direct:
+                        skip_direct = True
+                        continue
+                    self.library.log("Artwork", f"{row['title']}: {error}")
+                    return False
+            for match in matches:
+                if self.cancel_event.is_set():
+                    return False
+                self.artwork_providers.preview(self.library, match)
+            decision = {}
+            completed = Event()
+            self.artwork_prompt.emit((item_id, matches, decision, completed))
+            while not completed.wait(0.1):
+                if self.cancel_event.is_set():
+                    return False
+            action = decision.get("action")
+            if action == "search":
+                current_query = decision.get("query") or current_query
+                skip_direct = kind == "game"
+                continue
+            if action == "manual":
+                try:
+                    store_image(self.library, item_id, decision["path"])
+                    self.share_show_artwork(item_id)
+                    self.library.log("Artwork", f"Selected local artwork for {row['title']}.")
+                    return True
+                except (OSError, ValueError) as error:
+                    self.library.log("Artwork", f"{row['title']}: {error}")
+                    return False
+            if action == "use":
+                match = matches[int(decision["index"])]
+                try:
+                    if self.artwork_providers.apply(self.library, item_id, match,
+                                                    replace=replace_existing):
+                        self.share_show_artwork(item_id)
+                        self.library.log("Artwork", f"Selected {match.provider} artwork for {row['title']}.")
+                        return True
+                except (OSError, ValueError) as error:
+                    self.library.log("Artwork", f"{row['title']}: {error}")
+                return False
+            return False
+        return False
+
+    def acquire_playlist_artwork(self, playlist_id):
+        row = self.library.item(playlist_id)
+        artwork_name = row["artwork_name"] or ""
+        generated_artwork = (artwork_name in {"Playlist artwork collage",
+                                                "Album artwork from playlist tracks"}
+                             or artwork_name.startswith("Album cover · "))
+        if row["artwork"] and not generated_artwork:
+            return True
+        tracks = self.library.members(playlist_id)
+        if not tracks:
+            return False
+        albums = {(str(track["album"] or "").casefold().strip(),
+                   str(track["artist"] or "").casefold().strip())
+                  for track in tracks if track["album"] and track["artist"]}
+        if len(albums) == 1 and all(track["album"] and track["artist"] for track in tracks):
+            representative = next((track for track in tracks if track["artwork"]), None)
+            if representative:
+                self.library.execute("DELETE FROM item_artwork_source WHERE item=?", (playlist_id,))
+                self.library.execute("UPDATE item SET artwork=?,artwork_name=? WHERE id=?",
+                                     (representative["artwork"],
+                                      f'Album cover · {representative["album"]}', playlist_id))
+                self.library.copy_artwork_credit(representative["id"], playlist_id)
+                return True
+            return self.acquire_artwork(playlist_id)
+        if self.artwork_providers.build_playlist_collage(self.library, playlist_id, tracks):
+            return True
+        return self.acquire_artwork(playlist_id)
 
     def retry(self):
         row = self.current()
@@ -1573,25 +1878,22 @@ class MainWindow(QMainWindow):
         if ok:
             self.submit("ROM review", lambda: inspect_rom(self.library, row["id"], platform))
 
-    def make_container(self, kind, default=""):
+    def make_container(self, kind, default="", season_defaults=None):
         if kind in {"track", "playlist"}:
             title, ok = QInputDialog.getText(self, "New playlist", "Name", text=default)
             return self.library.container(kind, title, []) if ok else None
         if kind not in {"episode", "season"}:
             raise ValueError("Select Music · Playlists or TV Shows · Seasons")
-        show, ok = QInputDialog.getText(self, "New season", "Show")
+        show_default, number_default = season_defaults or (default, 1)
+        show, ok = QInputDialog.getText(self, "New season", "Show", text=show_default)
         if not ok or not show.strip():
             return None
-        number, ok = QInputDialog.getInt(self, "New season", "Season number", 1, 0, 99)
+        number, ok = QInputDialog.getInt(self, "New season", "Season number",
+                                         number_default, 0, 99)
         if not ok:
             return None
         show = show.strip()
-        prior = next((row for row in self.library.items("season") if row["group_name"] == show), None)
-        item = self.library.container(kind, f"{show} Season {number:02d}", [], show, number)
-        if prior:
-            self.library.execute("UPDATE item SET artwork=?,artwork_name=? WHERE id=?",
-                                 (prior["artwork"], prior["artwork_name"], item))
-        return item
+        return self.library.container(kind, f"{show} Season {number:02d}", [], show, number)
 
     def new_container(self):
         current_kind = self.category.currentData()
@@ -1614,6 +1916,10 @@ class MainWindow(QMainWindow):
         if dialog.exec():
             self.library.set_members(row["id"], dialog.member_ids())
             self.refresh()
+            if row["kind"] == "playlist":
+                self.submit("Artwork", lambda: self.acquire_playlist_artwork(row["id"]))
+            elif row["kind"] == "season" and not row["artwork"]:
+                self.submit("Artwork", lambda: self.acquire_artwork(row["id"]))
 
     def submit(self, label, work, completed=None):
         if self.busy:
@@ -1732,7 +2038,10 @@ def main():
             except (ValueError, OSError, KeyError) as error:
                 library.log("Package smoke failed", str(error))
                 return 1
-        window = MainWindow(library, processor)
+        # A smoke launch uses a disposable library and deliberately avoids
+        # enumerating real removable media on the host.
+        volume_enumerator = (lambda: []) if args.smoke else host_volumes
+        window = MainWindow(library, processor, enumerate_volumes=volume_enumerator)
         window.show()
         if args.smoke:
             QTimer.singleShot(200, window.close)

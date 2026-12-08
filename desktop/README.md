@@ -1,6 +1,6 @@
 # KiddOS Media Manager
 
-KiddOS Media Manager is a desktop companion for managing shared entertainment and an arbitrary number of KiddOS handhelds. Arch is the primary development host; Windows remains a packaging target. The existing Windows personal release candidate is not rebuilt for the current UX redesign. Its executable lives in a one-directory package; keep the adjacent `_internal` folder with it. On first run select a local fixed directory for the library, database, artwork and preparation cache. Keep enough free space for preparation and retained media.
+KiddOS Media Manager is a desktop companion for managing shared entertainment and an arbitrary number of KiddOS handhelds. Arch Linux is the Christmas development and deployment platform. Windows remains a first-class future target for the same Python/PySide6 application core; Windows packaging and physical acceptance are deferred until after Christmas. On first run select a local fixed directory for the library, database, artwork and preparation cache. Keep enough free space for preparation and retained media.
 
 ## Arch Linux development
 
@@ -21,7 +21,7 @@ Launch the manager with a local library directory:
 PYTHONPATH=desktop build/phase5-arch/venv/bin/python desktop/main.py --library "$HOME/KiddOS-Media-Library"
 ```
 
-FFmpeg and FFprobe are discovered from `PATH`. The application uses software encoding when a supported hardware encoder is unavailable. To run the GUI smoke check without a display server, provide a disposable library directory and select Qt's offscreen platform:
+FFmpeg and FFprobe are discovered independently from `PATH` or from the adjacent packaged binaries. Media preparation uses software encoding, so it does not depend on a particular GPU or operating system. To run the GUI smoke check without a display server, provide a disposable library directory and select Qt's offscreen platform:
 
 ```sh
 QT_QPA_PLATFORM=offscreen PYTHONPATH=desktop build/phase5-arch/venv/bin/python desktop/main.py --library /tmp/kiddos-media-manager-smoke --smoke
@@ -35,6 +35,10 @@ QT_QPA_PLATFORM=offscreen PYTHONPATH=desktop KIDDOS_TEST_FFMPEG="$(command -v ff
 ```
 
 `desktop/tests/test_gui_widgets.py` drives actual Qt controls against an isolated temporary library and disposable regular-file-backed directories. It covers first launch, device registration and lifecycle, six-device layout, media import/preparation and category editing, card identity selection, preview, and synchronization. It does not claim exFAT semantics. The optional service and GUI exFAT suites described below require a disposable loop mount backed by the explicitly supplied image. The offscreen GUI tests verify behavior and rendered widgets, while screenshots are reviewed separately. The Windows package and storage adapter still require Windows x64 acceptance. On Linux, removable volumes are discovered read-only and identified by stable device properties as well as the GAMES filesystem identity. Never target a physical block device in a test; provisioning tests use assignment-owned regular files.
+
+Artwork and mounted-share regression results, including the skips in the latest
+run and exact physical-acceptance limits, are in the [artwork/network acceptance
+report](../docs/overnight/2026-12-08-artwork-network-acceptance.md).
 
 Run the direct Qt widget acceptance tests with:
 
@@ -54,10 +58,50 @@ and no entertainment. Import can happen before adding a handheld; a device can
 also be registered before importing media.
 
 1. Insert a compatible KiddOS card. The Overview offers a guided registration; previously registered cards are recognized by their saved device profile and card identity. Name the profile and optionally choose an accent. Device names are editable labels; renaming does not change the card identity or collection.
-2. Add entertainment in **Shared Library**. Import the source once, edit its title or artwork, and choose which handhelds use it. Movies, tracks and episodes are prepared in the background using the compatible default profile. For music, import tracks and create a playlist; for TV, import episodes and create a season. Use **Edit order** to set playlist or episode order.
+2. Add entertainment in **Shared Library**. Import the source once, edit its title or artwork, and choose which handhelds use it. Movies, tracks and episodes are prepared in the background using the compatible default profile. For music, import tracks and create a playlist; for TV, import episodes and create a season. Standard folder names such as `Show Name/Season 01` prefill editable show and season details. Use **Edit order** to set playlist or episode order.
 3. Open a device from **My Devices**. Its dashboard shows Games, Movies, Music and TV Shows, with counts, featured items, connection state, free storage and sync status. Add content from the shared library, remove only that device's assignment, or choose a featured item.
 4. Select **Sync** on the device dashboard. KiddOS checks the registered card, shows planned additions, updates, removals and available space, then confirms before applying changes. If interrupted, reconnect the same card and use the recovery action. A cancelled transfer keeps its recovery record.
 5. After a verified sync, select **Safely remove card** on Linux and wait for the operating system confirmation. On Windows, use **Safely Remove Hardware**. Reader power-off is reported only when the system confirms it.
+
+### Network source media
+
+Use **Import files** or the season/playlist folder workflow to select sources
+from an SMB/CIFS share mounted in Linux. On Windows, the native file picker
+accepts UNC locations such as `\\media-pc\Movies\Film.mkv` and mapped drives.
+Media Manager stores the selected source path in the library and reads it in
+place; it does not copy or modify the original source. Prepared outputs and
+artwork are cached under the local library. An unavailable share keeps its
+stored reference, reports that it needs reconnecting, and can be retried after
+the share returns. No SMB client or share credential manager is bundled.
+
+### Automatic artwork
+
+Artwork search starts during individual imports and when a playlist or season
+is completed. It uses exact ROM filename matches from Libretro's thumbnail
+repository, Openverse's openly licensed image search, MusicBrainz/Cover Art
+Archive release IDs and album tags, and TVmaze show/season metadata. Arcade
+short names are resolved with the optional locally installed MAME metadata
+command; MAME is not a dependency. No provider account, API token, or internet
+connection is required to use the rest of the application.
+
+Confident exact matches are cached automatically. Openverse movie/game results
+and duplicate show, release, or title matches open an artwork-choice dialog
+with previews, creator/license details, **Search again**, and a local image
+fallback. Embedded music covers are used first; a single-album playlist uses
+its album cover, while mixed playlists create a local collage from available
+track covers. Artwork is stored once in the shared local cache and reused by
+all assigned devices. Per-item source credits and license details remain
+visible in the library and are copied to playlist collages where needed.
+
+Openverse requests are limited to a single content import and use its image
+thumbnail endpoint. Its service terms require visible Openverse attribution
+and proper attribution to individual works; Openverse warns that reported
+licenses can be inaccurate, so review the result before using it outside a
+personal library. Libretro assets have per-image rights; TVmaze's metadata is
+CC BY-SA and attributed in **About**; Cover Art Archive images remain subject
+to their owners' rights. The app fetches per-user artwork only and does not
+bundle provider images. Provider searches use only names, years, and local
+MusicBrainz tags, never source media. See the [provider assessment](../docs/desktop-artwork-and-network-sources.md).
 
 To replace a card, open that device's sync page and choose **Replace card**.
 This explicit operation retains the previous card registration and manifest in
@@ -68,8 +112,11 @@ restored in Settings; it does not erase the card or delete shared entertainment.
 ### Existing library migration and Blue registration retry
 
 The first launch on a schema-version-1 library makes a verified SQLite backup
-beside the database (`library.sqlite3.pre-v2-*.bak`) before a transactional
-migration. Existing profiles inferred from prior device-key records, card
+beside the database (`library.sqlite3.pre-v2-*.bak`) before the transactional
+dynamic-device migration, then a second verified backup
+(`library.sqlite3.pre-v3-*.bak`) before the artwork/source metadata migration.
+A schema-version-2 library receives the pre-v3 backup before that migration.
+Existing profiles inferred from prior device-key records, card
 identity reservations, accepted manifests, collections, featured picks,
 activity, preferences, and pending synchronization recovery are retained. A
 failed migration rolls back and leaves the original schema available. No
@@ -83,7 +130,7 @@ migrated Blue profile. If the UI says registration needs finishing, choose
 identity to the existing empty KiddOS control directory; it does not create a
 new marker manually or format the card. Stop if the UI reports another device,
 a duplicate identity, or an ambiguous card. Preserve the migrated database and
-its pre-v2 backup for review.
+its pre-v2 and pre-v3 backups for review.
 
 Linux card publication uses `renameat2(RENAME_NOREPLACE)`: it atomically moves
 the staged file while refusing an existing destination, without requiring
@@ -224,14 +271,11 @@ interrupted, keep the card out of the handheld, inspect the retained
 with a trusted host disk utility, then rerun from the beginning. This operation
 has no on-card resume mode.
 
-Artwork lookup is offline by default. To opt into TMDB movie and show posters,
-launch with a personal API read token available as the process environment
-variable KIDDOS_TMDB_TOKEN. This sends only the requested title and year.
-Multiple matches, unavailable service, missing years and missing posters fall
-back to manual artwork. No token is retained in the library.
-Set KIDDOS_PUBLIC_ART=1 to opt into Libretro box art for identifiable
-cartridge filenames and Cover Art Archive lookup for tracks with a tagged
-MusicBrainz release ID. These lookups send only the public artwork key.
+Artwork search is automatic when online and locally cached artwork remains
+available offline. Network or match failures leave the item usable in the
+library and offer a local artwork choice or a later search retry. Search and
+cache behavior, provider coverage, attribution, and current limitations are
+documented in the [artwork/provider assessment](../docs/desktop-artwork-and-network-sources.md).
 
 ## Build and test
 

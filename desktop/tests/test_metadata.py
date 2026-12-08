@@ -2,10 +2,19 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from kiddos_manager.metadata import boxart_url, local_title, matching_poster, release_cover_url
+from kiddos_manager.metadata import (boxart_url, infer_season_details, local_title,
+                                     matching_poster, release_cover_url)
 
 
 class MetadataTests(unittest.TestCase):
+    def test_season_name_inference_uses_folder_and_parent_defaults(self):
+        self.assertEqual(infer_season_details(Path("/share/TV/Friends Season 01")),
+                         ("Friends", 1))
+        self.assertEqual(infer_season_details(Path("/share/TV/Friends/Season 2")),
+                         ("Friends", 2))
+        self.assertEqual(infer_season_details(Path("/share/TV/Bluey.S03")),
+                         ("Bluey", 3))
+
     def test_local_nfo_and_unsafe_markup(self):
         with TemporaryDirectory() as temporary:
             source = Path(temporary) / "original.mp4"

@@ -5,6 +5,7 @@ import sqlite3
 from tempfile import TemporaryDirectory
 from uuid import UUID, uuid4
 import unittest
+from unittest.mock import patch
 
 from kiddos_manager.library import Library
 
@@ -40,6 +41,45 @@ PRAGMA user_version=1;
 
 
 class DeviceMigrationTests(unittest.TestCase):
+    def test_backup_flush_skips_unavailable_windows_directory_fsync(self):
+        with TemporaryDirectory() as temporary:
+            backup = Path(temporary) / "verified.bak"
+            backup.write_bytes(b"safe fixture")
+            with patch("kiddos_manager.library.os.name", "nt"), \
+                    patch("kiddos_manager.library.os.fsync") as flush, \
+                    patch("kiddos_manager.library.os.open") as open_directory:
+                Library._sync_backup(backup)
+            flush.assert_called_once()
+            open_directory.assert_not_called()
+
+    def test_v2_upgrade_keeps_items_and_creates_reusable_artwork_caches(self):
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary) / "library"
+            root.mkdir()
+            database = sqlite3.connect(root / "library.sqlite3")
+            database.executescript("""
+                CREATE TABLE item(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL,
+                                  source TEXT, artwork TEXT, artwork_name TEXT);
+                INSERT INTO item(id,kind,title,source) VALUES (7,'track','Song','/network/Music/Song.flac');
+                PRAGMA user_version=2;
+            """)
+            database.commit()
+            database.close()
+
+            library = Library(root)
+
+            row = library.item(7)
+            self.assertEqual(row["source"], "/network/Music/Song.flac")
+            self.assertIsNone(row["album_mbid"])
+            self.assertEqual(library.rows("PRAGMA user_version")[0][0], 3)
+            self.assertTrue(list(root.glob("library.sqlite3.pre-v3-*.bak")))
+            connection = sqlite3.connect(library.db)
+            try:
+                self.assertTrue(library._has_table(connection, "artwork_cache"))
+                self.assertTrue(library._has_table(connection, "acquired_art"))
+            finally:
+                connection.close()
+
     def make_v1(self, root, *, empty=False):
         db_path = root / "library.sqlite3"
         db = sqlite3.connect(db_path)
@@ -74,7 +114,7 @@ class DeviceMigrationTests(unittest.TestCase):
 
             library = Library(root)
 
-            self.assertEqual(library.rows("PRAGMA user_version")[0][0], 2)
+            self.assertEqual(library.rows("PRAGMA user_version")[0][0], 3)
             self.assertEqual([row["name"] for row in library.devices()], ["Blue", "Green", "Purple"])
             blue = next(row for row in library.devices() if row["name"] == "Blue")
             UUID(blue["id"])
@@ -111,7 +151,7 @@ class DeviceMigrationTests(unittest.TestCase):
             self.assertEqual(len(list(old.glob("library.sqlite3.pre-v2-*.bak"))), 1)
             fresh = Library(root / "fresh")
             self.assertEqual(fresh.devices(), [])
-            self.assertEqual(fresh.rows("PRAGMA user_version")[0][0], 2)
+            self.assertEqual(fresh.rows("PRAGMA user_version")[0][0], 3)
 
     def test_failed_migration_rolls_back_live_schema_and_keeps_verified_backup(self):
         with TemporaryDirectory() as temporary:
