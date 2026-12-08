@@ -847,9 +847,9 @@ def prepare_filesystems(rootfs: Path, storage: Path, games: Path,
     protected_shadow = storage / ".cache/shadow"
     if not protected_shadow.is_file() or stat.S_IMODE(protected_shadow.stat().st_mode) != 0:
         raise ValueError("protected STORAGE shadow default must be a mode-0000 regular file")
-    shadow_contents = protected_shadow.read_bytes()
     protected_shadow.chmod(0o400)
     try:
+        shadow_contents = protected_shadow.read_bytes()
         run([
             "fakeroot", "-i", state, "--", "mkfs.ext4", "-F", "-q",
             "-b", "4096", "-L", STORAGE_LABEL, "-U", STORAGE_UUID,
