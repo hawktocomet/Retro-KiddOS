@@ -156,6 +156,8 @@ def test_units() -> None:
     require("/usr/bin/findmnt" not in (SCRIPT.read_text() +
             (ROOT / "tools/release-image/system/kiddos-journal-storage.py").read_text()),
             "diagnostics still depend on findmnt, which is absent from the shipped system")
+    require('"mount status": "describe_mount("' in builder,
+            "assembled diagnostics validation does not match the mount-status implementation")
     require("After=multi-user.target kiddos-runtime-integrity.service connman.service" in recovery and
             "ExecStart=/usr/libexec/kiddos-offline-network-recovery" in recovery and
             "kiddos-offline-network-recovery.service" in builder,

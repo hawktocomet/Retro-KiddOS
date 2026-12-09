@@ -1576,7 +1576,7 @@ def validate_assembled_diagnostics(system_root: Path, storage_final: Path) -> li
     expected_state = {
         "failed units and jobs": "--failed",
         "pending startup jobs": "list-jobs",
-        "mount status": "--mountpoint",
+        "mount status": "describe_mount(",
         "hardware readiness": "power_supply",
         "network and audio readiness": "asound-cards",
         "recent journal records": "journalctl",
@@ -1623,8 +1623,11 @@ def build_runtime_inventory_test(rootfs: Path, scratch: Path) -> None:
 def write_manifest(out: Path, image: Path, compressed: Path,
                    games_template: Path,
                    hashes: dict[str, str], inventory: dict[str, object],
-                   scratch: Path) -> None:
-    source_commit = run(["git", "-C", ROOT, "rev-parse", "HEAD"], capture=True).strip()
+                   scratch: Path, source_commit: str | None = None,
+                   validation_commit: str | None = None) -> None:
+    current_commit = run(["git", "-C", ROOT, "rev-parse", "HEAD"], capture=True).strip()
+    source_commit = source_commit or current_commit
+    validation_commit = validation_commit or current_commit
     branch = run(["git", "-C", ROOT, "branch", "--show-current"], capture=True).strip()
     input_hashes = {
         "stock": sha256(STOCK), "dtb": sha256(DTB), "aircrack": sha256(AIRCRACK),
@@ -1637,6 +1640,7 @@ def write_manifest(out: Path, image: Path, compressed: Path,
         "product=KiddOS-owned-boot 2026-12-07",
         f"branch={branch}",
         f"commit={source_commit}",
+        f"validation_commit={validation_commit}",
         f"image={image.name}",
         f"image_bytes={image.stat().st_size}",
         f"image_sha256={hashes['image']}",
