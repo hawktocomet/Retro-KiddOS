@@ -169,6 +169,14 @@ def command_finish(args: argparse.Namespace) -> None:
         raise RuntimeError("failed scratch retention cannot be negative")
     root = Path(args.root)
     candidate, marker = owned_scratch(Path(args.path), root)
+    if args.state == "recovered":
+        if marker.get("state") != "failed":
+            raise RuntimeError(f"only failed scratch can be marked recovered: {candidate}")
+        marker["state"] = "recovered"
+        (candidate / MARKER).write_text(json.dumps(marker) + "\n")
+        os.chmod(candidate / MARKER, 0o600)
+        print(f"Preserved recovered generated scratch: {candidate}")
+        return
     if marker.get("state") != "running":
         raise RuntimeError(f"scratch is not an active build: {candidate}")
     if args.state == "success":
@@ -206,7 +214,7 @@ def main() -> int:
     finish = subparsers.add_parser("finish")
     finish.add_argument("--root", required=True, type=Path)
     finish.add_argument("--path", required=True, type=Path)
-    finish.add_argument("--state", choices=("success", "failed"), required=True)
+    finish.add_argument("--state", choices=("success", "failed", "recovered"), required=True)
     finish.add_argument("--keep", type=int, default=3)
     finish.set_defaults(func=command_finish)
 

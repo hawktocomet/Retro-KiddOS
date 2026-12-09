@@ -103,6 +103,25 @@ class BuildSafetyTests(unittest.TestCase):
             self.assertEqual(len([p for p in root.iterdir()
                                  if p.is_dir() and (p / build_safety.MARKER).exists()]), 3)
 
+    def test_recovered_build_scratch_is_preserved_from_failed_pruning(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "scratch"
+            with contextlib.redirect_stdout(io.StringIO()):
+                build_safety.command_create(Namespace(root=root, run_id="run-recovered"))
+            run = root / "run-recovered"
+            (run / "work").mkdir()
+            (run / "work" / "assembled.img").write_bytes(b"keep for evidence")
+            with contextlib.redirect_stdout(io.StringIO()):
+                build_safety.command_finish(Namespace(
+                    root=root, path=run, state="failed", keep=3))
+                build_safety.command_finish(Namespace(
+                    root=root, path=run, state="recovered", keep=3))
+            marker = json.loads((run / build_safety.MARKER).read_text())
+            self.assertEqual(marker["state"], "recovered")
+            self.assertEqual(
+                build_safety.prune_failed(root, keep=0), [])
+            self.assertTrue((run / "work/assembled.img").is_file())
+
     def test_recovery_marks_interrupted_runs_failed_and_bounds_retention(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "scratch"
