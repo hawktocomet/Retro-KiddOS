@@ -147,3 +147,15 @@ artwork/layout, startup and resume fading, pause/resume, seek and held-seek
 visibility, progress updates, and video behavior alongside the existing volume
 and brightness controls. The video UI deployment and passive service/storage
 checks do not replace these physical checks.
+
+## December 9 MPV launch-option correction
+
+Owner testing found a launch regression in both Movies and TV: the installed
+MPV 0.35.0-UNKNOWN does not support `--sub-fonts-dir`. The option was removed;
+the KiddOS Cabin OSD/ASS typography declaration remains, with no dependency on
+the EmulationStation theme directory. The complete shared Movie and TV launch
+vectors pass host assertions and a comparison against Blue's actual MPV option
+table. Actual Movie and TV sample media both initialized SDL video output and
+H.264 decoding on Blue. The corrected executable is deployed with rollback
+preserved. Overlay interaction, Y-button cycling and the rest of the physical
+acceptance checklist remain pending.

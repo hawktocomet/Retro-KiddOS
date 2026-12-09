@@ -361,7 +361,7 @@ tooling was validated without building another OS image.
 
 ### Focused validation and device deployment
 
-- All 30 `device/working-ui/tests/run-*.sh` frontend runners passed.
+- All 31 `device/working-ui/tests/run-*.sh` frontend runners passed.
 - Release configuration, RetroArch input, journal startup, factory diagnostics,
   factory audit, safe-removal outcomes, development package, Wi-Fi recovery
   and 7 build-safety tests passed. `git diff --check` and changed shell syntax
@@ -424,3 +424,40 @@ The owner can evaluate the new build freely and return consolidated results:
 
 All these new-build physical checks remain pending. Do not generate candidate-v4
 or reflash a card before the owner approves physical testing.
+
+## Follow-up: MPV command-line regression correction — December 9, 2026
+
+Owner physical testing found that both Movies and TV returned Home because
+packaged MPV 0.35.0-UNKNOWN does not implement `--sub-fonts-dir`. Its exact
+installed binary SHA-256 is
+`eeb13262068bed5552abbfcf0279e3c3ed19c16e654966701b53b10c9dc6713a`. The
+unsupported argument was removed. `--osd-font=Cabin` and the overlay's Cabin
+ASS face remain; playback no longer references EmulationStation theme paths.
+
+Movie and TV now use complete argument vectors from
+`device/working-ui/services/MpvLaunchArguments.hpp`. The host test asserts both
+full vectors and rejects theme-directory font options. The target compatibility
+check compared all 42 generated option names against Blue's actual MPV option
+table. On Blue, the actual movie and TV sample paths then initialized MPV's SDL
+video output and H.264 decoding (`VO: [sdl] 640x360 yuv420p`) using those
+production-generated vectors. The bounded checks were muted, used temporary
+resume paths, stopped the test players and restored KiddOS Home; no resume,
+episode progress or content configuration was changed.
+
+The corrected ARM64 executable is 934,056 bytes, SHA-256
+`66f27f6af21b25ee73941e1bdbc1a1fe0880c1cd1053e2b345a27618dfb1d7e0`. It was
+deployed with the targeted UI procedure. Final passive SSH verification showed
+that hash installed, all five core services active, no failed units, both
+storage mounts healthy and no MPV process left running.
+The source and target regression checks are committed and pushed as
+`5263f3d90d7fdd6074ac31ccf18352ab8903d83c` on
+`stabilization/wifi-ssh-recovery-2026-12-08`.
+
+The executable present before this fix is retained at
+`/storage/roms/.kiddos/kiddos-ui.pre-stabilization-20261209-151838-42538`
+(SHA-256 `940408aaaaafd8a168494ac5bf0e6bf79349b8b25e3871fa12aa76f43c2b7d04`).
+The original known-working rollback remains at
+`/storage/roms/.kiddos/kiddos-ui.pre-stabilization-20261209-142706-36349`
+(SHA-256 `e88c5b7ea09c1e0d5510163e3fc68738ec13aaaefa010ec133bdc7dc4cacddd5`).
+Use the same rollback command above with the desired backup path. Physical
+overlay interaction and presentation cycling remain owner acceptance checks.
