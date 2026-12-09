@@ -220,3 +220,207 @@ The pre-existing untracked `--help/` path remains untouched.
 Report corrected-candidate physical acceptance only after these checks are
 performed on that candidate. Until then it remains a host-validated,
 physically unaccepted release candidate.
+
+## Final handheld stabilization addendum — December 9, 2026
+
+This addendum records the follow-up stabilization work after the original
+handoff above. It supersedes its earlier Blue SSH-denied and 24 GiB free-space
+notes for the current working state. The original Christmas release worktree
+remains clean and unchanged. The current branch remains
+`stabilization/wifi-ssh-recovery-2026-12-08`; the pre-existing untracked
+`--help/` user artifact was not touched.
+
+Source commits in this handoff:
+
+- `75f066f7fd44d019b8f4845af1f60838b8f94778` — shared video overlay,
+  presentation cycling, previews and targeted Blue UI deployment.
+- `e4b5a84b83a4c6ca1052695df2151bc09f494ece` — effective RetroArch defaults,
+  journal mounted-device identity validation and card-provisioner outcomes.
+- Development provisioning and this final report are committed separately.
+
+### Handheld gaming presentation
+
+- The factory now sets `video_font_enable = "false"` and
+  `video_shader_enable = "true"`, while preserving the approved
+  `handheld-lcd.glslp` preset and nearest-filtered `lcd1x.glsl` shader.
+- It provisions Gambatte's global core option and the more-specific
+  `config/Gambatte/Gambatte.opt` override as
+  `gambatte_gb_colorization = "GBC"`, preserving other core options. It
+  validates both effective STORAGE values, the absence of GB/GBC platform
+  profile overrides, and GameLauncher configuration arguments. This preserves
+  native GBC colors while applying compatibility color to original GB titles.
+- Blue's effective state was inspected before deployment: the base config
+  disables RetroArch text and enables shaders; its active Gambatte per-core
+  override is `GBC`, although the unused global Gambatte option remains
+  disabled. No device configuration was modified during the targeted UI
+  deployment. Owner physical checks of GB/GBC colors, LCD grid and notification
+  absence remain pending for this source update.
+
+### Shared movie and TV video overlay
+
+- Movies and TV now use `MpvVideoOverlay`, rendered through MPV IPC over the
+  already-running MPV SDL video output. It displays title, artwork, episode
+  information, progress/time, pause state, Fit/Stretch/Crop mode and existing
+  controller hints. It uses the music player's Cabin typography, blue accent
+  and translucent lower panel.
+- Video presentation starts at Fit and Y cycles Fit → Stretch → Crop → Fit.
+  Each mode explicitly sets both `video-aspect-override` and `panscan`. The
+  transition only adds/removes MPV OSD overlays; it does not alter the video
+  viewport. The TV forced-square startup option and MPV's generic seek bar are
+  removed. Existing audio guard, resume flags, episode tracking, hardware
+  notices and controller actions remain in the launchers.
+- The overlay uses a three-second idle timeout and 250 ms opacity transition.
+  Pause and held seeking keep it visible; release restarts the timeout. Artwork
+  updates use short-lived, mode-0600 bitmap files retained until MPV
+  acknowledges each IPC command, then removed. One multiline ASS overlay
+  replaces repeated per-element IPC updates. MPV's documentation recommends
+  multiline ASS data over multiple overlays for this use
+  ([MPV IPC overlay commands](https://github.com/mpv-player/mpv/blob/v0.35.0/DOCS/man/input.rst)).
+- On Blue, the packaged MPV is 0.35.0-UNKNOWN, SHA-256
+  `eeb13262068bed5552abbfcf0279e3c3ed19c16e654966701b53b10c9dc6713a`. Its
+  compiled output list includes SDL. A headless instance of that exact binary
+  accepted and returned Fit, Stretch and Crop property values and accepted
+  multiline `osd-overlay` update/removal commands. The probe used `vo=null`
+  and no audio, so it did not compete with KiddOS SDL or disturb Home. Actual
+  handheld playback appearance and Y-button behavior remain owner acceptance
+  items.
+- Actual renderer previews were regenerated at 720×720 from
+  `renderVideoOverlayAss()` and the existing Totoro and Pokémon sample artwork.
+  They are at
+  `~/Projects/Retro-Pixel-Pocket/Build-Workspace/build/video-overlay-previews/movie.png`
+  and `~/Projects/Retro-Pixel-Pocket/Build-Workspace/build/video-overlay-previews/tv.png`.
+  The preview package and copyrighted source media are outside Git.
+
+### Journal storage and compact-card provisioner
+
+- Blue's current boot journal shows the original persistent-journal UUID
+  resolution failure at 17:17 and a successful manual start at 17:22. Current
+  mountinfo reports `/storage` as ext4 from `/dev/mmcblk0p2`, major:minor
+  `179:2`; the service is active with no failed systemd units. The early
+  failure's root cause is still unconfirmed.
+- The factory helper now checks mountinfo's major:minor against the actual
+  mounted block node, then verifies ext4 magic and UUID from that device's
+  superblock. This retains strict STORAGE identity validation without relying
+  on early `/dev/disk/by-uuid` link timing. Journal startup remains best effort
+  and does not become a Home dependency. The focused test covers matching and
+  mismatching device identity and superblock UUID.
+- The Linux provisioner keeps whole-device identity, layout and unmount checks,
+  flushes writes, and performs complete readback verification. It distinguishes
+  write and verification failures, verified USB safe removal, and verified
+  native MMC removal requiring owner action. USB still requires successful
+  power-off. The native MMC exception is limited to the reader that rejects
+  `udisksctl power-off`. The test suite covers these result states; no card was
+  written or physically provisioned in this phase.
+
+### Christmas release parity audit
+
+The original `release/christmas-2026` worktree was clean before and after this
+read-only comparison. Of 196 files under `device/working-ui` in the Christmas
+worktree, 183 are byte-identical; the 13 changes and 10 additions are confined
+to game progress/diagnostics, movie resume preparation, shared video overlay,
+presentation input, and tests/deployment helpers. No Christmas UI files were
+missing from the current tree.
+
+| Area | Audit result |
+| --- | --- |
+| Home and Parent Center | Source and screens unchanged. |
+| Game launch, save and resume | Existing ROM/core/profile behavior is retained; the progress store now resolves validated state paths and better reports missing prerequisites. Focused launch/progress suites pass. |
+| Movie playback and resume | SDL VO, `kiddos_guard`, watch-later flags and controller actions remain. Startup now prepares the resume directory; host synthetic resume test passes. |
+| TV playback and episode progress | Playlist/episode progress flow and controller actions remain; the old forced-square option is removed. |
+| Music and playlists | Music UI, catalog, controls and playback source are byte-identical to the Christmas worktree; all current music-related frontend runners pass. |
+| Controller, volume and brightness | Existing shared hardware/control implementation is unchanged. The only new input is the requested video-only BTN_NORTH press cycle. |
+| Wi-Fi, SSH and startup | Factory startup intentionally uses the KiddOS target/services and recovery/health policy introduced by the migration. Wi-Fi defaults off, SSH host keys are generated on-device, and no credentials are embedded. Current Blue core services and storage passed passive health checks; reboot/reconnect remains untested. |
+| Runtime assets/dependencies | The video overlay uses already-linked SDL_image and Cabin. The factory runtime inventory and build tests cover the required KiddOS assets and libraries; no new package dependency was introduced. |
+| Multiplayer | Deliberately excluded; no multiplayer functionality was restored. |
+
+No unintended source regression was identified in the audited areas. This is a
+source/configuration parity result, not a full-release or physical acceptance
+claim.
+
+### Private development provisioning package
+
+The optional package is at
+`~/Projects/Retro-Pixel-Pocket/Build-Workspace/build/development-provisioning-20261209-runtime-pinned/`.
+It has separate `development-GAMES/` and `development-STORAGE/` trees, nine
+existing private sample files, and seed files assigning Games, Movies, Music
+and TV Shows to their four featured Home slots. It contains no OS image. Its
+manifest pins the exact content-free release image digest
+`c29d182b045911c415d630915fac69e2317298b376eb00eecbb9e299027a668d` and GAMES
+template digest `29dc226802c8805b39d46eaa1c37e06cd91fc40ae84aa29ce018bfe2b4a2504f`.
+It also pins the release runtime inventory digest
+`30e2af0e0630a240f65638d890796d6f347f43ada7e35a162ea0f192991bda2b` and
+validates that the eight required GAMES runtime paths are present in that
+inventory. The README instructs developers to provision the exact pinned
+release image first, then overlay the separate development GAMES and STORAGE
+seed trees. Manifest flags confirm `os_payload_included=false`,
+`private_media_in_release=false` and `credentials_included=false`. Tests verify
+the release image remains unchanged and reject missing runtime entries. All
+nine sample files and two seeds pass package checksum validation. The package,
+ROM and media are untracked external artifacts and must remain private. The
+tooling was validated without building another OS image.
+
+### Focused validation and device deployment
+
+- All 30 `device/working-ui/tests/run-*.sh` frontend runners passed.
+- Release configuration, RetroArch input, journal startup, factory diagnostics,
+  factory audit, safe-removal outcomes, development package, Wi-Fi recovery
+  and 7 build-safety tests passed. `git diff --check` and changed shell syntax
+  checks passed.
+- The UI cross-compiled for ARM64 with `-Wall -Wextra -Werror`; final binary
+  SHA-256 is `940408aaaaafd8a168494ac5bf0e6bf79349b8b25e3871fa12aa76f43c2b7d04`
+  (933,704 bytes). No full factory image or candidate-v4 was built.
+- The initial SFTP transfer attempt created only a zero-byte staging file and
+  did not change the installed executable; that temporary file was removed.
+  The deployment helper was changed to stream the executable through the
+  authenticated SSH session. Deployment completed on Blue at 14:27, verified
+  the installed SHA-256 above, restarted only `kiddos-home.service`, and passed
+  service and storage mount health checks. Blue remains at normal Home.
+- The exact pre-deployment executable remains at
+  `/storage/roms/.kiddos/kiddos-ui.pre-stabilization-20261209-142706-36349`.
+  Its original SHA-256 is
+  `e88c5b7ea09c1e0d5510163e3fc68738ec13aaaefa010ec133bdc7dc4cacddd5`.
+  To restore it if the owner reports a regression:
+
+  ```sh
+  KIDDOS_DEVICE=kiddos-blue
+  ssh "$KIDDOS_DEVICE" 'set -eu; systemctl stop kiddos-home.service; cp -p /storage/roms/.kiddos/kiddos-ui.pre-stabilization-20261209-142706-36349 /storage/roms/.kiddos/kiddos-ui; sync; systemctl start kiddos-home.service; sleep 3; systemctl is-active kiddos-home.service; sha256sum /storage/roms/.kiddos/kiddos-ui'
+  ```
+
+  Confirm the restored hash matches the original value before concluding
+  rollback. No device configuration files were changed.
+- Deployment scope is only
+  `/storage/roms/.kiddos/kiddos-ui`; there is no device configuration change.
+  SSH, Home, hardware, ConnMan, storage mounts and free space are checked before
+  and after. The existing executable is retained at the reported rollback
+  path. No reboot, playback, physical SD operation, original-card access or
+  Purple/Green access occurred.
+- A separate read-only post-deployment check confirmed all five services
+  (`kiddos-home`, `kiddos-hardware`, ConnMan, SSH and journal storage) active,
+  zero failed units, both filesystems mounted, installed and backup hashes
+  matching the expected values, and 4.3 GiB free on GAMES.
+- A later deploy preflight briefly returned `No route to host` before issuing
+  any device command. After reachability returned, a read-only SSH check
+  reconfirmed the installed UI SHA-256 above, all five services active, zero
+  failed units, and both storage mounts healthy. No device file was changed by
+  the failed preflight; the deployed binary already matches the final source.
+- Host free space at final validation was 41 GiB, above the 15 GiB floor.
+  Original release candidates and build artifacts were preserved.
+
+### Physical acceptance gate
+
+After deployment health and checksum verification, leave Blue at normal Home.
+The owner can evaluate the new build freely and return consolidated results:
+
+- GB compatibility color, native GBC colors, LCD grid and no RetroArch text
+  notifications.
+- Game save/resume and the existing assistance, controls and exit behavior.
+- Movie and TV Y-button Fit → Stretch → Crop → Fit; overlay art/layout, startup
+  and resume fade, pause/resume, elapsed/progress updates, single seek and
+  held seeking while playing and paused.
+- Movie timestamp resume, TV episode progress and episode transitions.
+- Music playback/playlist behavior and existing video volume/brightness.
+- Reboot and wireless reconnection, if included in the owner's acceptance
+  session.
+
+All these new-build physical checks remain pending. Do not generate candidate-v4
+or reflash a card before the owner approves physical testing.
