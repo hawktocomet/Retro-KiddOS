@@ -2,6 +2,9 @@
 // Copyright (C) 2026 hawktocomet
 
 #include "VideoPlaybackOverlay.hpp"
+#include "ThemeSettingsStore.hpp"
+
+#include "../ui/ThemePalette.hpp"
 
 #include <SDL.h>
 #include <SDL_image.h>
@@ -27,6 +30,9 @@ namespace {
 
 constexpr int ASS_OVERLAY_ID = 1;
 constexpr int ARTWORK_OVERLAY_ID = 61;
+constexpr int PRESENTATION_ICON_OVERLAY_ID = 62;
+constexpr const char* PRESENTATION_ICON_PATH =
+    "/storage/roms/.kiddos-ui-assets/arrows-move.png";
 constexpr int PROPERTY_PAUSE = 17;
 constexpr int PROPERTY_TIME = 18;
 constexpr int PROPERTY_DURATION = 19;
@@ -178,11 +184,109 @@ bool parseFiniteNumber(const std::string& value, double& result) {
     return true;
 }
 
+bool roundedRectangleContains(double px, double py, int width, int height,
+                              int radius) {
+    const double cx = std::clamp(px, static_cast<double>(radius),
+                                 static_cast<double>(width - radius));
+    const double cy = std::clamp(py, static_cast<double>(radius),
+                                 static_cast<double>(height - radius));
+    const double dx = px - cx;
+    const double dy = py - cy;
+    return dx * dx + dy * dy <= static_cast<double>(radius * radius);
+}
+
+void fillRoundedSurface(SDL_Surface* surface, SDL_Color color, int radius) {
+    if (!surface) return;
+    if (SDL_MUSTLOCK(surface) && SDL_LockSurface(surface) != 0) return;
+    auto* pixels = static_cast<unsigned char*>(surface->pixels);
+    constexpr int samples = 4;
+    for (int y = 0; y < surface->h; ++y) {
+        auto* row = reinterpret_cast<Uint32*>(pixels +
+            static_cast<std::size_t>(y) * surface->pitch);
+        for (int x = 0; x < surface->w; ++x) {
+            int covered = 0;
+            for (int sy = 0; sy < samples; ++sy) {
+                for (int sx = 0; sx < samples; ++sx) {
+                    if (roundedRectangleContains(
+                            x + (sx + 0.5) / samples,
+                            y + (sy + 0.5) / samples,
+                            surface->w, surface->h, radius))
+                        ++covered;
+                }
+            }
+            if (covered == 0) {
+                row[x] = SDL_MapRGBA(surface->format, 0, 0, 0, 0);
+            } else {
+                const Uint8 alpha = static_cast<Uint8>(
+                    (covered * 255 + (samples * samples) / 2) /
+                    (samples * samples));
+                row[x] = SDL_MapRGBA(surface->format, color.r, color.g,
+                                     color.b, alpha);
+            }
+        }
+    }
+    if (SDL_MUSTLOCK(surface)) SDL_UnlockSurface(surface);
+}
+
+void clipSurfaceToRoundedRectangle(SDL_Surface* surface, int radius) {
+    if (!surface) return;
+    if (SDL_MUSTLOCK(surface) && SDL_LockSurface(surface) != 0) return;
+    auto* pixels = static_cast<unsigned char*>(surface->pixels);
+    constexpr int samples = 4;
+    for (int y = 0; y < surface->h; ++y) {
+        auto* row = reinterpret_cast<Uint32*>(pixels +
+            static_cast<std::size_t>(y) * surface->pitch);
+        for (int x = 0; x < surface->w; ++x) {
+            int covered = 0;
+            for (int sy = 0; sy < samples; ++sy) {
+                for (int sx = 0; sx < samples; ++sx) {
+                    if (roundedRectangleContains(
+                            x + (sx + 0.5) / samples,
+                            y + (sy + 0.5) / samples,
+                            surface->w, surface->h, radius))
+                        ++covered;
+                }
+            }
+            Uint8 r = 0, g = 0, b = 0, alpha = 0;
+            SDL_GetRGBA(row[x], surface->format, &r, &g, &b, &alpha);
+            alpha = static_cast<Uint8>(
+                (static_cast<unsigned>(alpha) * covered + 8) / 16);
+            row[x] = SDL_MapRGBA(surface->format, r, g, b, alpha);
+        }
+    }
+    if (SDL_MUSTLOCK(surface)) SDL_UnlockSurface(surface);
+}
+
+std::vector<unsigned char> surfaceBgraPixels(SDL_Surface* surface) {
+    if (!surface || surface->format->format != SDL_PIXELFORMAT_BGRA32)
+        return {};
+    std::vector<unsigned char> pixels(
+        static_cast<std::size_t>(surface->w) * surface->h * 4);
+    if (SDL_MUSTLOCK(surface) && SDL_LockSurface(surface) != 0) return {};
+    const auto* source = static_cast<const unsigned char*>(surface->pixels);
+    for (int y = 0; y < surface->h; ++y) {
+        std::memcpy(pixels.data() +
+            static_cast<std::size_t>(y) * surface->w * 4,
+            source + static_cast<std::size_t>(y) * surface->pitch,
+            static_cast<std::size_t>(surface->w) * 4);
+    }
+    if (SDL_MUSTLOCK(surface)) SDL_UnlockSurface(surface);
+    return pixels;
+}
+
 } // namespace
 
 struct MpvVideoOverlay::Impl {
     explicit Impl(VideoOverlayMetadata metadata) {
         state.metadata = std::move(metadata);
+        int themeIndex = 0;
+        if (!ThemeSettingsStore().loadOrDefault(themeIndex)) {
+            std::fprintf(stderr,
+                "KiddOS: video overlay theme unreadable; using Blue for this playback\n");
+            themeIndex = 0;
+        }
+        state.palette = videoOverlayPaletteFromTheme(
+            kiddosThemePalette(themeIndex));
         visibleUntil = Clock::now() + kVideoOverlayIdleTimeout;
         transitionStart = Clock::now();
         transitionFrom = 0.0;
@@ -190,6 +294,7 @@ struct MpvVideoOverlay::Impl {
         transitionActive = true;
         dirty = true;
         prepareArtwork();
+        preparePresentationIcon();
     }
 
     ~Impl() {
@@ -202,66 +307,119 @@ struct MpvVideoOverlay::Impl {
 
     bool prepareArtwork() {
         artworkPixels.clear();
-        if (state.metadata.artworkPath.empty()) return false;
-        SDL_Surface* source = IMG_Load(state.metadata.artworkPath.c_str());
-        if (!source) {
-            std::fprintf(stderr, "KiddOS: video artwork unavailable: %s\n",
-                         IMG_GetError());
-            return false;
-        }
-        if (source->w <= 0 || source->h <= 0 ||
-            static_cast<std::uint64_t>(source->w) * source->h > 64ULL * 1024 * 1024) {
-            SDL_FreeSurface(source);
-            std::fprintf(stderr, "KiddOS: video artwork dimensions are invalid\n");
-            return false;
-        }
-        SDL_Surface* target = SDL_CreateRGBSurfaceWithFormat(
+        state.artworkAvailable = false;
+        SDL_Surface* card = SDL_CreateRGBSurfaceWithFormat(
             0, kVideoOverlayArtworkWidth, kVideoOverlayArtworkHeight, 32,
             SDL_PIXELFORMAT_BGRA32);
+        if (!card) return false;
+        SDL_Color cardColor{state.palette.panel.r, state.palette.panel.g,
+                            state.palette.panel.b, 255};
+        fillRoundedSurface(card, cardColor, kVideoOverlayArtworkRadius);
+        SDL_SetSurfaceBlendMode(card, SDL_BLENDMODE_BLEND);
+
+        SDL_Surface* source = state.metadata.artworkPath.empty()
+            ? nullptr : IMG_Load(state.metadata.artworkPath.c_str());
+        if (source && (source->w <= 0 || source->h <= 0 ||
+            static_cast<std::uint64_t>(source->w) * source->h >
+                64ULL * 1024 * 1024)) {
+            SDL_FreeSurface(source);
+            source = nullptr;
+            std::fprintf(stderr, "KiddOS: video artwork dimensions are invalid\n");
+        }
+        if (!state.metadata.artworkPath.empty() && !source)
+            std::fprintf(stderr, "KiddOS: video artwork unavailable: %s\n",
+                         IMG_GetError());
+
+        if (source) {
+            constexpr int innerWidth = kVideoOverlayArtworkWidth -
+                2 * kVideoOverlayArtworkPadding;
+            constexpr int innerHeight = kVideoOverlayArtworkHeight -
+                2 * kVideoOverlayArtworkPadding;
+            SDL_Surface* poster = SDL_CreateRGBSurfaceWithFormat(
+                0, innerWidth, innerHeight, 32, SDL_PIXELFORMAT_BGRA32);
+            if (poster) {
+                (void)SDL_FillRect(poster, nullptr,
+                    SDL_MapRGBA(poster->format, 0, 0, 0, 0));
+                const double scale = std::min(
+                    static_cast<double>(innerWidth) / source->w,
+                    static_cast<double>(innerHeight) / source->h);
+                const int width = std::max(1, static_cast<int>(
+                    std::lround(source->w * scale)));
+                const int height = std::max(1, static_cast<int>(
+                    std::lround(source->h * scale)));
+                SDL_Rect destination{(innerWidth - width) / 2,
+                                     (innerHeight - height) / 2,
+                                     width, height};
+                SDL_SetSurfaceBlendMode(source, SDL_BLENDMODE_BLEND);
+                const int scaled = SDL_BlitScaled(
+                    source, nullptr, poster, &destination);
+                SDL_FreeSurface(source);
+                source = nullptr;
+                if (scaled == 0) {
+                    clipSurfaceToRoundedRectangle(poster,
+                                                  kVideoOverlayPosterRadius);
+                    SDL_SetSurfaceBlendMode(poster, SDL_BLENDMODE_BLEND);
+                    SDL_Rect posterPosition{kVideoOverlayArtworkPadding,
+                                            kVideoOverlayArtworkPadding,
+                                            innerWidth, innerHeight};
+                    if (SDL_BlitSurface(poster, nullptr, card,
+                                        &posterPosition) == 0)
+                        state.artworkAvailable = true;
+                }
+                SDL_FreeSurface(poster);
+            } else {
+                SDL_FreeSurface(source);
+            }
+        }
+
+        artworkPixels = surfaceBgraPixels(card);
+        SDL_FreeSurface(card);
+        artworkDirty = !artworkPixels.empty();
+        return state.artworkAvailable;
+    }
+
+    bool preparePresentationIcon() {
+        presentationIconPixels.clear();
+        SDL_Surface* source = IMG_Load(PRESENTATION_ICON_PATH);
+        if (!source) return false;
+        SDL_Surface* target = SDL_CreateRGBSurfaceWithFormat(
+            0, kVideoOverlayPresentationIconWidth,
+            kVideoOverlayPresentationIconHeight, 32, SDL_PIXELFORMAT_BGRA32);
         if (!target) {
             SDL_FreeSurface(source);
             return false;
         }
         (void)SDL_FillRect(target, nullptr,
             SDL_MapRGBA(target->format, 0, 0, 0, 0));
-        const double scale = std::min(
-            static_cast<double>(kVideoOverlayArtworkWidth) / source->w,
-            static_cast<double>(kVideoOverlayArtworkHeight) / source->h);
-        const int width = std::max(1, static_cast<int>(std::lround(source->w * scale)));
-        const int height = std::max(1, static_cast<int>(std::lround(source->h * scale)));
-        SDL_Rect destination{
-            (kVideoOverlayArtworkWidth - width) / 2,
-            (kVideoOverlayArtworkHeight - height) / 2,
-            width, height,
-        };
-        SDL_SetSurfaceBlendMode(source, SDL_BLENDMODE_BLEND);
+        SDL_Rect destination{0, 0, target->w, target->h};
         const int scaled = SDL_BlitScaled(source, nullptr, target, &destination);
         SDL_FreeSurface(source);
         if (scaled != 0) {
             SDL_FreeSurface(target);
             return false;
         }
-
-        artworkPixels.resize(static_cast<std::size_t>(kVideoOverlayArtworkWidth) *
-                             kVideoOverlayArtworkHeight * 4);
         if (SDL_MUSTLOCK(target)) SDL_LockSurface(target);
-        const auto* pixels = static_cast<const unsigned char*>(target->pixels);
-        for (int y = 0; y < kVideoOverlayArtworkHeight; ++y) {
-            const auto* row = pixels + static_cast<std::size_t>(y) * target->pitch;
-            std::memcpy(artworkPixels.data() +
-                static_cast<std::size_t>(y) * kVideoOverlayArtworkWidth * 4,
-                        row, static_cast<std::size_t>(kVideoOverlayArtworkWidth) * 4);
+        auto* pixels = static_cast<unsigned char*>(target->pixels);
+        for (int y = 0; y < target->h; ++y) {
+            auto* row = reinterpret_cast<Uint32*>(pixels +
+                static_cast<std::size_t>(y) * target->pitch);
+            for (int x = 0; x < target->w; ++x) {
+                Uint8 r = 0, g = 0, b = 0, alpha = 0;
+                SDL_GetRGBA(row[x], target->format, &r, &g, &b, &alpha);
+                row[x] = SDL_MapRGBA(target->format, state.palette.accent.r,
+                    state.palette.accent.g, state.palette.accent.b, alpha);
+            }
         }
         if (SDL_MUSTLOCK(target)) SDL_UnlockSurface(target);
+        presentationIconPixels = surfaceBgraPixels(target);
         SDL_FreeSurface(target);
-
-        artworkDirty = true;
-        return true;
+        return !presentationIconPixels.empty();
     }
 
-    std::string writeArtwork(double opacity) {
-        if (artworkPixels.empty()) return {};
-        std::vector<unsigned char> pixels = artworkPixels;
+    std::string writeOverlayPixels(const std::vector<unsigned char>& source,
+                                   double opacity, const char* filePattern) {
+        if (source.empty()) return {};
+        std::vector<unsigned char> pixels = source;
         const unsigned alpha = static_cast<unsigned>(
             std::lround(std::clamp(opacity, 0.0, 1.0) * 255.0));
         for (std::size_t offset = 0; offset < pixels.size(); offset += 4) {
@@ -270,8 +428,10 @@ struct MpvVideoOverlay::Impl {
                     (static_cast<unsigned>(pixels[offset + channel]) * alpha +
                      127) / 255);
         }
-        std::array<char, 40> pattern{};
-        std::strcpy(pattern.data(), "/tmp/kiddos-video-art-XXXXXX");
+        std::array<char, 64> pattern{};
+        if (std::strlen(filePattern) + 7 >= pattern.size()) return {};
+        std::strcpy(pattern.data(), filePattern);
+        std::strcat(pattern.data(), "XXXXXX");
         const int descriptor = mkstemp(pattern.data());
         if (descriptor < 0) return {};
         (void)fchmod(descriptor, 0600);
@@ -289,6 +449,16 @@ struct MpvVideoOverlay::Impl {
         }
         close(descriptor);
         return pattern.data();
+    }
+
+    std::string writeArtwork(double opacity) {
+        return writeOverlayPixels(artworkPixels, opacity,
+                                  "/tmp/kiddos-video-art-");
+    }
+
+    std::string writePresentationIcon(double opacity) {
+        return writeOverlayPixels(presentationIconPixels, opacity,
+                                  "/tmp/kiddos-video-icon-");
     }
 
     bool connect(const std::string& path, Clock::time_point now) {
@@ -309,6 +479,7 @@ struct MpvVideoOverlay::Impl {
         sentVisible = false;
         lastOpacityBucket = -1;
         lastProgressBucket = -1;
+        lastPresentationIconOpacityBucket = -1;
         (void)sendLine(fd, observeCommand(PROPERTY_PAUSE, "pause"));
         (void)sendLine(fd, observeCommand(PROPERTY_TIME, "time-pos"));
         (void)sendLine(fd, observeCommand(PROPERTY_DURATION, "duration"));
@@ -412,10 +583,14 @@ struct MpvVideoOverlay::Impl {
             bool removed = command(removeAssOverlayCommand());
             removed = command("{\"command\":[\"overlay-remove\"," +
                 std::to_string(ARTWORK_OVERLAY_ID) + "]}") && removed;
+            removed = command("{\"command\":[\"overlay-remove\"," +
+                std::to_string(PRESENTATION_ICON_OVERLAY_ID) + "]}") && removed;
             if (removed) {
                 sentVisible = false;
                 hasArtworkOverlay = false;
+                hasPresentationIconOverlay = false;
                 lastArtworkOpacityBucket = -1;
+                lastPresentationIconOpacityBucket = -1;
             }
             return removed;
         }
@@ -459,6 +634,43 @@ struct MpvVideoOverlay::Impl {
                 return false;
             hasArtworkOverlay = false;
             lastArtworkOpacityBucket = -1;
+        }
+
+        if (!presentationIconPixels.empty() &&
+            opacityBucket != lastPresentationIconOpacityBucket) {
+            const std::string iconFile = writePresentationIcon(opacity);
+            if (!iconFile.empty()) {
+                const int requestId = nextArtworkRequestId++;
+                const std::string iconCommand =
+                    "{\"command\":[\"overlay-add\"," +
+                    std::to_string(PRESENTATION_ICON_OVERLAY_ID) + "," +
+                    std::to_string(kVideoOverlayPresentationIconX) + "," +
+                    std::to_string(kVideoOverlayPresentationIconY) + "," +
+                    jsonString(iconFile) + ",0,\"bgra\"," +
+                    std::to_string(kVideoOverlayPresentationIconWidth) + "," +
+                    std::to_string(kVideoOverlayPresentationIconHeight) + "," +
+                    std::to_string(kVideoOverlayPresentationIconWidth * 4) +
+                    "],\"request_id\":" + std::to_string(requestId) + "}";
+                if (!command(iconCommand)) {
+                    (void)unlink(iconFile.c_str());
+                    return false;
+                }
+                pendingArtworkFiles.emplace(requestId, iconFile);
+                hasPresentationIconOverlay = true;
+                lastPresentationIconOpacityBucket = opacityBucket;
+            } else if (hasPresentationIconOverlay) {
+                if (!command("{\"command\":[\"overlay-remove\"," +
+                             std::to_string(PRESENTATION_ICON_OVERLAY_ID) + "]}"))
+                    return false;
+                hasPresentationIconOverlay = false;
+            }
+        } else if (presentationIconPixels.empty() &&
+                   hasPresentationIconOverlay) {
+            if (!command("{\"command\":[\"overlay-remove\"," +
+                         std::to_string(PRESENTATION_ICON_OVERLAY_ID) + "]}"))
+                return false;
+            hasPresentationIconOverlay = false;
+            lastPresentationIconOpacityBucket = -1;
         }
         sentVisible = true;
         return true;
@@ -546,6 +758,7 @@ struct MpvVideoOverlay::Impl {
     std::string socketPath;
     std::string receiveBuffer;
     std::vector<unsigned char> artworkPixels;
+    std::vector<unsigned char> presentationIconPixels;
     std::map<int, std::string> pendingArtworkFiles;
     int nextArtworkRequestId = 1000;
     Clock::time_point nextConnectAttempt{};
@@ -556,10 +769,12 @@ struct MpvVideoOverlay::Impl {
     bool transitionActive = false;
     bool sentVisible = false;
     bool hasArtworkOverlay = false;
+    bool hasPresentationIconOverlay = false;
     bool artworkDirty = true;
     bool dirty = true;
     int lastOpacityBucket = -1;
     int lastArtworkOpacityBucket = -1;
+    int lastPresentationIconOpacityBucket = -1;
     int lastProgressBucket = -1;
 };
 
@@ -614,6 +829,8 @@ void MpvVideoOverlay::clear() {
         (void)impl_->command(removeAssOverlayCommand());
         (void)impl_->command("{\"command\":[\"overlay-remove\"," +
             std::to_string(ARTWORK_OVERLAY_ID) + "]}");
+        (void)impl_->command("{\"command\":[\"overlay-remove\"," +
+            std::to_string(PRESENTATION_ICON_OVERLAY_ID) + "]}");
     }
     impl_->state.seeking = false;
     impl_->state.paused = false;

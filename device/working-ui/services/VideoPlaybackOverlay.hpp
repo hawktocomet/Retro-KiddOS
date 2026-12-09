@@ -30,8 +30,41 @@ struct VideoOverlayMetadata {
     std::string kind;
 };
 
+struct VideoOverlayColor {
+    unsigned char r;
+    unsigned char g;
+    unsigned char b;
+};
+
+struct VideoOverlayPalette {
+    VideoOverlayColor background{12, 18, 42};
+    VideoOverlayColor panel{28, 38, 68};
+    VideoOverlayColor accent{80, 190, 255};
+    VideoOverlayColor text{245, 248, 255};
+    VideoOverlayColor muted{155, 177, 215};
+};
+
+template <typename ThemeColor>
+inline VideoOverlayColor videoOverlayColorFromTheme(const ThemeColor& color) {
+    return {color.r, color.g, color.b};
+}
+
+template <typename ThemePalette>
+inline VideoOverlayPalette videoOverlayPaletteFromTheme(
+    const ThemePalette& palette) {
+    return {
+        videoOverlayColorFromTheme(palette.background),
+        videoOverlayColorFromTheme(palette.panel),
+        videoOverlayColorFromTheme(palette.accent),
+        videoOverlayColorFromTheme(palette.text),
+        videoOverlayColorFromTheme(palette.muted),
+    };
+}
+
 struct VideoOverlayState {
     VideoOverlayMetadata metadata;
+    VideoOverlayPalette palette;
+    bool artworkAvailable = false;
     double positionSeconds = 0.0;
     double durationSeconds = 0.0;
     bool hasPosition = false;
@@ -45,10 +78,17 @@ struct VideoOverlayState {
 
 inline constexpr auto kVideoOverlayIdleTimeout = std::chrono::seconds(3);
 inline constexpr auto kVideoOverlayFadeDuration = std::chrono::milliseconds(250);
-inline constexpr int kVideoOverlayArtworkWidth = 124;
-inline constexpr int kVideoOverlayArtworkHeight = 124;
-inline constexpr int kVideoOverlayArtworkX = 38;
-inline constexpr int kVideoOverlayArtworkY = 514;
+inline constexpr int kVideoOverlayArtworkWidth = 132;
+inline constexpr int kVideoOverlayArtworkHeight = 132;
+inline constexpr int kVideoOverlayArtworkX = 34;
+inline constexpr int kVideoOverlayArtworkY = 510;
+inline constexpr int kVideoOverlayArtworkPadding = 6;
+inline constexpr int kVideoOverlayArtworkRadius = 14;
+inline constexpr int kVideoOverlayPosterRadius = 9;
+inline constexpr int kVideoOverlayPresentationIconWidth = 24;
+inline constexpr int kVideoOverlayPresentationIconHeight = 24;
+inline constexpr int kVideoOverlayPresentationIconX = 582;
+inline constexpr int kVideoOverlayPresentationIconY = 492;
 
 inline const char* videoPresentationLabel(VideoPresentation presentation) {
     switch (presentation) {
@@ -154,6 +194,45 @@ inline std::string fitVideoLabel(const std::string& input,
     return input.substr(0, bytes) + "...";
 }
 
+inline std::string videoOverlayAssColor(VideoOverlayColor color) {
+    char buffer[7];
+    // ASS colors are stored in BGR order, while KiddOS theme colors are RGB.
+    std::snprintf(buffer, sizeof(buffer), "%02X%02X%02X",
+                  color.b, color.g, color.r);
+    return buffer;
+}
+
+inline std::string videoOverlayRoundedRectPath(int x, int y, int width,
+                                                int height, int radius) {
+    const int r = std::clamp(radius, 0, std::min(width, height) / 2);
+    if (r == 0) {
+        return "m " + std::to_string(x) + " " + std::to_string(y) +
+            " l " + std::to_string(x + width) + " " + std::to_string(y) +
+            " " + std::to_string(x + width) + " " + std::to_string(y + height) +
+            " " + std::to_string(x) + " " + std::to_string(y + height) + " c";
+    }
+    const int right = x + width;
+    const int bottom = y + height;
+    const int bend = std::max(1, r * 3 / 5);
+    return "m " + std::to_string(x + r) + " " + std::to_string(y) +
+        " l " + std::to_string(right - r) + " " + std::to_string(y) +
+        " b " + std::to_string(right - r + bend) + " " + std::to_string(y) +
+        " " + std::to_string(right) + " " + std::to_string(y + r - bend) +
+        " " + std::to_string(right) + " " + std::to_string(y + r) +
+        " l " + std::to_string(right) + " " + std::to_string(bottom - r) +
+        " b " + std::to_string(right) + " " + std::to_string(bottom - r + bend) +
+        " " + std::to_string(right - r + bend) + " " + std::to_string(bottom) +
+        " " + std::to_string(right - r) + " " + std::to_string(bottom) +
+        " l " + std::to_string(x + r) + " " + std::to_string(bottom) +
+        " b " + std::to_string(x + r - bend) + " " + std::to_string(bottom) +
+        " " + std::to_string(x) + " " + std::to_string(bottom - r + bend) +
+        " " + std::to_string(x) + " " + std::to_string(bottom - r) +
+        " l " + std::to_string(x) + " " + std::to_string(y + r) +
+        " b " + std::to_string(x) + " " + std::to_string(y + r - bend) +
+        " " + std::to_string(x + r - bend) + " " + std::to_string(y) +
+        " " + std::to_string(x + r) + " " + std::to_string(y) + " c";
+}
+
 inline std::vector<std::string> renderVideoOverlayAss(
     const VideoOverlayState& state, double opacity = 1.0) {
     opacity = std::clamp(opacity, 0.0, 1.0);
@@ -168,9 +247,17 @@ inline std::vector<std::string> renderVideoOverlayAss(
     const double ratio = state.hasDuration && state.durationSeconds > 0.0
         ? std::clamp(state.positionSeconds / state.durationSeconds, 0.0, 1.0)
         : 0.0;
-    constexpr int panelAlpha = 80; // Translucent blue-black surface.
+    constexpr int progressX = 184;
+    constexpr int progressY = 634;
     constexpr int progressWidth = 476;
+    constexpr int progressHeight = 8;
     const int fill = static_cast<int>(std::lround(progressWidth * ratio));
+    const auto& palette = state.palette;
+    const std::string background = videoOverlayAssColor(palette.background);
+    const std::string panel = videoOverlayAssColor(palette.panel);
+    const std::string accent = videoOverlayAssColor(palette.accent);
+    const std::string primaryText = videoOverlayAssColor(palette.text);
+    const std::string secondaryText = videoOverlayAssColor(palette.muted);
     const std::string title = escapeAssText(
         fitVideoLabel(state.metadata.title, 28));
     const std::string subtitle = escapeAssText(
@@ -182,32 +269,54 @@ inline std::vector<std::string> renderVideoOverlayAss(
     const std::string mode = videoPresentationLabel(state.presentation);
 
     std::vector<std::string> events;
-    events.reserve(26);
-    const auto shape = [&](const char* color, int visibleTransparency,
+    events.reserve(30);
+    const auto shape = [&](const std::string& color, int visibleTransparency,
                            const std::string& path) {
         events.push_back(
             std::string("{\\an7\\pos(0,0)\\q2\\bord0\\shad0\\p1\\1c&H") +
             color + "&\\1a&H" + transparency(visibleTransparency) + "&}" +
             path + "{\\p0}");
     };
-    // Separate vector events keep every graphic independently positioned by MPV.
-    shape("0C1224", panelAlpha + 34, "m 0 474 l 720 474 720 528 0 528 c");
-    shape("0C1224", panelAlpha + 20, "m 0 528 l 720 528 720 578 0 578 c");
-    shape("0C1224", panelAlpha + 10, "m 0 578 l 720 578 720 632 0 632 c");
-    shape("0C1224", panelAlpha, "m 0 632 l 720 632 720 720 0 720 c");
-    // Artwork frame and accent bar follow the blue KiddOS music theme.
-    shape("50BEFF", 0, "m 34 510 l 166 510 166 642 34 642 c");
-    shape("1C3044", 0, "m 184 634 l 660 634 660 642 184 642 c");
-    shape("50BEFF", 0, "m 184 634 l " + std::to_string(184 + fill) +
-          " 634 " + std::to_string(184 + fill) + " 642 184 642 c");
-    // Controller glyph pills echo the music player's warm button styling.
-    shape("50BEFF", 0, "m 36 669 l 64 669 64 697 36 697 c");
-    shape("50BEFF", 0, "m 164 669 l 210 669 210 697 164 697 c");
-    shape("50BEFF", 0, "m 310 669 l 338 669 338 697 310 697 c");
-    shape("50BEFF", 0, "m 500 669 l 556 669 556 697 500 697 c");
+    // The overlay remains a bottom-anchored layer; MPV's video rectangle is
+    // never resized to make room for it. The stronger lower tint keeps labels
+    // legible over both bright and dark footage.
+    shape(background, 94, "m 0 474 l 720 474 720 720 0 720 c");
+    shape(background, 60, "m 0 568 l 720 568 720 720 0 720 c");
+    shape(background, 34, "m 0 628 l 720 628 720 720 0 720 c");
+    // A rounded themed backplate also makes missing artwork look intentional.
+    shape(panel, 0, videoOverlayRoundedRectPath(34, 510, 132, 132, 14));
+
+    // Fit mode and the Tabler movement icon sit together in a compact chip.
+    shape(panel, 12, videoOverlayRoundedRectPath(574, 486, 112, 36, 11));
+    shape(accent, 0, videoOverlayRoundedRectPath(574, 486, 4, 36, 2));
+
+    // Progress uses the same rounded track, accent fill and end marker as the
+    // KiddOS music player.
+    shape(panel, 0, videoOverlayRoundedRectPath(
+        progressX, progressY, progressWidth, progressHeight, 4));
+    if (fill > 0) {
+        shape(accent, 0, videoOverlayRoundedRectPath(
+            progressX, progressY, fill, progressHeight,
+            std::min(4, fill / 2)));
+        const int markerX = progressX + fill;
+        shape(primaryText, 0, "m " + std::to_string(markerX) + " 630 " +
+            "b " + std::to_string(markerX + 2) + " 630 " +
+            std::to_string(markerX + 6) + " 634 " +
+            std::to_string(markerX + 6) + " 638 " +
+            "b " + std::to_string(markerX + 6) + " 642 " +
+            std::to_string(markerX + 2) + " 646 " +
+            std::to_string(markerX) + " 646 " +
+            "b " + std::to_string(markerX - 4) + " 646 " +
+            std::to_string(markerX - 6) + " 642 " +
+            std::to_string(markerX - 6) + " 638 " +
+            "b " + std::to_string(markerX - 6) + " 634 " +
+            std::to_string(markerX - 4) + " 630 " +
+            std::to_string(markerX) + " 630 c");
+    }
+
     const auto text = [&](int x, int y, int alignment, int size,
-                          const char* color, const std::string& value,
-                          const char* extra = "\\bord0") {
+                          const std::string& color, const std::string& value,
+                          const std::string& extra = "\\bord0") {
         std::ostringstream event;
         event << "{\\an" << alignment << "\\pos(" << x << ',' << y
               << ")\\fnCabin\\fs" << size << "\\1c&H" << color
@@ -215,24 +324,44 @@ inline std::vector<std::string> renderVideoOverlayAss(
               << value;
         events.push_back(event.str());
     };
-    text(184, 500, 7, 17, "50BEFF",
+    const auto badge = [&](int x, int width, const std::string& label,
+                           int fontSize = 13) {
+        shape(accent, 0, videoOverlayRoundedRectPath(x, 669, width, 28, 9));
+        text(x + width / 2, 683, 5, fontSize, background,
+             escapeAssText(label), "\\b1\\bord0");
+    };
+
+    text(184, 495, 7, 15, accent,
          escapeAssText(state.metadata.kind.empty() ? "KIDDOS  /  VIDEO"
-                                                   : "KIDDOS  /  " + state.metadata.kind));
-    text(184, 526, 7, 32, "F5F8FF", title,
-         "\\bord1\\3c&H0C121C&\\shad1");
-    text(184, 570, 7, 19, "9BB1D7", subtitle);
-    text(184, 597, 7, 17, "F5F8FF", state.paused ? "PAUSED" : "PLAYING");
-    text(686, 500, 9, 16, "50BEFF", std::string("VIEW  /  ") + mode);
-    text(184, 648, 7, 17, "F5F8FF", elapsed);
-    text(660, 648, 9, 17, "F5F8FF", duration);
-    text(43, 673, 7, 16, "0C1224", "B");
-    text(72, 674, 7, 16, "F5F8FF", state.paused ? "PLAY" : "PAUSE");
-    text(170, 673, 7, 16, "0C1224", "L / R");
-    text(218, 674, 7, 16, "F5F8FF", "SEEK");
-    text(319, 673, 7, 16, "0C1224", "Y");
-    text(346, 674, 7, 16, "F5F8FF", "CHANGE VIEW");
-    text(503, 673, 7, 13, "0C1224", "START+SEL");
-    text(564, 674, 7, 16, "F5F8FF", "x2 EXIT");
+                                                   : "KIDDOS  /  " + state.metadata.kind),
+         "\\b1\\bord0");
+    text(184, 522, 7, 30, primaryText, title,
+         "\\b1\\bord1\\3c&H" + background + "&\\shad1");
+    if (!subtitle.empty())
+        text(184, 559, 7, 18, secondaryText, subtitle);
+    if (!state.artworkAvailable)
+        text(100, 576, 5, 15, secondaryText, "NO ARTWORK",
+             "\\b1\\bord0");
+
+    shape(accent, 0, videoOverlayRoundedRectPath(184, 590, 96, 26, 9));
+    text(232, 603, 5, 15, background,
+         state.paused ? "PAUSED" : "PLAYING", "\\b1\\bord0");
+    text(618, 493, 7, 12, secondaryText, "VIEW", "\\b1\\bord0");
+    text(618, 506, 7, 16, primaryText, mode, "\\b1\\bord0");
+    text(progressX, 648, 7, 16, primaryText, elapsed);
+    text(progressX + progressWidth, 648, 9, 16, primaryText, duration);
+
+    // Four equal hint cells use consistent spacing and vertically centered
+    // music-player badge treatment. The first label reflects pause state.
+    badge(69, 42, "B");
+    text(119, 675, 7, 16, primaryText,
+         state.paused ? "PLAY" : "PAUSE");
+    badge(234, 48, "L/R", 12);
+    text(290, 675, 7, 16, primaryText, "SEEK");
+    badge(375, 42, "Y");
+    text(425, 675, 7, 14, primaryText, "CHANGE VIEW");
+    badge(539, 78, "START+SEL", 11);
+    text(625, 675, 7, 14, primaryText, "x2 EXIT");
     return events;
 }
 

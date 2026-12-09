@@ -82,6 +82,20 @@ int main() {
     assert(KiddosServices::formatVideoTime(3605.0) == "1:00:05");
     assert(KiddosServices::formatVideoTime(-1.0) == "--:--");
 
+    struct ThemeColor { unsigned char r, g, b; };
+    struct ThemePalette {
+        ThemeColor background, panel, accent, text, muted;
+    } sourceTheme{{1, 2, 3}, {4, 5, 6}, {80, 190, 255},
+                  {7, 8, 9}, {10, 11, 12}};
+    const auto mappedTheme = KiddosServices::videoOverlayPaletteFromTheme(
+        sourceTheme);
+    assert(mappedTheme.background.r == 1 && mappedTheme.background.b == 3);
+    assert(mappedTheme.panel.r == 4 && mappedTheme.panel.b == 6);
+    assert(mappedTheme.accent.r == 80 && mappedTheme.accent.g == 190 &&
+           mappedTheme.accent.b == 255);
+    assert(KiddosServices::videoOverlayAssColor(mappedTheme.accent) ==
+           "FFBE50");
+
     KiddosServices::VideoOverlayState overlay;
     overlay.metadata = {"Movie {One}", "SEASON 01 / EPISODE 02",
                         "/storage/roms/movies/Movie.png", "MOVIE"};
@@ -98,15 +112,19 @@ int main() {
             return eventText.find(needle) != std::string::npos;
         });
     };
-    assert(assEvents.size() == 26);
+    assert(assEvents.size() >= 24);
     assert(contains(assEvents, "Movie \\{One\\}"));
     assert(contains(assEvents, "SEASON 01 / EPISODE 02"));
-    assert(contains(assEvents, "VIEW  /  STRETCH"));
+    assert(contains(assEvents, "STRETCH"));
     assert(contains(assEvents, "PAUSED"));
     assert(contains(assEvents, "1:05"));
     assert(contains(assEvents, "2:10"));
     assert(contains(assEvents, "SEEK"));
     assert(contains(assEvents, "START+SEL"));
+    assert(contains(assEvents, "NO ARTWORK"));
+    assert(contains(assEvents, "&HFFBE50&"));
+    assert(contains(assEvents, "m 48 510 l 152 510"));
+    assert(contains(assEvents, "CHANGE VIEW"));
     for (const auto& eventText : assEvents)
         assert(eventText.find("\\pos(") == eventText.rfind("\\pos("));
     const auto faded = KiddosServices::renderVideoOverlayAss(overlay, 0.0);

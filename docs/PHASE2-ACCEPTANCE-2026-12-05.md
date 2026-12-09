@@ -157,5 +157,49 @@ the EmulationStation theme directory. The complete shared Movie and TV launch
 vectors pass host assertions and a comparison against Blue's actual MPV option
 table. Actual Movie and TV sample media both initialized SDL video output and
 H.264 decoding on Blue. The corrected executable is deployed with rollback
-preserved. Overlay interaction, Y-button cycling and the rest of the physical
-acceptance checklist remain pending.
+preserved. At that point, overlay interaction, Y-button cycling and the rest of
+the physical acceptance checklist remained pending; see the later physical
+review below.
+
+## Follow-up: video overlay visual refinement — December 9, 2026
+
+The owner physically reviewed the deployed video experience. Movie and TV
+launch, unobstructed playback after the timeout, persistent pause controls,
+seeking and progress feedback, held seeking, Y-button Fit → Stretch → Crop
+cycling, movie timestamp resume and TV episode progress all passed. The only
+reported failure was overlay appearance and typography; the requested visual
+refinement is now deployed for review. Do not ask the owner to repeat the nine
+passed functional checks unless the visual review exposes a new playback issue.
+
+The shared renderer now loads the selected theme through the existing
+`ThemeSettingsStore` and `ThemePalette`, including correct RGB-to-ASS color
+ordering. It uses the existing Tabler movement icon in the view chip, rounded
+Cabin title/artwork containers, a themed missing-art fallback, consistently
+spaced controller badges and a rounded KiddOS music-style progress track. The
+overlay remains an MPV OSD layer and does not resize the video. No playback
+controls or MPV command-line options changed.
+
+Sixteen 720×720 previews (movie and TV under all eight themes) were generated
+from `renderVideoOverlayAss()` and the existing private test footage. They are
+in `~/Projects/Retro-Pixel-Pocket/Build-Workspace/build/video-overlay-previews/`
+and are not repository or release artifacts. Focused playback/overlay,
+MPV-launch, movie-resume, music-transport, music-workflow, theme-palette and
+architecture regression runners passed. Blue's MPV option compatibility check
+again accepted all 42 generated movie/TV arguments.
+
+The ARM64 executable SHA-256 is
+`8863d4691b224aec15e43efa1015020a4f7c74dbb84a7ec8df998c1d0e9d3686` and the
+same hash is installed on Blue. The pre-deployment executable is retained at
+`/storage/roms/.kiddos/kiddos-ui.pre-stabilization-20261209-155755-47317`,
+SHA-256 `66f27f6af21b25ee73941e1bdbc1a1fe0880c1cd1053e2b345a27618dfb1d7e0`.
+Home, hardware, ConnMan, SSH and journal storage are active; `/storage` and
+`/storage/roms` are mounted, there are no failed systemd units, and no MPV
+process remains. No device configuration or SD card was changed.
+
+The owner has now physically accepted all eight requested visual checks for
+the video overlay. Together with the previously reported nine functional
+passes, the video overlay iteration is accepted. A separate system-wide
+navigation-hint usability pass is still future work: review outdated
+Start+Select instructions and use the dedicated Home button where applicable.
+No broader hint redesign is included here. No factory image, candidate-v4 or
+SD-card write was performed.

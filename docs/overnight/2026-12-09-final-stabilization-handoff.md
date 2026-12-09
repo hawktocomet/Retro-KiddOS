@@ -414,16 +414,17 @@ The owner can evaluate the new build freely and return consolidated results:
 - GB compatibility color, native GBC colors, LCD grid and no RetroArch text
   notifications.
 - Game save/resume and the existing assistance, controls and exit behavior.
-- Movie and TV Y-button Fit → Stretch → Crop → Fit; overlay art/layout, startup
-  and resume fade, pause/resume, elapsed/progress updates, single seek and
-  held seeking while playing and paused.
-- Movie timestamp resume, TV episode progress and episode transitions.
 - Music playback/playlist behavior and existing video volume/brightness.
 - Reboot and wireless reconnection, if included in the owner's acceptance
   session.
 
-All these new-build physical checks remain pending. Do not generate candidate-v4
-or reflash a card before the owner approves physical testing.
+The owner has since physically passed movie and TV launch, overlay hiding during
+playback, pause visibility, seeking and progress feedback, held seeking, Y-button
+Fit → Stretch → Crop cycling, movie timestamp resume and TV progress. These
+checks remain accepted after this visual-only change and do not need to be
+repeated without a new behavior defect. The visual refinement itself remains
+pending owner review. Do not generate candidate-v4 or reflash a card before the
+owner approves physical testing.
 
 ## Follow-up: MPV command-line regression correction — December 9, 2026
 
@@ -461,3 +462,69 @@ The original known-working rollback remains at
 (SHA-256 `e88c5b7ea09c1e0d5510163e3fc68738ec13aaaefa010ec133bdc7dc4cacddd5`).
 Use the same rollback command above with the desired backup path. Physical
 overlay interaction and presentation cycling remain owner acceptance checks.
+
+## Follow-up: video overlay visual refinement — December 9, 2026
+
+The owner reported nine physical passes on the deployed movie/TV experience:
+both launch paths, overlay hiding during playback, persistent pause controls,
+seeking/progress feedback, held seeking, Y-button presentation cycling, movie
+timestamp resume and TV progress. Overlay appearance and typography were the
+single failing category. This iteration addresses that visual feedback only;
+the previously passed playback behavior should not be repeated absent a new
+regression.
+
+The shared renderer resolves the active theme using the existing
+`ThemeSettingsStore` and `ThemePalette`, and now converts theme RGB values to
+ASS BGR correctly. The lower overlay, presentation chip, progress track, text
+and controller badges use the selected palette. A deployed Tabler movement
+icon identifies the current view mode; title hierarchy, aligned hint badges,
+rounded poster/backplate and missing-art fallback follow the existing Cabin and
+music-player styling. The progress bar uses the music player's rounded track,
+accent fill and light end marker. The video remains an MPV OSD layer; overlay
+transitions do not resize or reposition it. Playback handling and MPV command
+line arguments are unchanged.
+
+Sixteen 720×720 movie/TV previews cover all eight KiddOS themes. They use the
+actual `renderVideoOverlayAss()` generator, existing private sample footage,
+artwork and the current Tabler icon. The previews and renderer are outside the
+repository at
+`~/Projects/Retro-Pixel-Pocket/Build-Workspace/build/video-overlay-previews/`.
+The host free-space check remains 41 GiB.
+
+Focused controller/overlay, overlay pause, generated MPV arguments, MPV output
+configuration, movie watch-later/resume, music playback controller, music
+transport layout, music workflow, theme settings/palettes and architecture tests
+passed. The preview script rendered 16 frames and checked each at 720×720. Blue's
+MPV 0.35.0-UNKNOWN accepted all 42 generated Movie/TV command-line options; no
+new MPV option was introduced. ARM64 compilation passed with `-Wall -Wextra
+-Werror`.
+
+The built executable is 935,064 bytes, SHA-256
+`8863d4691b224aec15e43efa1015020a4f7c74dbb84a7ec8df998c1d0e9d3686`; the
+installed Blue checksum matches. The immediate rollback copy remains at
+`/storage/roms/.kiddos/kiddos-ui.pre-stabilization-20261209-155755-47317`,
+SHA-256 `66f27f6af21b25ee73941e1bdbc1a1fe0880c1cd1053e2b345a27618dfb1d7e0`.
+If a visual regression is found, Blue can restore it with:
+
+```sh
+KIDDOS_DEVICE=kiddos-blue
+ssh "$KIDDOS_DEVICE" 'set -eu; systemctl stop kiddos-home.service; cp -p /storage/roms/.kiddos/kiddos-ui.pre-stabilization-20261209-155755-47317 /storage/roms/.kiddos/kiddos-ui; sync; systemctl start kiddos-home.service; sleep 3; systemctl is-active kiddos-home.service; sha256sum /storage/roms/.kiddos/kiddos-ui'
+```
+
+Confirm the restored executable has the rollback hash above. The earlier
+rollback entries in this handoff remain available for their corresponding
+older builds.
+Home, hardware, ConnMan, SSH and journal storage are active, both storage mounts
+are healthy, no failed units exist and no MPV process remains. Blue is at normal
+Home. No configuration, content or SD card was changed.
+
+The owner has now physically accepted all eight requested overlay visual
+checks. Alongside the nine previously reported functional passes, the video
+overlay iteration is accepted. Its source and acceptance notes are being
+committed separately from the new Home-header work.
+
+Future usability work: conduct a system-wide navigation-hint review. The owner
+identified outdated Start+Select exit instructions that should reference the
+dedicated Home button where applicable. Do not broaden or redesign navigation
+hints as part of the Home-header iteration. No factory image, candidate-v4 or
+SD-card write was performed.
