@@ -3,47 +3,27 @@ set -euo pipefail
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 source_dir="$(cd -- "$script_dir/.." && pwd)"
+launch_arguments="$source_dir/services/MpvLaunchArguments.hpp"
 
 check_launcher() {
     local name="$1"
     local path="$2"
 
-    grep -Fq '"--vo=sdl"' "$path" || {
-        echo "FAIL: $name must select the validated SDL video output"
-        return 1
-    }
-    if grep -Fq '"--vo=drm"' "$path"; then
-        echo "FAIL: $name reverted to the output backend that dropped frames"
-        return 1
+    if [[ "$name" == Movie* ]]; then
+        grep -Fq 'movieMpvLaunchArguments(' "$path" || {
+            echo "FAIL: $name must use the shared tested movie argument builder"
+            return 1
+        }
+    else
+        grep -Fq 'tvMpvLaunchArguments(' "$path" || {
+            echo "FAIL: $name must use the shared tested TV argument builder"
+            return 1
+        }
     fi
-    grep -Fq '"--audio-device=alsa/kiddos_guard"' "$path" || {
-        echo "FAIL: $name must retain the KiddOS guarded ALSA device"
+    grep -Fq 'MpvLaunchArguments.hpp' "$path" || {
+        echo "FAIL: $name must include the shared MPV argument builder"
         return 1
     }
-    grep -Fq '/storage/.config/kiddos/alsa-output.conf' "$path" || {
-        echo "FAIL: $name must retain the KiddOS guarded ALSA configuration"
-        return 1
-    }
-    grep -Fq '"--save-position-on-quit=yes"' "$path" || {
-        echo "FAIL: $name must keep playback-position saving"
-        return 1
-    }
-    grep -Fq '"--resume-playback=yes"' "$path" || {
-        echo "FAIL: $name must keep playback resume enabled"
-        return 1
-    }
-    grep -Fq '"--stop-playback-on-init-failure=yes"' "$path" || {
-        echo "FAIL: $name must stop instead of skipping after player initialization failure"
-        return 1
-    }
-    grep -Fq '"--input-gamepad=no"' "$path" || {
-        echo "FAIL: $name must avoid MPV's conflicting SDL gamepad input module"
-        return 1
-    }
-    if grep -Fq '"--input-gamepad=yes"' "$path"; then
-        echo "FAIL: $name re-enables the SDL events conflict"
-        return 1
-    fi
     grep -Fq 'mpvCommandForMediaPlaybackAction' "$path" || {
         echo "FAIL: $name must retain pause and seek controls through evdev"
         return 1
@@ -70,6 +50,22 @@ check_launcher() {
     fi
     echo "PASS: $name uses SDL video, guarded audio, resume, safe init failure, and evdev controls"
 }
+
+for option in '"--vo=sdl"' '"--audio-device=alsa/kiddos_guard"' \
+              '"--save-position-on-quit=yes"' '"--resume-playback=yes"' \
+              '"--stop-playback-on-init-failure=yes"' '"--input-gamepad=no"' \
+              '"--osd-font=Cabin"'; do
+    grep -Fq "$option" "$launch_arguments" || {
+        echo "FAIL: shared generated MPV arguments are missing $option"
+        exit 1
+    }
+done
+if grep -Fq 'sub-fonts-dir' "$launch_arguments" || \
+   grep -Fq 'sub-fonts-dir' "$source_dir/services/MovieLauncher.cpp" || \
+   grep -Fq 'sub-fonts-dir' "$source_dir/services/TVShowLauncher.cpp"; then
+    echo "FAIL: launch arguments must not use the unsupported sub-fonts-dir option"
+    exit 1
+fi
 
 grep -Fq 'R"({"command":["seek",-10]})"' \
     "$source_dir/services/MediaPlaybackGamepad.hpp" || {

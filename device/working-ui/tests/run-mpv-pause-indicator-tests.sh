@@ -5,6 +5,7 @@ test_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 source_dir="$(cd -- "$test_dir/.." && pwd)"
 overlay_cpp="$source_dir/services/VideoPlaybackOverlay.cpp"
 overlay_hpp="$source_dir/services/VideoPlaybackOverlay.hpp"
+launch_arguments="$source_dir/services/MpvLaunchArguments.hpp"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
@@ -28,17 +29,32 @@ grep -Fq 'overlay-add' "$overlay_cpp" || fail "artwork must use MPV's bitmap ove
 
 for launcher in MovieLauncher.cpp TVShowLauncher.cpp; do
     file="$source_dir/services/$launcher"
+    grep -Fq 'MpvLaunchArguments.hpp' "$file" ||
+        fail "$launcher must use the tested shared MPV argument builder"
     grep -Fq 'videoOverlay.poll' "$file" ||
         fail "$launcher must service the shared overlay"
     grep -Fq 'videoOverlay.clear()' "$file" ||
         fail "$launcher must clean up the overlay at playback exit"
-    grep -Fq '"--vo=sdl"' "$file" ||
-        fail "$launcher must keep SDL video output"
-    grep -Fq '"--input-gamepad=no"' "$file" ||
-        fail "$launcher must keep MPV SDL gamepad input disabled"
+    if [[ "$launcher" == MovieLauncher.cpp ]]; then
+        grep -Fq 'movieMpvLaunchArguments(' "$file" ||
+            fail "$launcher must use the movie launch argument vector"
+    else
+        grep -Fq 'tvMpvLaunchArguments(' "$file" ||
+            fail "$launcher must use the TV launch argument vector"
+    fi
     ! grep -Fq '"--osd-bar-' "$file" ||
         fail "$launcher must not draw MPV's generic seek bar"
 done
+
+grep -Fq '"--vo=sdl"' "$launch_arguments" ||
+    fail "the generated launch arguments must keep SDL video output"
+grep -Fq '"--input-gamepad=no"' "$launch_arguments" ||
+    fail "the generated launch arguments must keep MPV SDL gamepad input disabled"
+grep -Fq '"--osd-font=Cabin"' "$launch_arguments" ||
+    fail "the KiddOS Cabin overlay font must be selected where available"
+if grep -Fq 'sub-fonts-dir' "$launch_arguments"; then
+    fail "the generated arguments must not depend on unsupported sub-fonts-dir"
+fi
 
 ! grep -Fq '"--video-aspect-override=1:1"' \
     "$source_dir/services/TVShowLauncher.cpp" ||

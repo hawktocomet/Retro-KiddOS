@@ -3,6 +3,7 @@
 
 #include "TVShowLauncher.hpp"
 #include "MediaPlaybackGamepad.hpp"
+#include "MpvLaunchArguments.hpp"
 #include "VideoPlaybackOverlay.hpp"
 
 #include <SDL.h>
@@ -309,28 +310,16 @@ bool launchTVShow(const TVShow& show,
                    "/storage/.config/kiddos/alsa-output.conf", 1) != 0)
             _exit(126);
 
-        execl("/usr/bin/mpv", "mpv",
-              "--no-config",
-              "--volume=100", "--volume-max=100",
-              "--vo=sdl",
-              "--stop-playback-on-init-failure=yes",
-              "--ao=alsa",
-              "--audio-device=alsa/kiddos_guard",
-              "--audio-format=s16", "--audio-samplerate=48000",
-              "--audio-channels=stereo",
-              "--fullscreen",
-              "--video-aspect-override=-1", "--panscan=0",
-              "--osd-font=Cabin",
-              "--sub-fonts-dir=/storage/.config/emulationstation/themes/rp-pocket/art/fonts",
-              "--input-gamepad=no",
-              "--input-conf=/storage/.config/kiddos/mpv-input.conf",
-              "--save-position-on-quit=yes",
-              "--resume-playback=yes",
-              "--watch-later-directory=/storage/.config/kiddos/tv-watch-later",
-              ("--input-ipc-server=" + socketPath).c_str(),
-              ("--playlist-start=" + std::to_string(startIndex)).c_str(),
-              ("--playlist=" + playlistPath.string()).c_str(),
-              static_cast<char*>(nullptr));
+        auto arguments = tvMpvLaunchArguments(
+            playlistPath.string(), socketPath, startIndex);
+        char programName[] = "mpv";
+        std::vector<char*> argv;
+        argv.reserve(arguments.size() + 2);
+        argv.push_back(programName);
+        for (auto& argument : arguments)
+            argv.push_back(argument.data());
+        argv.push_back(nullptr);
+        execv("/usr/bin/mpv", argv.data());
         std::perror("KiddOS: exec mpv for TV playback");
         _exit(127);
     }

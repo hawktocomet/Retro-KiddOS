@@ -23,7 +23,7 @@ done
 
 work="$(mktemp -d)"
 control_path="$work/ssh-%C"
-ssh_options=(-o ControlMaster=auto -o ControlPersist=60 \
+ssh_options=(-o ControlMaster=auto -o ControlPersist=60 -o Compression=yes \
     -o "ControlPath=$control_path" -o ConnectTimeout=10)
 cleanup() {
     ssh "${ssh_options[@]}" -O exit "$remote" >/dev/null 2>&1 || true

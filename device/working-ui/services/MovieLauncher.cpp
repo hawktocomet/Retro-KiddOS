@@ -5,6 +5,7 @@
 
 #include "MovieLauncher.hpp"
 #include "MediaPlaybackGamepad.hpp"
+#include "MpvLaunchArguments.hpp"
 #include "VideoPlaybackOverlay.hpp"
 #include "MovieWatchLaterDirectory.hpp"
 
@@ -25,6 +26,7 @@
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <vector>
 
 namespace KiddosServices {
 namespace {
@@ -136,8 +138,6 @@ bool launchMovie(const Movie& movie,
     const int gamepadFd = openGamepadEventDevice();
     const std::string ipcPath = "/tmp/kiddos-movie-" +
         std::to_string(getpid()) + ".sock";
-    const std::string watchLaterOption =
-        std::string("--watch-later-directory=") + WATCH_DIR;
     VideoPresentationButton presentationButton;
     MpvVideoOverlay videoOverlay({movie.title, "MOVIE", movie.artwork, "MOVIE"});
 
@@ -151,27 +151,17 @@ bool launchMovie(const Movie& movie,
         if (setenv("ALSA_CONFIG_PATH",
                    "/storage/.config/kiddos/alsa-output.conf", 1) != 0)
             _exit(126);
-        execl("/usr/bin/mpv", "mpv",
-              "--no-config",
-              "--volume=100", "--volume-max=100",
-              "--vo=sdl",
-              "--stop-playback-on-init-failure=yes",
-              "--ao=alsa",
-              "--audio-device=alsa/kiddos_guard",
-              "--audio-format=s16", "--audio-samplerate=48000",
-              "--audio-channels=stereo",
-              "--fullscreen",
-              "--video-aspect-override=-1", "--panscan=0",
-              "--osd-font=Cabin",
-              "--sub-fonts-dir=/storage/.config/emulationstation/themes/rp-pocket/art/fonts",
-              "--input-gamepad=no",
-              "--save-position-on-quit=yes",
-              "--resume-playback=yes",
-              watchLaterOption.c_str(),
-              ("--input-ipc-server=" + ipcPath).c_str(),
-              "--input-conf=/storage/.config/kiddos/mpv-input.conf",
-              movie.path.c_str(),
-              static_cast<char*>(nullptr));
+        auto arguments = movieMpvLaunchArguments(
+            movie.path, ipcPath, WATCH_DIR);
+        char programName[] = "mpv";
+        std::vector<char*> argv;
+        argv.reserve(arguments.size() + 2);
+        argv.push_back(programName);
+        for (auto& argument : arguments)
+            argv.push_back(argument.data());
+        argv.push_back(nullptr);
+        execv("/usr/bin/mpv", argv.data());
+        std::perror("KiddOS: exec mpv for movie");
         _exit(127);
     }
     if (pid < 0) {
