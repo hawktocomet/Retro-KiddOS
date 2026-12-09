@@ -2000,6 +2000,8 @@ def build(output_arg: Path) -> None:
                     run(["python3", safety, "finish", "--root", SCRATCH_ROOT,
                          "--path", scratch, "--state", "success"])
             finally:
+                sys.stdout.flush()
+                sys.stderr.flush()
                 os.dup2(saved_stdout, 1)
                 os.dup2(saved_stderr, 2)
                 os.close(saved_stdout)
