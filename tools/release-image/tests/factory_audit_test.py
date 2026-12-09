@@ -97,14 +97,14 @@ class FactoryAuditTests(unittest.TestCase):
                 "serial": "verified", "ro": False, "rm": True, "log-sec": 512,
                 "pttype": "dos", "model": "SD/MMC", "mountpoints": [None],
                 "children": [{"type": "part", "fstype": "vfat", "parttype": "0xc", "mountpoints": [None]}]}
-        self.assertEqual(flash.select_card([disk], "verified", target), disk)
+        self.assertEqual(flash.select_card([disk], "verified", target, "usb"), disk)
         for records, serial in (([disk, disk], "verified"), ([disk], "wrong")):
             with self.assertRaisesRegex(ValueError, "unavailable or ambiguous"):
-                flash.select_card(records, serial, target)
+                flash.select_card(records, serial, target, "usb")
         mounted = deepcopy(disk)
         mounted["children"][0]["mountpoints"] = ["/media/disposable"]
         with self.assertRaisesRegex(ValueError, "mounted or in use"):
-            flash.select_card([mounted], "verified", target)
+            flash.select_card([mounted], "verified", target, "usb")
 
 
 if __name__ == "__main__":

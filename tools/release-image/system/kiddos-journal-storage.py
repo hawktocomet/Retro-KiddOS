@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import sys
 
-from kiddos_mountinfo import find_mount, source_matches_uuid
+from kiddos_mountinfo import find_mount, mounted_ext4_source_matches_uuid
 
 
 def main() -> int:
@@ -26,10 +26,11 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
-    if not source_matches_uuid(mounted["source"], expected_uuid):
+    if not mounted_ext4_source_matches_uuid(mounted, expected_uuid):
         print(
             f"persistent journal unavailable: mounted source "
-            f"{mounted['source']} does not resolve to STORAGE UUID {expected_uuid}",
+            f"{mounted['source']} (device {mounted.get('device_number', 'unknown')}) "
+            f"does not contain STORAGE UUID {expected_uuid}",
             file=sys.stderr,
         )
         return 1

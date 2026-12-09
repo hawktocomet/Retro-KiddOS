@@ -285,6 +285,8 @@ def patch_retroarch(rootfs: Path) -> None:
     set_retroarch_config_value(
         config, "savestate_directory", GAME_PROGRESS_STATE_DIR
     )
+    set_retroarch_config_value(config, "video_font_enable", "false")
+    set_retroarch_config_value(config, "video_shader_enable", "true")
     for name in ("GO-Super Gamepad.cfg", "GO-Super Gamepad_SDL.cfg"):
         profile = rootfs / "etc/retroarch-joypad-autoconfig" / name
         replace_once(profile, 'input_r2_btn = "7"\n', 'input_r2_btn = "nul"\n')
@@ -322,15 +324,85 @@ def copy_defaults(rootfs: Path, storage: Path) -> None:
 
 
 def patch_storage_progress_config(storage: Path) -> None:
-    # GameLauncher passes the writable STORAGE config to RetroArch. Keep this
-    # setting in step with the read-only default without changing other copied
-    # factory configuration behavior.
+    # GameLauncher passes the writable STORAGE config to RetroArch. Keep the
+    # effective launch configuration in step with the read-only system default.
     config = storage / ".config/retroarch/retroarch.cfg"
     if not config.is_file():
         raise ValueError("STORAGE RetroArch configuration is missing")
     set_retroarch_config_value(
         config, "savestate_directory", GAME_PROGRESS_STATE_DIR
     )
+    set_retroarch_config_value(config, "video_font_enable", "false")
+    set_retroarch_config_value(config, "video_shader_enable", "true")
+
+    core_options = storage / ".config/retroarch/retroarch-core-options.cfg"
+    core_options.parent.mkdir(parents=True, exist_ok=True)
+    if not core_options.exists():
+        core_options.write_text("", encoding="utf-8")
+    set_retroarch_config_value(
+        core_options, "gambatte_gb_colorization", "GBC"
+    )
+
+    # Stock defaults and upgraded STORAGE volumes can retain a more-specific
+    # core override. Set the exact file RetroArch reads for Gambatte too.
+    gambatte_override = (
+        storage / ".config/retroarch/config/Gambatte/Gambatte.opt"
+    )
+    gambatte_override.parent.mkdir(parents=True, exist_ok=True)
+    if not gambatte_override.exists():
+        gambatte_override.write_text("", encoding="utf-8")
+    set_retroarch_config_value(
+        gambatte_override, "gambatte_gb_colorization", "GBC"
+    )
+
+
+def validate_effective_gb_presentation(storage: Path) -> None:
+    """Audit the writable RetroArch config and all GB/GBC launch layers."""
+    active = storage / ".config/retroarch/retroarch.cfg"
+    expected = {
+        "video_font_enable": "false",
+        "video_shader_enable": "true",
+        "savestate_directory": GAME_PROGRESS_STATE_DIR,
+    }
+    for name, value in expected.items():
+        if retroarch_config_value(active, name) != value:
+            raise ValueError(
+                f"effective RetroArch configuration has the wrong {name}"
+            )
+
+    options = storage / ".config/retroarch/retroarch-core-options.cfg"
+    if retroarch_config_value(options, "gambatte_gb_colorization") != "GBC":
+        raise ValueError("effective Gambatte colorization is not GBC compatibility mode")
+    gambatte_override = (
+        storage / ".config/retroarch/config/Gambatte/Gambatte.opt"
+    )
+    if retroarch_config_value(
+            gambatte_override, "gambatte_gb_colorization") != "GBC":
+        raise ValueError("Gambatte per-core override is not GBC compatibility mode")
+
+    profile_root = storage / ".config/kiddos/retroarch"
+    for profile in (profile_root / "gb.cfg", profile_root / "gbc.cfg"):
+        if not profile.is_file():
+            raise ValueError(f"GB/GBC RetroArch profile is missing: {profile.name}")
+        for key in ("video_font_enable", "video_shader_enable"):
+            if retroarch_config_value(profile, key) is not None:
+                raise ValueError(
+                    f"{profile.name} overrides effective Kid Mode setting {key}"
+                )
+
+    preset = profile_root / "handheld-lcd.glslp"
+    preset_text = preset.read_text(encoding="utf-8")
+    if ('shader0 = "/usr/share/common-shaders/handheld/shaders/lcd1x.glsl"'
+            not in preset_text or 'filter_linear0 = "false"' not in preset_text):
+        raise ValueError("GB/GBC LCD preset no longer selects nearest-filtered lcd1x")
+
+    launcher = (ROOT / "device/working-ui/services/GameLauncher.cpp").read_text(
+        encoding="utf-8"
+    )
+    if ('"--config", CONFIG' not in launcher or
+            '"--appendconfig", runtimeProfile.c_str()' not in launcher or
+            '"--set-shader", HANDHELD_SHADER' not in launcher):
+        raise ValueError("GB/GBC launch no longer applies its effective config and LCD preset")
 
 
 def create_games_tree(rootfs: Path, storage: Path, games: Path,
@@ -1408,6 +1480,25 @@ def verify_systemd_inventory(rootfs: Path) -> None:
            for name in ("emustation.service", "retroarch.service", "webui.service",
                         "pulseaudio.service")):
         raise ValueError("stock frontend or redundant audio daemon remains enabled")
+    verify_mpv_video_overlay_capabilities(rootfs)
+
+
+def verify_mpv_video_overlay_capabilities(rootfs: Path) -> None:
+    """Check the exact packaged player binary for IPC commands KiddOS uses."""
+    player = rootfs / "usr/bin/mpv"
+    if not player.is_file():
+        raise ValueError("packaged MPV executable is missing")
+    binary = player.read_bytes()
+    required = (
+        b"osd-overlay", b"overlay-add", b"overlay-remove",
+        b"video-aspect-override", b"panscan",
+    )
+    missing = [marker.decode("ascii") for marker in required if marker not in binary]
+    if missing:
+        raise ValueError(
+            "packaged MPV does not expose KiddOS video overlay IPC capability: " +
+            ", ".join(missing)
+        )
 
 
 def verify_storage_defaults(storage: Path) -> None:
@@ -1435,6 +1526,15 @@ def verify_storage_defaults(storage: Path) -> None:
         raise ValueError("factory RetroArch savestate_directory differs from the game-progress contract")
     if retroarch_config_value(retroarch, "sort_savestates_enable") not in {"true", "false", "1", "0"}:
         raise ValueError("factory RetroArch sort_savestates_enable is missing or invalid")
+    if retroarch_config_value(retroarch, "video_font_enable") != "false":
+        raise ValueError("factory RetroArch notifications are not disabled")
+    if retroarch_config_value(retroarch, "video_shader_enable") != "true":
+        raise ValueError("factory RetroArch shaders are not enabled")
+    if retroarch_config_value(
+            storage / ".config/retroarch/retroarch-core-options.cfg",
+            "gambatte_gb_colorization") != "GBC":
+        raise ValueError("factory Gambatte compatibility colorization is not enabled")
+    validate_effective_gb_presentation(storage)
     if not (storage / ".config/kiddos/game-progress/states").is_dir():
         raise ValueError("factory game-progress save-state directory is missing")
     if (storage / ".config/rpp-wireless-persist/desired").read_text() != "aircrack\n":
@@ -1508,6 +1608,36 @@ def validate_assembled_storage(image: Path, build: Path) -> None:
             retroarch_config, "sort_savestates_enable", "assembled RetroArch configuration") \
             not in {"true", "false", "1", "0"}:
         raise ValueError("assembled RetroArch sort_savestates_enable is missing or invalid")
+    for key, value in (("video_font_enable", "false"),
+                       ("video_shader_enable", "true")):
+        if retroarch_config_value_text(
+                retroarch_config, key, "assembled RetroArch configuration") != value:
+            raise ValueError(f"assembled RetroArch {key} differs from Kid Mode")
+    core_options, core_error, core_status = debugfs_read(
+        storage_final, "cat /.config/retroarch/retroarch-core-options.cfg"
+    )
+    if core_status != 0:
+        raise ValueError(
+            "debugfs could not read assembled RetroArch core options: "
+            + core_error.strip()
+        )
+    if retroarch_config_value_text(
+            core_options, "gambatte_gb_colorization",
+            "assembled RetroArch core options") != "GBC":
+        raise ValueError("assembled Gambatte colorization is not GBC compatibility mode")
+    gambatte_override, override_error, override_status = debugfs_read(
+        storage_final,
+        "cat /.config/retroarch/config/Gambatte/Gambatte.opt",
+    )
+    if override_status != 0:
+        raise ValueError(
+            "debugfs could not read assembled Gambatte core override: "
+            + override_error.strip()
+        )
+    if retroarch_config_value_text(
+            gambatte_override, "gambatte_gb_colorization",
+            "assembled Gambatte core override") != "GBC":
+        raise ValueError("assembled Gambatte core override is not GBC compatibility mode")
     for directory in ("/.config/kiddos/game-progress",
                       "/.config/kiddos/game-progress/states"):
         details, error, status = debugfs_read(storage_final, f"stat {directory}")

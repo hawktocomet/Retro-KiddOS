@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
+import shutil
 import stat
 import tempfile
 
@@ -40,7 +41,24 @@ def storage_default_test() -> None:
         retroarch.write_text(
             'savestate_directory = "/storage/.config/kiddos/game-progress/states"\n'
             'sort_savestates_enable = "true"\n'
+            'video_font_enable = "false"\n'
+            'video_shader_enable = "true"\n'
         )
+        (storage / ".config/retroarch/retroarch-core-options.cfg").write_text(
+            'gambatte_gb_colorization = "GBC"\n'
+        )
+        gambatte_override = (
+            storage / ".config/retroarch/config/Gambatte/Gambatte.opt"
+        )
+        gambatte_override.parent.mkdir(parents=True)
+        gambatte_override.write_text(
+            'gambatte_gb_colorization = "GBC"\n'
+        )
+        profiles = storage / ".config/kiddos/retroarch"
+        profiles.mkdir(parents=True)
+        for name in ("gb.cfg", "gbc.cfg", "handheld-lcd.glslp"):
+            shutil.copyfile(ROOT / "device/working-ui/retroarch-profiles" / name,
+                            profiles / name)
         (config / "wifi-enabled.conf").chmod(0o600)
         cache = storage / ".cache"
         (cache / "ssh").mkdir(parents=True)
@@ -74,6 +92,16 @@ def retroarch_progress_default_test() -> None:
             'network_cmd_enable = "true"\n'
             'joypad_autoconfig_dir = "/tmp/joypads"\n'
             'sort_savestates_enable = "true"\n'
+            'video_font_enable = "true"\n'
+            'video_shader_enable = "false"\n'
+        )
+        gambatte_override = (
+            rootfs / "usr/config/retroarch/config/Gambatte/Gambatte.opt"
+        )
+        gambatte_override.parent.mkdir(parents=True)
+        gambatte_override.write_text(
+            'gambatte_gb_colorization = "disabled"\n'
+            'gambatte_gb_palette = "GB - DMG"\n'
         )
         profiles = rootfs / "etc/retroarch-joypad-autoconfig"
         profiles.mkdir(parents=True)
@@ -96,6 +124,50 @@ def retroarch_progress_default_test() -> None:
         require(
             BUILDER.retroarch_config_value(copied, "sort_savestates_enable") == "true",
             "factory config patch changed the stock sorting setting",
+        )
+        require(
+            BUILDER.retroarch_config_value(copied, "video_font_enable") == "false" and
+            BUILDER.retroarch_config_value(copied, "video_shader_enable") == "true",
+            "factory defaults do not suppress RetroArch notifications and enable shaders",
+        )
+        core_options = storage / ".config/retroarch/retroarch-core-options.cfg"
+        require(
+            BUILDER.retroarch_config_value(core_options,
+                                           "gambatte_gb_colorization") == "GBC",
+            "factory defaults do not select Gambatte GBC compatibility colorization",
+        )
+        gambatte_override = copied.parent / "config/Gambatte/Gambatte.opt"
+        require(
+            BUILDER.retroarch_config_value(
+                gambatte_override, "gambatte_gb_colorization"
+            ) == "GBC",
+            "factory defaults did not override a stale Gambatte per-core setting",
+        )
+        require(
+            BUILDER.retroarch_config_value(
+                gambatte_override, "gambatte_gb_palette"
+            ) == "GB - DMG",
+            "factory colorization setting changed another Gambatte option",
+        )
+        profile_root = storage / ".config/kiddos/retroarch"
+        profile_root.mkdir(parents=True)
+        for name in ("gb.cfg", "gbc.cfg", "handheld-lcd.glslp"):
+            shutil.copyfile(ROOT / "device/working-ui/retroarch-profiles" / name,
+                            profile_root / name)
+        BUILDER.validate_effective_gb_presentation(storage)
+        gambatte_override.write_text(
+            'gambatte_gb_colorization = "disabled"\n'
+        )
+        try:
+            BUILDER.validate_effective_gb_presentation(storage)
+        except ValueError as error:
+            require("per-core override" in str(error),
+                    "effective-config audit missed Gambatte's per-core override")
+        else:
+            raise AssertionError("a conflicting Gambatte per-core override was accepted")
+        gambatte_override.write_text(
+            'gambatte_gb_colorization = "GBC"\n'
+            'gambatte_gb_palette = "GB - DMG"\n'
         )
         try:
             BUILDER.set_retroarch_config_value(
@@ -157,6 +229,26 @@ def boot_config_test() -> None:
         raise AssertionError("boot config disabled filesystem integrity checks")
 
 
+def mpv_video_overlay_capability_test() -> None:
+    with tempfile.TemporaryDirectory(prefix="kiddos-mpv-capabilities-") as temporary:
+        rootfs = Path(temporary)
+        player = rootfs / "usr/bin/mpv"
+        player.parent.mkdir(parents=True)
+        player.write_bytes(
+            b"osd-overlay\0overlay-add\0overlay-remove\0"
+            b"video-aspect-override\0panscan\0"
+        )
+        BUILDER.verify_mpv_video_overlay_capabilities(rootfs)
+        player.write_bytes(b"osd-overlay\0overlay-add\0")
+        try:
+            BUILDER.verify_mpv_video_overlay_capabilities(rootfs)
+        except ValueError as error:
+            require("overlay-remove" in str(error),
+                    "MPV capability failure did not identify missing commands")
+        else:
+            raise AssertionError("MPV binary missing video overlay commands was accepted")
+
+
 def test() -> None:
     BUILDER.geometry_check()
     require(BUILDER.CARD_BYTES == 7_948_206_080, "fixed card capacity changed")
@@ -179,6 +271,7 @@ def test() -> None:
     retroarch_progress_default_test()
     games_template_test()
     boot_config_test()
+    mpv_video_overlay_capability_test()
 
     source = SCRIPT.read_text(encoding="utf-8")
     require("patch_initramfs" not in source and "INITRAMFS_OFFSET" not in source,

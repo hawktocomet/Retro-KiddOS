@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import stat
+import uuid as uuidlib
 
 
 MOUNTINFO = Path(os.environ.get(
@@ -40,6 +42,7 @@ def mounts(path: Path = MOUNTINFO) -> list[dict[str, str]]:
             continue
         result.append({
             "target": decode_mount_field(left[4]),
+            "device_number": left[2],
             "fstype": right[0],
             "source": decode_mount_field(right[1]),
         })
@@ -71,6 +74,53 @@ def source_matches_uuid(
     except OSError:
         return False
     return actual == expected
+
+
+def mounted_ext4_source_matches_uuid(
+    mounted: dict[str, str],
+    uuid: str,
+    *,
+    stat_fn=os.stat,
+    open_fn=os.open,
+    fstat_fn=os.fstat,
+    pread_fn=os.pread,
+    close_fn=os.close,
+) -> bool:
+    """Read the UUID from the mounted ext4 block source itself.
+
+    This avoids the asynchronous /dev/disk/by-uuid link. The mountinfo major:
+    minor pair is checked against the actual block node before its ext4
+    superblock is read.
+    """
+    source = mounted.get("source", "")
+    device_number = mounted.get("device_number", "")
+    try:
+        wanted_uuid = uuidlib.UUID(uuid).bytes
+        major_text, minor_text = device_number.split(":", 1)
+        expected_device = (int(major_text), int(minor_text))
+        info = stat_fn(source)
+        if not stat.S_ISBLK(info.st_mode):
+            return False
+        actual_device = (os.major(info.st_rdev), os.minor(info.st_rdev))
+        if actual_device != expected_device:
+            return False
+        descriptor = open_fn(source, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
+    except (OSError, ValueError, TypeError):
+        return False
+
+    try:
+        opened = fstat_fn(descriptor)
+        if not stat.S_ISBLK(opened.st_mode):
+            return False
+        if (os.major(opened.st_rdev), os.minor(opened.st_rdev)) != expected_device:
+            return False
+        magic = pread_fn(descriptor, 2, 1024 + 0x38)
+        actual_uuid = pread_fn(descriptor, 16, 1024 + 0x68)
+        return magic == b"\x53\xef" and actual_uuid == wanted_uuid
+    except OSError:
+        return False
+    finally:
+        close_fn(descriptor)
 
 
 def is_expected_mount(
