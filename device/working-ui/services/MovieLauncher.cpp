@@ -5,6 +5,7 @@
 
 #include "MovieLauncher.hpp"
 #include "MediaPlaybackGamepad.hpp"
+#include "VideoPlaybackOverlay.hpp"
 #include "MovieWatchLaterDirectory.hpp"
 
 #include <cstdio>
@@ -137,6 +138,8 @@ bool launchMovie(const Movie& movie,
         std::to_string(getpid()) + ".sock";
     const std::string watchLaterOption =
         std::string("--watch-later-directory=") + WATCH_DIR;
+    VideoPresentationButton presentationButton;
+    MpvVideoOverlay videoOverlay({movie.title, "MOVIE", movie.artwork, "MOVIE"});
 
     std::printf("KiddOS: playing %s\n", movie.title.c_str());
     std::fflush(stdout);
@@ -158,11 +161,9 @@ bool launchMovie(const Movie& movie,
               "--audio-format=s16", "--audio-samplerate=48000",
               "--audio-channels=stereo",
               "--fullscreen",
-              "--osd-bar-align-x=0",
-              "--osd-bar-align-y=0.8",
-              "--osd-bar-w=80",
-              "--osd-playing-msg=${media-title}",
-              "--osd-playing-msg-duration=4000",
+              "--video-aspect-override=-1", "--panscan=0",
+              "--osd-font=Cabin",
+              "--sub-fonts-dir=/storage/.config/emulationstation/themes/rp-pocket/art/fonts",
               "--input-gamepad=no",
               "--save-position-on-quit=yes",
               "--resume-playback=yes",
@@ -188,8 +189,6 @@ bool launchMovie(const Movie& movie,
     auto exitDeadline = std::chrono::steady_clock::time_point::max();
     int chordCount = 0;
     auto firstChord = std::chrono::steady_clock::time_point{};
-    MpvPauseOverlay pauseOverlay;
-
     int status = 0;
     for (;;) {
         const pid_t waited = waitpid(pid, &status, WNOHANG);
@@ -204,7 +203,7 @@ bool launchMovie(const Movie& movie,
             return false;
         }
 
-        (void)pauseOverlay.poll(ipcPath);
+        (void)videoOverlay.poll(ipcPath, MpvVideoOverlay::Clock::now());
 
         KiddosControl::Event controlEvent;
         while (controls.receive(controlEvent)) {
@@ -243,8 +242,10 @@ bool launchMovie(const Movie& movie,
 
                 const auto action = playbackControls.handleEvent(
                     event, MediaPlaybackControls::Clock::now());
+                const auto now = MpvVideoOverlay::Clock::now();
                 if (const char* command =
                         mpvCommandForMediaPlaybackAction(action)) {
+                    videoOverlay.activity(now, playbackControls.hasHeldSeek());
                     if (action == MediaPlaybackAction::TogglePause) {
                         std::string commandResponse;
                         (void)mpvCommand(ipcPath, command, &commandResponse);
@@ -252,6 +253,12 @@ bool launchMovie(const Movie& movie,
                         (void)mpvCommand(ipcPath, command);
                     }
                 }
+
+                if ((event.code == BTN_DPAD_LEFT ||
+                     event.code == BTN_DPAD_RIGHT) && event.value == 0)
+                    videoOverlay.activity(now, playbackControls.hasHeldSeek());
+                if (presentationButton.handleEvent(event))
+                    videoOverlay.cyclePresentation(now);
 
                 if (event.code == BTN_TRIGGER_HAPPY1)
                     selectDown = event.value != 0;
@@ -288,13 +295,16 @@ bool launchMovie(const Movie& movie,
         }
         if (const char* command = mpvCommandForMediaPlaybackAction(
                 playbackControls.repeatIfDue(
-                    MediaPlaybackControls::Clock::now())))
+                    MediaPlaybackControls::Clock::now()))) {
+            videoOverlay.activity(MpvVideoOverlay::Clock::now(), true);
             (void)mpvCommand(ipcPath, command);
+        }
         if (requestedExit)
             continue;
     }
 
     playbackControls.clearHeldSeek();
+    videoOverlay.clear();
     if (gamepadFd >= 0)
         close(gamepadFd);
     (void)unlink(ipcPath.c_str());

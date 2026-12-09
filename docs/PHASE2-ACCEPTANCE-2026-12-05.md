@@ -131,3 +131,19 @@ remain pending with the owner.
 
 See docs/PHASE3-HANDOFF.md for the Phase 3 starting baseline and build/test
 procedures.
+
+## December 9 video presentation and overlay extension
+
+The original 16 physical checks above remain accepted for the behavior that
+was tested. This stabilization adds Y-button video presentation cycling and a
+shared KiddOS movie/TV playback overlay. Those new behaviors have passed
+focused automated tests, ARM64 compilation, 720×720 implementation previews,
+and headless IPC command checks against Blue's packaged MPV. The change is
+deployed to Blue with the original executable retained for rollback. These new
+behaviors have **not** been physically accepted on Blue.
+
+Owner evaluation remains pending for Fit → Stretch → Crop → Fit cycling,
+artwork/layout, startup and resume fading, pause/resume, seek and held-seek
+visibility, progress updates, and video behavior alongside the existing volume
+and brightness controls. The video UI deployment and passive service/storage
+checks do not replace these physical checks.

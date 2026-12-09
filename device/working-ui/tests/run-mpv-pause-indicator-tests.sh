@@ -3,30 +3,45 @@ set -euo pipefail
 
 test_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 source_dir="$(cd -- "$test_dir/.." && pwd)"
-controls="$source_dir/services/MediaPlaybackGamepad.hpp"
+overlay_cpp="$source_dir/services/VideoPlaybackOverlay.cpp"
+overlay_hpp="$source_dir/services/VideoPlaybackOverlay.hpp"
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-grep -Fq 'observe_property",17,"pause' "$controls" ||
-    fail "pause feedback must observe MPV's actual pause property"
-grep -Fq 'osd-overlay",42,"ass-events' "$controls" ||
-    fail "paused state must add a native persistent text overlay"
-grep -Fq 'osd-overlay",42,"none",""' "$controls" ||
-    fail "resumed state must remove the overlay"
-grep -Fq 'parseMpvPausePropertyChange' "$controls" ||
-    fail "IPC notifications must be filtered to actual pause property changes"
-grep -Fq 'persistent MPV IPC client' "$controls" ||
-    fail "the overlay owner connection must remain alive during playback"
-grep -Fq '\\pos(28,28)' "$controls" || fail "pause mark must retain comfortable display margins"
-! grep -Fq 'osd-msg1' "$controls" || fail "pause feedback must not use the interruptible message layer"
+grep -Fq 'observeCommand(PROPERTY_PAUSE, "pause")' "$overlay_cpp" ||
+    fail "the shared overlay must observe MPV's actual pause property"
+grep -Fq 'state.paused ? "PAUSED" : "PLAYING"' "$overlay_hpp" ||
+    fail "the overlay must show the current pause state"
+grep -Fq 'ASS_OVERLAY_ID = 1' "$overlay_cpp" ||
+    fail "the shared ASS elements must use one MPV overlay id"
+grep -Fq 'joinAssEvents(events)' "$overlay_cpp" ||
+    fail "ASS elements must be sent as one multiline overlay update"
+grep -Fq 'pendingArtworkFiles.emplace(requestId, artworkFile)' "$overlay_cpp" ||
+    fail "bitmap sources must remain available until MPV acknowledges each update"
+grep -Fq 'removeAssOverlayCommand' "$overlay_cpp" ||
+    fail "overlay ids must be removed when playback ends or controls hide"
+grep -Fq 'kVideoOverlayIdleTimeout = std::chrono::seconds(3)' "$overlay_hpp" ||
+    fail "overlay idle timeout must remain three seconds"
+grep -Fq 'kVideoOverlayFadeDuration = std::chrono::milliseconds(250)' "$overlay_hpp" ||
+    fail "overlay fade target must remain 250 milliseconds"
+grep -Fq 'overlay-add' "$overlay_cpp" || fail "artwork must use MPV's bitmap overlay"
 
 for launcher in MovieLauncher.cpp TVShowLauncher.cpp; do
-    grep -Fq 'pauseOverlay.poll' "$source_dir/services/$launcher" ||
-        fail "$launcher must service the persistent MPV pause observer"
-    grep -Fq '"--vo=sdl"' "$source_dir/services/$launcher" ||
+    file="$source_dir/services/$launcher"
+    grep -Fq 'videoOverlay.poll' "$file" ||
+        fail "$launcher must service the shared overlay"
+    grep -Fq 'videoOverlay.clear()' "$file" ||
+        fail "$launcher must clean up the overlay at playback exit"
+    grep -Fq '"--vo=sdl"' "$file" ||
         fail "$launcher must keep SDL video output"
-    grep -Fq '"--input-gamepad=no"' "$source_dir/services/$launcher" ||
+    grep -Fq '"--input-gamepad=no"' "$file" ||
         fail "$launcher must keep MPV SDL gamepad input disabled"
+    ! grep -Fq '"--osd-bar-' "$file" ||
+        fail "$launcher must not draw MPV's generic seek bar"
 done
 
-echo "PASS: shared pause overlay follows MPV pause state and survives temporary OSD messages"
+! grep -Fq '"--video-aspect-override=1:1"' \
+    "$source_dir/services/TVShowLauncher.cpp" ||
+    fail "TV startup must not force square stretch"
+
+echo "PASS: movies and TV share a persistent, timed KiddOS overlay with MPV-owned cleanup"

@@ -45,6 +45,7 @@ build_kiddos() {
         "$SCRIPT_DIR/services/MovieCatalog.cpp"
         "$SCRIPT_DIR/services/TVShowCatalog.cpp"
         "$SCRIPT_DIR/services/TVShowLauncher.cpp"
+        "$SCRIPT_DIR/services/VideoPlaybackOverlay.cpp"
         "$SCRIPT_DIR/services/MovieLauncher.cpp"
         "$SCRIPT_DIR/services/MusicCatalog.cpp"
         "$SCRIPT_DIR/services/MusicArtworkResolver.cpp"

@@ -48,18 +48,18 @@ check_launcher() {
         echo "FAIL: $name must retain pause and seek controls through evdev"
         return 1
     }
-    grep -Fq 'pauseOverlay.poll' "$path" || {
-        echo "FAIL: $name must service the MPV pause-property overlay"
+    grep -Fq 'videoOverlay.poll' "$path" || {
+        echo "FAIL: $name must service the shared KiddOS video overlay"
         return 1
     }
-    grep -Fq '"--osd-bar-align-y=0.8"' "$path" || {
-        echo "FAIL: $name must place the seek bar near 90% screen height"
+    grep -Fq 'videoOverlay.activity' "$path" || {
+        echo "FAIL: $name must reveal the shared overlay during playback controls"
         return 1
     }
-    grep -Fq '"--osd-bar-w=80"' "$path" || {
-        echo "FAIL: $name must keep comfortable seek-bar side margins"
+    if grep -Fq '"--osd-bar-' "$path"; then
+        echo "FAIL: $name must not show MPV's generic seek bar"
         return 1
-    }
+    fi
     grep -Fq 'repeatIfDue' "$path" || {
         echo "FAIL: $name must support controlled hold-to-seek"
         return 1
@@ -71,14 +71,14 @@ check_launcher() {
     echo "PASS: $name uses SDL video, guarded audio, resume, safe init failure, and evdev controls"
 }
 
-grep -Fq '"osd-bar","seek",-10' \
+grep -Fq 'R"({"command":["seek",-10]})"' \
     "$source_dir/services/MediaPlaybackGamepad.hpp" || {
-    echo "FAIL: backward IPC seeks must show the temporary OSD progress bar"
+    echo "FAIL: backward IPC seeks must use MPV's seek command"
     exit 1
 }
-grep -Fq '"osd-bar","seek",10' \
+grep -Fq 'R"({"command":["seek",10]})"' \
     "$source_dir/services/MediaPlaybackGamepad.hpp" || {
-    echo "FAIL: forward IPC seeks must show the temporary OSD progress bar"
+    echo "FAIL: forward IPC seeks must use MPV's seek command"
     exit 1
 }
 

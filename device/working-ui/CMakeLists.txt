@@ -41,6 +41,7 @@ set(KIDDOS_SOURCES
     services/MusicArtworkResolver.cpp
     services/MusicMetadataReader.cpp
     services/TVShowCatalog.cpp
+    services/VideoPlaybackOverlay.cpp
     services/MusicLauncher.cpp
     services/TVShowLauncher.cpp
     services/GameLauncher.cpp

@@ -8,4 +8,4 @@ trap 'rm -f "$binary"' EXIT
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror \
     "$script_dir/media_playback_gamepad_test.cpp" -o "$binary"
 "$binary"
-echo "PASS: evdev pause/seek mapping, repeat isolation, and persistent MPV pause overlay IPC"
+echo "PASS: evdev controls, presentation cycling, seek repeat isolation, and shared video overlay rendering"

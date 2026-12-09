@@ -3,6 +3,7 @@
 
 #include "TVShowLauncher.hpp"
 #include "MediaPlaybackGamepad.hpp"
+#include "VideoPlaybackOverlay.hpp"
 
 #include <SDL.h>
 #include <algorithm>
@@ -16,6 +17,7 @@
 #include <fstream>
 #include <linux/input.h>
 #include <poll.h>
+#include <regex>
 #include <signal.h>
 #include <string>
 #include <sys/ioctl.h>
@@ -207,6 +209,38 @@ bool writePlaylist(const TVShow& show, const fs::path& path) {
     return static_cast<bool>(out);
 }
 
+VideoOverlayMetadata tvOverlayMetadata(const TVShow& show, int episodeIndex) {
+    const fs::path seasonDirectory(show.directory);
+    std::string title = seasonDirectory.parent_path().filename().string();
+    if (title.empty()) title = show.title;
+
+    int seasonNumber = 0;
+    int episodeNumber = std::max(0, episodeIndex) + 1;
+    std::smatch match;
+    const std::string seasonName = seasonDirectory.filename().string();
+    static const std::regex seasonPattern(R"(Season[ _-]*([0-9]+))",
+                                          std::regex::icase);
+    if (std::regex_search(seasonName, match, seasonPattern))
+        seasonNumber = std::stoi(match[1].str());
+
+    if (episodeIndex >= 0 && episodeIndex < static_cast<int>(show.episodes.size())) {
+        const std::string episodeName =
+            fs::path(show.episodes[static_cast<std::size_t>(episodeIndex)])
+                .filename().string();
+        static const std::regex episodePattern(R"(S([0-9]{1,2})E([0-9]{1,2}))",
+                                               std::regex::icase);
+        if (std::regex_search(episodeName, match, episodePattern)) {
+            seasonNumber = std::stoi(match[1].str());
+            episodeNumber = std::stoi(match[2].str());
+        }
+    }
+
+    char subtitle[96];
+    std::snprintf(subtitle, sizeof(subtitle), "SEASON %02d   /   EPISODE %02d",
+                  seasonNumber, episodeNumber);
+    return {title, subtitle, show.artwork, "TELEVISION"};
+}
+
 } // namespace
 
 bool launchTVShow(const TVShow& show,
@@ -249,6 +283,9 @@ bool launchTVShow(const TVShow& show,
     const fs::path playlistPath = fs::path("/tmp") /
         ("kiddos-tv-" + suffix + ".m3u");
     const std::string socketPath = "/tmp/kiddos-tv-" + suffix + ".sock";
+    VideoPresentationButton presentationButton;
+    MpvVideoOverlay videoOverlay(tvOverlayMetadata(show, startIndex));
+    videoOverlay.setPlaylistIndex(startIndex);
 
     if (!writePlaylist(show, playlistPath)) {
         std::fprintf(stderr, "KiddOS: cannot write TV playlist\n");
@@ -282,12 +319,9 @@ bool launchTVShow(const TVShow& show,
               "--audio-format=s16", "--audio-samplerate=48000",
               "--audio-channels=stereo",
               "--fullscreen",
-              "--osd-bar-align-x=0",
-              "--osd-bar-align-y=0.8",
-              "--osd-bar-w=80",
-              "--video-aspect-override=1:1",
-              "--osd-playing-msg=${media-title}",
-              "--osd-playing-msg-duration=4000",
+              "--video-aspect-override=-1", "--panscan=0",
+              "--osd-font=Cabin",
+              "--sub-fonts-dir=/storage/.config/emulationstation/themes/rp-pocket/art/fonts",
               "--input-gamepad=no",
               "--input-conf=/storage/.config/kiddos/mpv-input.conf",
               "--save-position-on-quit=yes",
@@ -341,12 +375,19 @@ bool launchTVShow(const TVShow& show,
     bool quitting = false;
     int activePlaylistPosition = startIndex;
     MediaPlaybackControls playbackControls;
-    MpvPauseOverlay pauseOverlay;
 
     while (!quitting) {
         if (reapChild()) break;
 
-        (void)pauseOverlay.poll(socketPath);
+        const auto now = MpvVideoOverlay::Clock::now();
+        (void)videoOverlay.poll(socketPath, now);
+        const int observedPosition = videoOverlay.state().playlistPosition;
+        if (observedPosition >= 0 && observedPosition != activePlaylistPosition) {
+            activePlaylistPosition = std::clamp(
+                observedPosition, 0, static_cast<int>(show.episodes.size()) - 1);
+            videoOverlay.setMetadata(tvOverlayMetadata(show, activePlaylistPosition));
+            videoOverlay.activity(now, playbackControls.hasHeldSeek());
+        }
 
         KiddosControl::Event controlEvent;
         while (controls.receive(controlEvent)) {
@@ -380,6 +421,9 @@ bool launchTVShow(const TVShow& show,
 
                 const auto action = playbackControls.handleEvent(
                     event, MediaPlaybackControls::Clock::now());
+                const auto inputNow = MpvVideoOverlay::Clock::now();
+                if (action != MediaPlaybackAction::None)
+                    videoOverlay.activity(inputNow, playbackControls.hasHeldSeek());
                 if (ipcReady) {
                     if (const char* command =
                             mpvCommandForMediaPlaybackAction(action)) {
@@ -393,14 +437,22 @@ bool launchTVShow(const TVShow& show,
                     }
                 }
 
+                if ((event.code == BTN_DPAD_LEFT ||
+                     event.code == BTN_DPAD_RIGHT) && event.value == 0)
+                    videoOverlay.activity(inputNow, playbackControls.hasHeldSeek());
+                if (presentationButton.handleEvent(event))
+                    videoOverlay.cyclePresentation(inputNow);
+
                 if (event.code == START_CODE) startDown = pressed;
                 if (event.code == SELECT_CODE) selectDown = pressed;
 
                 if (event.code == LEFT_SHOULDER && pressed && ipcReady) {
                     playbackControls.clearHeldSeek();
+                    videoOverlay.activity(inputNow, false);
                     ipcSend(socketPath, R"({"command":["playlist-prev"]})");
                 } else if (event.code == RIGHT_SHOULDER && pressed && ipcReady) {
                     playbackControls.clearHeldSeek();
+                    videoOverlay.activity(inputNow, false);
                     ipcSend(socketPath, R"({"command":["playlist-next"]})");
                 }
 
@@ -431,6 +483,7 @@ bool launchTVShow(const TVShow& show,
                     playbackControls.clearHeldSeek();
                 } else if (const char* command =
                                mpvCommandForMediaPlaybackAction(repeat)) {
+                    videoOverlay.activity(MpvVideoOverlay::Clock::now(), true);
                     (void)ipcSend(socketPath, command);
                 }
             }
@@ -438,6 +491,7 @@ bool launchTVShow(const TVShow& show,
     }
 
     playbackControls.clearHeldSeek();
+    videoOverlay.clear();
 
     const bool completedNaturally =
         childReaped && !quitting &&
