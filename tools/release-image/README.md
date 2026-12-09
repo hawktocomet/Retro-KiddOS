@@ -12,7 +12,7 @@ Inputs are pinned and hash-checked by `build-owned-boot.py`. Defaults use the pr
 tools/release-image/build.sh
 ```
 
-The default output is `build/factory-release/20261207-kiddos-owned-boot/`. Pass another nonexistent output directory as the first argument to build elsewhere. The result contains the raw and gzip-compressed card images, SHA-256 sums, manifest, filesystem and runtime validation reports, boot dependency audit, architecture notes, branding variants and the offline diagnostic retrieval script.
+The default output is `build/factory-release/20261207-kiddos-owned-boot/`. Pass another nonexistent output directory as the first argument to build elsewhere. The result contains the raw and gzip-compressed card images, a standalone `GAMES.template.exfat` that exactly matches partition 3 and contains no entertainment, SHA-256 sums for all three artifacts, a manifest, filesystem and runtime validation reports, boot dependency audit, architecture notes, branding variants and the offline diagnostic retrieval script.
 
 The build is fixed-geometry and has no first-boot card expansion. It validates the assembled image, exact stock KERNEL bytes, the single `nosplash` command-line change, UUID references, full filesystem checks, EXT4 feature inventory, executable hashes, empty media catalogs, prebuilt configuration, unit ordering, systemd-time diagnostic fallback, and a complete compressed-image round trip. A successful host build does not establish physical bootability.
 
