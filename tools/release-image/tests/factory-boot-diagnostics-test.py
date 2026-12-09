@@ -13,6 +13,9 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "tools/release-image/system/kiddos-boot-diagnostics.py"
+sys.path.insert(0, str(SCRIPT.parent))
+from kiddos_mountinfo import describe_mount, find_mount, is_expected_mount
+
 SPEC = importlib.util.spec_from_file_location("kiddos_boot_diagnostics", SCRIPT)
 assert SPEC and SPEC.loader
 DIAG = importlib.util.module_from_spec(SPEC)
@@ -38,6 +41,12 @@ def test_runtime() -> None:
         text = (log_dir / "factory-boot.log").read_text()
         require("password=[REDACTED]" in text and "do not retain" not in text,
                 "credential filter did not redact a diagnostic record")
+        safe_identity = DIAG.sanitize(
+            "ssid=Private Home service_id=wifi_abcdef123456_managed_psk"
+        )
+        require("Private Home" not in safe_identity and
+                "wifi_abcdef123456_managed_psk" not in safe_identity,
+                "Wi-Fi identity leaked into the offline diagnostic")
         require("boot=boot-test-1234" in text, "boot identity is missing")
 
         DIAG.RUN_DIR = work / "run"
@@ -122,6 +131,9 @@ def test_units() -> None:
     home = (units / "kiddos-home.service").read_text()
     target = (units / "kiddos.target").read_text()
     journal = (units / "kiddos-journal-storage.service").read_text()
+    recovery = (units / "kiddos-offline-network-recovery.service").read_text()
+    recovery_program = (units / "kiddos-offline-network-recovery.py").read_text()
+    builder = (ROOT / "tools/release-image/build-owned-boot.py").read_text()
     require("Type=exec" in service and "Before=basic.target" in service and
             "WantedBy=sysinit.target" in service,
             "diagnostics do not start early and independently")
@@ -140,9 +152,52 @@ def test_units() -> None:
     require("Before=systemd-journal-flush.service" in journal and
             "RequiresMountsFor" not in journal,
             "persistent journal placement can gate boot when STORAGE is absent")
+    require("/usr/bin/findmnt" not in (SCRIPT.read_text() +
+            (ROOT / "tools/release-image/system/kiddos-journal-storage.py").read_text()),
+            "diagnostics still depend on findmnt, which is absent from the shipped system")
+    require("After=multi-user.target kiddos-runtime-integrity.service connman.service" in recovery and
+            "ExecStart=/usr/libexec/kiddos-offline-network-recovery" in recovery and
+            "kiddos-offline-network-recovery.service" in builder,
+            "offline recovery is not installed after network services and runtime verification")
+    require("KIDDOS_RESTORE_NETWORK_V1" in recovery_program and
+            "wifi-enabled=1" in recovery_program and
+            '"sshd.service"' in recovery_program and
+            "reboot-required=yes" in recovery_program,
+            "offline recovery marker does not restore the local Wi-Fi/SSH path")
+
+
+def test_mountinfo() -> None:
+    with tempfile.TemporaryDirectory(prefix="kiddos-mountinfo-test-") as temporary:
+        root = Path(temporary)
+        device_dir = root / "dev"
+        uuid_dir = device_dir / "disk/by-uuid"
+        uuid_dir.mkdir(parents=True)
+        storage_device = device_dir / "mmcblk0p2"
+        games_device = device_dir / "mmcblk0p3"
+        storage_device.touch()
+        games_device.touch()
+        (uuid_dir / "storage-test-uuid").symlink_to(storage_device)
+        mountinfo = root / "mountinfo"
+        mountinfo.write_text(
+            f"36 25 179:2 / /storage rw,relatime - ext4 {storage_device} rw\n"
+            f"37 25 179:3 / /storage/roms rw,relatime - exfat {games_device} rw\n"
+            f"38 25 179:4 / /media/test\\040card ro - vfat /dev/mmcblk0p1 ro\n",
+            encoding="utf-8",
+        )
+        require(is_expected_mount(
+            "/storage", "ext4", "storage-test-uuid", mountinfo, uuid_dir
+        ), "known STORAGE UUID was not recognized from mountinfo")
+        require(not is_expected_mount(
+            "/storage", "ext4", "wrong-uuid", mountinfo, uuid_dir
+        ), "mount identity accepted the wrong STORAGE UUID")
+        require(find_mount("/media/test card", mountinfo)["fstype"] == "vfat",
+                "mountinfo escaped mountpoint was not decoded")
+        require(describe_mount("/storage/roms", mountinfo).endswith(" exfat"),
+                "GAMES mount type was not reported")
 
 
 if __name__ == "__main__":
     test_runtime()
     test_units()
+    test_mountinfo()
     print("PASS: bounded persistent diagnostics, STORAGE failure fallback and early unit ownership")

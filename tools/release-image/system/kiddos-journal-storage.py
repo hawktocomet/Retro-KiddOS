@@ -5,27 +5,20 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-import subprocess
 import sys
+
+from kiddos_mountinfo import is_expected_mount
 
 
 def main() -> int:
     storage = Path(os.environ.get("KIDDOS_JOURNAL_STORAGE", "/storage"))
-    if not os.path.ismount(storage):
-        return 1
-    try:
-        mounted = subprocess.run(
-            ["/usr/bin/findmnt", "-rn", "-o", "FSTYPE,UUID", "--target", str(storage)],
-            check=False, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            text=True, timeout=2,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return 1
-    if mounted.returncode != 0 or mounted.stdout.strip().split() != [
-        "ext4", os.environ.get(
+    if not is_expected_mount(
+        storage,
+        "ext4",
+        os.environ.get(
             "KIDDOS_JOURNAL_STORAGE_UUID", "66a1cba6-bd6c-4d85-8545-c508246ae2ee"
         ),
-    ]:
+    ):
         return 1
 
     persistent = storage / ".cache/log/journal"

@@ -14,6 +14,8 @@ import subprocess
 import sys
 import time
 
+from kiddos_mountinfo import describe_mount, is_expected_mount
+
 
 STORAGE = Path(os.environ.get("KIDDOS_DIAGNOSTICS_STORAGE", "/storage"))
 FLASH = Path(os.environ.get("KIDDOS_DIAGNOSTICS_FLASH", "/flash"))
@@ -32,26 +34,17 @@ ROTATIONS = 2
 RUN_OUTPUT_LIMIT = 32 * 1024
 MONITOR_WINDOW = 35 * 60
 SECRET_VALUE = re.compile(
-    r"(?i)\b(password|passphrase|psk|credential|secret|token|private[ _-]?key)\b"
+    r"(?i)\b(password|passphrase|psk|credential|secret|token|private[ _-]?key|"
+    r"ssid|service[_ -]?id|service[_ -]?name|network[_ -]?name)\b"
     r"([\t ]*[:=][\t ]*)([^,\r\n]+)"
 )
+CONNMAN_SERVICE_ID = re.compile(r"(?i)\bwifi_[0-9a-f]{8,}_[a-z0-9_-]+\b")
 CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 
 def storage_is_mounted() -> bool:
     """Reject initramfs tmpfs fallback; only the prebuilt ext4 volume is primary."""
-    if not os.path.ismount(STORAGE):
-        return False
-    try:
-        result = subprocess.run(
-            ["/usr/bin/findmnt", "-rn", "-o", "FSTYPE,UUID", "--target", str(STORAGE)],
-            check=False, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            text=True, timeout=2,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    fields = result.stdout.strip().split()
-    return result.returncode == 0 and fields == ["ext4", STORAGE_UUID]
+    return is_expected_mount(STORAGE, "ext4", STORAGE_UUID)
 
 
 def select_log_dir() -> Path | None:
@@ -102,6 +95,7 @@ def restore_flash_read_only() -> None:
 def sanitize(value: str, limit: int = 1200) -> str:
     value = CONTROL.sub("?", value)
     value = SECRET_VALUE.sub(lambda match: match.group(1) + match.group(2) + "[REDACTED]", value)
+    value = CONNMAN_SERVICE_ID.sub("wifi_[REDACTED]", value)
     value = value.replace("\r", " ").replace("\n", " ")
     return value[:limit]
 
@@ -197,22 +191,106 @@ def run_systemctl(arguments: list[str]) -> str:
 
 
 def run_findmnt() -> str:
-    try:
-        storage = subprocess.run(
-            ["/usr/bin/findmnt", "-rn", "-o", "TARGET,SOURCE,FSTYPE", "--mountpoint", "/storage"],
-            check=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, timeout=1, env=os.environ.copy(),
+    storage = sanitize(describe_mount(STORAGE), 300)
+    games = sanitize(describe_mount(STORAGE / "roms"), 300)
+    return f"storage={storage}; games={games}"
+
+
+def wifi_interface_readiness() -> str:
+    interface = Path("/sys/class/net/wlan0")
+    if not interface.exists():
+        return "wifi-driver=missing usb-adapter=unavailable rtl8188eu-firmware=" + (
+            "present" if Path(
+                "/usr/lib/kernel-overlays/base/lib/firmware/rtlwifi/rtl8188eufw.bin"
+            ).is_file() else "missing"
         )
-        games = subprocess.run(
-            ["/usr/bin/findmnt", "-rn", "-o", "TARGET,SOURCE,FSTYPE", "--mountpoint", "/storage/roms"],
-            check=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, timeout=1, env=os.environ.copy(),
+
+    driver = "unavailable"
+    module = "unavailable"
+    device = interface / "device"
+    try:
+        driver = (device / "driver").resolve(strict=True).name
+    except OSError:
+        pass
+    try:
+        module = (device / "driver/module").resolve(strict=True).name
+    except OSError:
+        pass
+
+    usb = "not-usb"
+    try:
+        for parent in (device.resolve(strict=True), *device.resolve(strict=True).parents):
+            vendor = parent / "idVendor"
+            product = parent / "idProduct"
+            if vendor.is_file() and product.is_file():
+                usb = f"{vendor.read_text().strip()}:{product.read_text().strip()}"
+                break
+    except OSError:
+        usb = "unavailable"
+
+    firmware = "present" if Path(
+        "/usr/lib/kernel-overlays/base/lib/firmware/rtlwifi/rtl8188eufw.bin"
+    ).is_file() else "missing"
+    return f"wifi-driver={driver} wifi-module={module} usb-adapter={usb} rtl8188eu-firmware={firmware}"
+
+
+def connman_wifi_readiness() -> str:
+    try:
+        result = subprocess.run(
+            ["/usr/bin/connmanctl", "technologies"], check=False,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, timeout=2, env=os.environ.copy(),
         )
     except (OSError, subprocess.TimeoutExpired) as error:
-        return f"unavailable:{type(error).__name__}"
-    storage_text = sanitize(storage.stdout, 900).strip() or "unmounted"
-    games_text = sanitize(games.stdout, 900).strip() or "unmounted"
-    return f"storage={storage_text}; games={games_text}"
+        return f"connman-wifi=unavailable:{type(error).__name__}"
+    if result.returncode != 0:
+        return f"connman-wifi=command-failed:{result.returncode}"
+    section = re.search(
+        r"/net/connman/technology/wifi\s*(.*?)(?=\n/|\Z)",
+        result.stdout, flags=re.DOTALL,
+    )
+    if not section:
+        return "connman-wifi=technology-missing"
+    values = section.group(1)
+    powered = re.search(r"(?m)^\s*Powered\s*=\s*(True|False)\s*$", values)
+    connected = re.search(r"(?m)^\s*Connected\s*=\s*(True|False)\s*$", values)
+    return "connman-wifi=powered-{} connected-{}".format(
+        powered.group(1).lower() if powered else "unknown",
+        connected.group(1).lower() if connected else "unknown",
+    )
+
+
+def supplicant_bus_readiness() -> str:
+    try:
+        result = subprocess.run(
+            ["/usr/bin/busctl", "--system", "--no-pager", "--no-legend", "list"],
+            check=False, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, timeout=2, env=os.environ.copy(),
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return f"system-bus=unavailable:{type(error).__name__}"
+    if result.returncode != 0:
+        return f"system-bus=command-failed:{result.returncode}"
+    owner = any(
+        line.split(maxsplit=1)[:1] == ["fi.w1.wpa_supplicant1"]
+        for line in result.stdout.splitlines()
+    )
+    socket_state = "present" if Path("/run/dbus/system_bus_socket").exists() else "missing"
+    return f"system-bus-socket={socket_state} supplicant-dbus={'owned' if owner else 'not-owned'}"
+
+
+def parent_wifi_preference() -> str:
+    try:
+        value = (STORAGE / ".config/kiddos/wifi-enabled.conf").read_text(
+            encoding="ascii"
+        ).strip()
+    except OSError:
+        return "parent-wifi-preference=unavailable"
+    if value == "wifi-enabled=1":
+        return "parent-wifi-preference=enabled"
+    if value == "wifi-enabled=0":
+        return "parent-wifi-preference=disabled"
+    return "parent-wifi-preference=invalid"
 
 
 def hardware_readiness() -> str:
@@ -237,6 +315,10 @@ def hardware_readiness() -> str:
     except OSError:
         interfaces = []
     result.append(f"net={','.join(interfaces[:16]) or 'none'}")
+    result.append(wifi_interface_readiness())
+    result.append(connman_wifi_readiness())
+    result.append(supplicant_bus_readiness())
+    result.append(parent_wifi_preference())
     sound = Path("/dev/snd")
     try:
         nodes = sorted(entry.name for entry in sound.iterdir())
@@ -312,7 +394,8 @@ def snapshot() -> int:
         "kiddos-identity.service", "kiddos-hardware.service",
         "kiddos-home.service", "kiddos-splash.service",
         "kiddos-wifi-policy.service", "kiddos-storage-sync.service",
-        "connman.service", "sshd.service", "kernel-overlays.service",
+        "dbus.service", "connman.service", "wpa_supplicant.service",
+        "sshd.service", "kernel-overlays.service",
         "network-base.service", "systemd-modules-load.service",
         "systemd-udevd.service", "systemd-udev-trigger.service", "storage.mount",
         "rpp-wireless-select.service", "rpp-wireless-consume.service",

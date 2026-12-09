@@ -1,5 +1,6 @@
 [Unit]
 Description=Run the local persistent wireless driver health gate
+After=kiddos-runtime-integrity.service
 
 [Timer]
 OnBootSec=45s

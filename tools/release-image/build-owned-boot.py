@@ -482,6 +482,9 @@ def prepare_rootfs(rootfs: Path, storage: Path, games: Path,
     for source_name, destination in (
         ("kiddos-runtime-integrity.py", "usr/libexec/kiddos-runtime-integrity"),
         ("kiddos-boot-diagnostics.py", "usr/libexec/kiddos-boot-diagnostics"),
+        ("kiddos_mountinfo.py", "usr/libexec/kiddos_mountinfo.py"),
+        ("kiddos-offline-network-recovery.py",
+         "usr/libexec/kiddos-offline-network-recovery"),
         ("kiddos-identity.sh", "usr/libexec/kiddos-identity"),
         ("kiddos-wifi-policy.sh", "usr/libexec/kiddos-wifi-policy"),
         ("kiddos-journal-storage.py", "usr/libexec/kiddos-journal-storage"),
@@ -492,6 +495,7 @@ def prepare_rootfs(rootfs: Path, storage: Path, games: Path,
         "kiddos.target", "kiddos-runtime-integrity.service",
         "kiddos-hardware.service", "kiddos-home.service",
         "kiddos-identity.service", "kiddos-wifi-policy.service",
+        "kiddos-offline-network-recovery.service",
         "kiddos-storage-sync.service",
         "kiddos-boot-diagnostics.service",
         "kiddos-boot-diagnostics-snapshot.service",
@@ -595,6 +599,7 @@ def prepare_rootfs(rootfs: Path, storage: Path, games: Path,
     for unit in (
         "kiddos-runtime-integrity.service", "kiddos-hardware.service",
         "kiddos-home.service", "kiddos-wifi-policy.service",
+        "kiddos-offline-network-recovery.service",
         "rpp-wireless-consume.service",
         "kiddos-storage-sync.service",
         "rpp-wireless-health.timer", "rpp-wireless-clean-shutdown.service",
@@ -788,6 +793,7 @@ def validate_units(rootfs: Path) -> None:
         "kiddos.target", "kiddos-runtime-integrity.service",
         "kiddos-hardware.service", "kiddos-home.service",
         "kiddos-identity.service", "kiddos-wifi-policy.service",
+        "kiddos-offline-network-recovery.service",
         "kiddos-storage-sync.service", "kiddos-journal-storage.service",
         "kiddos-boot-diagnostics.service",
         "kiddos-boot-diagnostics-snapshot.service",
@@ -1287,6 +1293,8 @@ def verify_systemd_inventory(rootfs: Path) -> None:
         raise ValueError("early diagnostics must be independent of the KiddOS target")
     if not (target_wants / "rpp-wireless-consume.service").is_symlink():
         raise ValueError("wireless diagnostic recorder is not deferred until KiddOS startup")
+    if not (target_wants / "kiddos-offline-network-recovery.service").is_symlink():
+        raise ValueError("offline Wi-Fi/SSH recovery is not available without SSH access")
     if (rootfs / "storage/.please_resize_me").exists():
         raise ValueError("stock resize marker exists in SYSTEM")
     if any((rootfs / "usr/lib/systemd/system/multi-user.target.wants" / name).exists()
