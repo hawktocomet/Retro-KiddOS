@@ -6,17 +6,23 @@ MusicBrainz identifiers already present in local tags.
 """
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+import gzip
+from io import BytesIO
 import json
 import hashlib
+import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
+from tempfile import TemporaryDirectory
+from threading import Lock
 from time import monotonic, sleep
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import UUID, uuid4
+from xml.etree import ElementTree
 
 from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QImage, QImageReader, QPainter
@@ -36,6 +42,13 @@ TMDB = "https://api.themoviedb.org/3"
 SCREENSCRAPER = "https://api.screenscraper.fr/api2/jeuRecherche.php"
 SCREENSCRAPER_API_ROOT = "https://api.screenscraper.fr/api2/"
 SCREENSCRAPER_SOFTNAME = "KiddOS Media Manager"
+ARCADEDB = "https://adb.arcadeitalia.net/service_scraper.php"
+
+SKYSCRAPER_PLATFORMS = {
+    "gb": "gb", "gbc": "gbc", "gba": "gba", "nes": "nes",
+    "snes": "snes", "genesis": "megadrive", "ngp": "ngp",
+    "ngpc": "ngpc", "arcade": "fba",
+}
 
 SCREENSCRAPER_SYSTEMS = {
     "arcade": 75, "nes": 3, "gb": 9, "gbc": 10, "gba": 12,
@@ -82,6 +95,7 @@ class ArtworkMatch:
     preview_error: str = ""
     preview_source_url: str = ""
     preview_data: bytes = field(default=b"", repr=False, compare=False)
+    local_image_data: bytes = field(default=b"", repr=False, compare=False)
 
 
 def media_title_year(value):
@@ -108,6 +122,27 @@ def media_title_year(value):
                   " ", text, flags=re.IGNORECASE)
     text = re.sub(r"\s+", " ", text).strip(" -_[]()")
     return text[:200], year
+
+
+def game_search_title(value):
+    """Remove common ROM dump tags while retaining a human-readable title."""
+    text = str(value or "")
+    if Path(text).suffix.casefold() in {".nes", ".sfc", ".smc", ".gb", ".gbc", ".gba",
+                                       ".gen", ".md", ".smd", ".ngp", ".ngc", ".zip", ".7z"}:
+        text = Path(text).stem
+    text = text.replace("_", " ")
+    if " " not in text.strip():
+        text = text.replace(".", " ")
+    dump_tag = (r"usa|us|europe|japan|world|canada|australia|asia|korea|brazil|"
+                r"en(?:\s*,\s*[a-z]{2})*|rev(?:ision)?\s*[a-z0-9.-]*|"
+                r"v(?:er(?:sion)?)?\s*[0-9][a-z0-9.-]*|proto(?:type)?|beta|demo|"
+                r"sgb\s+enhanced|gb\s+compatible|virtual\s+console|kiosk|"
+                r"\d{3,4}in1")
+    text = re.sub(rf"\s*\((?:{dump_tag})[^)]*\)\s*", " ", text, flags=re.IGNORECASE)
+    text = re.sub(rf"\s*\[(?:{dump_tag})[^\]]*\]\s*", " ", text, flags=re.IGNORECASE)
+    text = re.sub(r"\s*[-_]\s*[A-Z0-9]{1,8}$", " ", text)
+    text = re.sub(r"\s+", " ", text).strip(" .-_[]()")
+    return text[:200]
 
 
 def _safe_url(value):
@@ -273,11 +308,29 @@ def test_screenscraper_connection(credentials, opener=None):
 
 class ArtworkProviders:
     """Search public providers and cache validated artwork in the local library."""
-    def __init__(self, opener=None, archive_opener=None, credential_store=None):
+    def __init__(self, opener=None, archive_opener=None, credential_store=None,
+                 skyscraper_executable=None):
         self.direct = opener or build_opener(_SameHostRedirect())
         self.archive = archive_opener or build_opener(_ArchiveRedirect())
         self.credentials = credential_store or CredentialStore()
         self.musicbrainz_retry_at = 0.0
+        self.arcadedb_lock = Lock()
+        self.skyscraper_executable = self._find_skyscraper(skyscraper_executable)
+
+    @staticmethod
+    def _find_skyscraper(configured=None):
+        """Resolve an optional Skyscraper executable without fixed install paths."""
+        configured = configured or os.environ.get("KIDDOS_SKYSCRAPER")
+        if configured:
+            candidate = Path(configured).expanduser()
+            if candidate.is_file():
+                return str(candidate)
+            return shutil.which(str(configured))
+        for name in ("Skyscraper", "skyscraper", "Skyscraper.exe"):
+            executable = shutil.which(name)
+            if executable:
+                return executable
+        return None
 
     @staticmethod
     def _now():
@@ -330,6 +383,7 @@ class ArtworkProviders:
         try:
             with self.direct.open(request, timeout=10) as response:
                 data = response.read(MAX_JSON + 1)
+                encoding = (response.headers.get("Content-Encoding") or "").casefold()
         except HTTPError as error:
             retry = error.headers.get("Retry-After", "")
             status = error.code
@@ -349,6 +403,14 @@ class ArtworkProviders:
             raise ValueError("Artwork search is unavailable. You can choose artwork from your computer.") from None
         if len(data) > MAX_JSON:
             raise ValueError("Artwork search response exceeded the safe size limit.")
+        if encoding == "gzip":
+            try:
+                with gzip.GzipFile(fileobj=BytesIO(data)) as stream:
+                    data = stream.read(MAX_JSON + 1)
+            except (OSError, EOFError):
+                raise ValueError("Artwork search returned invalid compressed data.") from None
+            if len(data) > MAX_JSON:
+                raise ValueError("Artwork search response exceeded the safe size limit.")
         try:
             result = json.loads(data)
         except (UnicodeDecodeError, json.JSONDecodeError):
@@ -357,19 +419,188 @@ class ArtworkProviders:
                              (self._now() + timedelta(seconds=ttl)).isoformat())
         return result
 
+    def _arcadedb_matches(self, library, shortname):
+        """Resolve one MAME-style arcade set using ArcadeDB's documented service."""
+        shortname = str(shortname or "").strip()
+        if not ARCADE_SHORTNAME.fullmatch(shortname):
+            return []
+        key = shortname.casefold()
+        url = f"{ARCADEDB}?{urlencode({'ajax': 'query_mame', 'game_name': key})}"
+        cache_key = f"arcadedb:mame:{key}"
+        # ArcadeDB recommends a single connection per IP. App imports are
+        # already sequential; the lock also protects direct provider clients.
+        with self.arcadedb_lock:
+            result = self._json(library, cache_key, url, 24 * 3600,
+                                headers={"Accept-Encoding": "gzip"})
+        records = result.get("result", []) if isinstance(result, dict) else []
+        if not isinstance(records, list):
+            return []
+        matches = []
+        for record in records[:4]:
+            if not isinstance(record, dict):
+                continue
+            if str(record.get("game_name") or "").casefold() != key:
+                continue
+            title = str(record.get("title") or "").strip()
+            if not title:
+                continue
+            flyer = str(record.get("url_image_flyer") or "")
+            title_screen = str(record.get("url_image_title") or "")
+            images = tuple(image for image in (flyer, title_screen)
+                           if _safe_url(image) and
+                           (urlparse(image).hostname or "").casefold() == "adb.arcadeitalia.net")
+            if not images:
+                continue
+            year = str(record.get("year") or "").strip()
+            maker = str(record.get("manufacturer") or "").strip()
+            art_kind = "promotional flyer" if flyer in images else "game title screen"
+            parts = [part for part in (year, maker, art_kind) if part]
+            page = str(record.get("url") or "")
+            if (not _safe_url(page) or
+                (urlparse(page).hostname or "").casefold() != "adb.arcadeitalia.net"):
+                page = f"https://adb.arcadeitalia.net/?mame={quote(key)}"
+            matches.append(ArtworkMatch(
+                title, "ArcadeDB", images[0], page, "Arcade Database by motoschifo",
+                "Artwork rights remain with their respective owners",
+                "https://adb.arcadeitalia.net/service_scraper.php",
+                "ArcadeDB data · cite Arcade Database and its contributors",
+                " · ".join(parts), images[0], confident=True,
+                fallback_urls=images[1:]))
+        return matches
+
+    def _skyscraper_matches(self, library, row, title, *, corrected=False):
+        """Run one optional Skyscraper lookup in a disposable isolated cache."""
+        executable = self.skyscraper_executable
+        platform = row["platform"]
+        mapped = SKYSCRAPER_PLATFORMS.get(platform)
+        source = Path(row["source"])
+        if not executable or not mapped or not source.is_file():
+            return []
+        module = "arcadedb" if platform == "arcade" else "thegamesdb"
+        try:
+            with TemporaryDirectory(prefix="artwork-skyscraper-", dir=library.temp) as name:
+                root = Path(name)
+                config = root / "config.ini"
+                config.write_text("", encoding="utf-8")
+                cache = root / "cache"
+                cache.mkdir()
+                env = os.environ.copy()
+                env["NO_COLOR"] = "1"
+                env["XDG_CONFIG_HOME"] = str(root / "xdg-config")
+                env["XDG_CACHE_HOME"] = str(root / "xdg-cache")
+                env["XDG_DATA_HOME"] = str(root / "xdg-data")
+                if os.name == "nt":
+                    env["APPDATA"] = str(root / "appdata")
+                    env["LOCALAPPDATA"] = str(root / "localappdata")
+                    env["USERPROFILE"] = str(root / "profile")
+                command = [executable, "-p", mapped, "-s", module, "--refresh",
+                           "--stderr", "-t", "1", "-m", "45", "-c", str(config),
+                           "-d", str(cache), "-i", str(source.parent)]
+                if corrected and title:
+                    command.extend(["--query", title])
+                command.append(str(source))
+                result = subprocess.run(command, cwd=root, env=env,
+                                        capture_output=True, text=True,
+                                        timeout=45, check=False)
+                if result.returncode != 0:
+                    return []
+                return self._read_skyscraper_result(cache, source, mapped, module,
+                                                     result.stdout)
+        except (OSError, subprocess.SubprocessError, UnicodeError, ValueError):
+            return []
+
+    @staticmethod
+    def _read_skyscraper_result(cache, source, platform, module, output):
+        """Read only the selected ROM's cached cover, never its source file."""
+        cache = cache.resolve()
+        quickids, resources = cache / "quickid.xml", cache / "db.xml"
+        if (not quickids.is_file() or not resources.is_file()
+            or quickids.stat().st_size > 2 * 1024 * 1024
+            or resources.stat().st_size > 8 * 1024 * 1024):
+            return []
+        target = os.path.normcase(str(source.resolve()))
+        try:
+            quick_root = ElementTree.parse(quickids).getroot()
+            entry = next((node for node in quick_root.findall("quickid")
+                          if os.path.normcase(str(Path(node.get("filepath", "")).resolve())) == target), None)
+            if entry is None or not entry.get("id"):
+                return []
+            identifier = entry.get("id")
+            data_root = ElementTree.parse(resources).getroot()
+        except (OSError, ElementTree.ParseError, ValueError):
+            return []
+        values = {}
+        for node in data_root.findall("resource"):
+            if node.get("id") == identifier:
+                values.setdefault(node.get("type", ""), node.text or "")
+        title, relative = values.get("title", "").strip(), values.get("cover", "").strip()
+        if not title or not relative:
+            return []
+        artwork = (cache / relative).resolve()
+        try:
+            artwork.relative_to(cache)
+        except ValueError:
+            return []
+        if not artwork.is_file() or artwork.stat().st_size > MAX_ART:
+            return []
+        data = artwork.read_bytes()
+        if not _image_suffix(data):
+            return []
+        reader = QImageReader(str(artwork))
+        reader.setDecideFormatFromContent(True)
+        size = reader.size()
+        if (not size.isValid() or size.width() * size.height() > 40_000_000
+            or not reader.canRead()):
+            return []
+        score = re.search(r"Search match:\s*(\d{1,3})\s*%", output or "", re.IGNORECASE)
+        confident = bool(score and int(score.group(1)) == 100)
+        release, publisher = values.get("releasedate", "").strip(), values.get("publisher", "").strip()
+        parts = [part for part in ((release[:4] if release else ""), publisher, "box artwork") if part]
+        image_key = hashlib.sha256(module.encode() + b"\0" + platform.encode()
+                                   + b"\0" + data).hexdigest()
+        return [ArtworkMatch(
+            title, f"Skyscraper · {module}", f"skyscraper://{module}/{image_key}",
+            "https://gemba.github.io/skyscraper/", "Skyscraper metadata provider",
+            "Provider artwork rights apply", "https://gemba.github.io/skyscraper/",
+            f"Cover match from {module}", " · ".join(parts),
+            confident=confident, local_image_data=data)]
+
     def search(self, library, item_id, kind, query=None, *, year=None, skip_direct=False,
                allow_existing=False):
         row = library.item(item_id)
         if row["artwork"] and not allow_existing:
             return []
         if kind == "game":
-            title, inferred_year = media_title_year(query or Path(row["source"]).stem)
-            title = self._arcade_title(row, title)
-            if not skip_direct:
-                direct = self._libretro_match(row, title)
-                if direct:
-                    return [direct]
-            return self._screenscraper_matches(library, title, row["platform"])
+            explicit_query = bool(query and str(query).strip())
+            title = game_search_title(query if explicit_query else Path(row["source"]).stem)
+            arcade_error = ""
+            if not explicit_query:
+                title = self._arcade_title(row, title)
+                if not skip_direct:
+                    if row["platform"] == "arcade":
+                        try:
+                            direct = self._arcadedb_matches(library, Path(row["source"]).stem)
+                        except (OSError, ValueError, TypeError) as error:
+                            arcade_error = str(error)
+                            direct = []
+                        if direct:
+                            return direct
+                    else:
+                        direct = self._libretro_match(row, title)
+                        if direct:
+                            return [direct]
+            matches = self._skyscraper_matches(library, row, title, corrected=explicit_query)
+            if matches:
+                return matches
+            # ScreenScraper remains an optional configured fallback. Neither
+            # console nor arcade artwork requires its developer credentials.
+            matches = self._screenscraper_matches(library, title, row["platform"])
+            if matches:
+                return matches
+            if arcade_error:
+                raise ValueError("Arcade artwork lookup is temporarily unavailable. "
+                                 "Check the connection or retry later.") from None
+            return []
         if kind == "movie":
             self.expire_tmdb_cache(library)
             title, inferred_year = media_title_year(query or row["title"])
@@ -692,7 +923,7 @@ class ArtworkProviders:
         allowed = (host == "coverartarchive.org" or host.endswith(".coverartarchive.org")
                    or host == "raw.githubusercontent.com" or host == "static.tvmaze.com"
                    or host == "image.tmdb.org" or host == "api.screenscraper.fr"
-                   or host.endswith(".screenscraper.fr"))
+                   or host.endswith(".screenscraper.fr") or host == "adb.arcadeitalia.net")
         if not allowed:
             raise ValueError("Artwork image host is not one of the selected providers.")
         opener = self.archive if archive else self.direct
@@ -728,6 +959,8 @@ class ArtworkProviders:
             return match.preview_path
         match.preview_source_url = ""
         match.preview_data = b""
+        if match.local_image_data:
+            return self._preview_local_data(library, match)
         urls = list(dict.fromkeys(url for url in (match.preview_url, match.image_url) if url))
         last_error = None
         for url in urls:
@@ -767,6 +1000,36 @@ class ArtworkProviders:
                                "No artwork image was available to preview.")
         return ""
 
+    @staticmethod
+    def _preview_local_data(library, match):
+        data = match.local_image_data
+        raw_path = library.temp / f"art-preview-source-{uuid4().hex}{_image_suffix(data)}"
+        try:
+            raw_path.write_bytes(data)
+            reader = QImageReader(str(raw_path))
+            reader.setDecideFormatFromContent(True)
+            reader.setAutoTransform(True)
+            size = reader.size()
+            if (not size.isValid() or size.width() * size.height() > 40_000_000
+                or not reader.canRead()):
+                raise ValueError("KiddOS could not decode this provider image.")
+            size.scale(QSize(1024, 1024), Qt.AspectRatioMode.KeepAspectRatio)
+            reader.setScaledSize(size)
+            image = reader.read()
+            preview = library.temp / f"art-preview-{uuid4().hex}.png"
+            if image.isNull() or not image.save(str(preview), "PNG"):
+                raise ValueError("KiddOS could not prepare this image preview.")
+            match.preview_path = str(preview)
+            match.preview_error = ""
+            match.preview_source_url = match.image_url
+            match.preview_data = data
+            return match.preview_path
+        except (OSError, ValueError) as error:
+            match.preview_error = _preview_failure(error)
+            return ""
+        finally:
+            raw_path.unlink(missing_ok=True)
+
     def apply(self, library, item_id, match, *, replace=False):
         if library.item(item_id)["artwork"] and not replace:
             return False
@@ -790,9 +1053,11 @@ class ArtworkProviders:
                 match.image_url = url
                 match.preview_source_url = ""
                 match.preview_data = b""
+                match.local_image_data = b""
                 return True
             try:
                 data = (match.preview_data if match.preview_source_url == url and match.preview_data
+                        else match.local_image_data if url == match.image_url and match.local_image_data
                         else self._download(url, archive=match.provider == "Cover Art Archive"))
             except ValueError as error:
                 last_error = error
@@ -814,6 +1079,7 @@ class ArtworkProviders:
                                        item=item_id)
                 match.preview_source_url = ""
                 match.preview_data = b""
+                match.local_image_data = b""
                 return True
             finally:
                 temporary.unlink(missing_ok=True)

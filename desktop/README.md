@@ -77,13 +77,24 @@ the share returns. No SMB client or share credential manager is bundled.
 ### Automatic artwork
 
 Artwork search starts during individual imports and when a playlist or season
-is completed. Games use exact `Named_Boxarts` entries from Libretro; MAME's
-local game list and an arcade short-name alias table expand common ROM names,
-with ScreenScraper available as an exact-title box-art/flyer fallback. Movies
-use TMDB title-and-year matches. Music uses embedded covers first, then tagged
+is completed. Games use exact `Named_Boxarts` entries from Libretro for the
+eight console systems. Arcade imports use ArcadeDB's exact MAME set lookup,
+preferring an authentic promotional flyer. The optional Skyscraper command-line
+tool can provide a per-ROM fallback across all nine systems: TheGamesDB for
+consoles and ArcadeDB for arcade. It is invoked with a disposable cache and
+configuration, and original ROMs are never changed. Install a supported
+Skyscraper build on `PATH` or set `KIDDOS_SKYSCRAPER` to its executable; normal
+Libretro and ArcadeDB lookups do not require Skyscraper or ScreenScraper
+credentials. TheGamesDB's public lookup is limited to 1,000 requests per IP per
+month and its current policy may require a personal API key for higher limits.
+No ScreenScraper developer credentials are bundled or borrowed. Movies
+continue to use TMDB title-and-year matches. Music uses embedded covers first, then tagged
 MusicBrainz release IDs or exact album/artist matches through Cover Art Archive.
 TV uses TVmaze show and season metadata. No general-purpose image search is
 used for covers.
+
+The game-specific provider map and live Qt acceptance limitations are recorded
+in [Games artwork pilot acceptance](../docs/overnight/2026-12-08-games-artwork-pilot.md).
 
 TMDB needs a personal API Read Access Token. Get one by signing into TMDB,
 opening account **Settings → API**, and applying for the free developer API key;
@@ -105,11 +116,14 @@ library or repository. Do not put credentials in support messages or source
 files. The rest of Media Manager remains usable without provider credentials or
 an internet connection.
 
-Only exact title/year or exact release/name results are eligible for automatic
-selection. Duplicate editions remain in the artwork-choice dialog with the
-source media title, preview, provider details, **Search again**, and a local
-image fallback. If no suitable cover exists, the app reports that no verified
-match was found. Mixed music playlists create a local collage from available
+Only exact title/year or provider-identified game results are eligible for
+automatic selection. Corrected search terms are passed to the provider;
+ambiguous candidates remain in the artwork-choice dialog with the source media
+title, preview, provider details, an editable search field, **Search artwork**,
+and a local image fallback. Press Enter or the button to search. Search
+progress, provider failures and zero-result states appear in that dialog. If
+no suitable cover exists, the app reports that no verified match was found.
+Mixed music playlists create a local collage from available
 album covers. Acquired artwork is stored once in the shared local cache and
 reused by assigned devices. Provider attribution and rights remain associated
 with each item. TMDB's attribution is shown in **About**; its API use is free

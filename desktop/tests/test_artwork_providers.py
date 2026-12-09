@@ -1,8 +1,10 @@
 """Deterministic provider matching, cache and attribution regressions."""
 from io import BytesIO
 from datetime import datetime, timedelta, timezone
+import gzip
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import subprocess
 import json
 import unittest
 from unittest.mock import patch
@@ -15,14 +17,17 @@ from PySide6.QtGui import QImage, QImageReader
 
 from kiddos_manager.artwork_providers import (ArtworkMatch, ArtworkProviders,
                                               _SameHostRedirect, media_title_year,
+                                              game_search_title, SKYSCRAPER_PLATFORMS,
                                               test_screenscraper_connection)
-from kiddos_manager.library import Library
+from kiddos_manager.library import Library, digest
 
 
 class Response:
-    def __init__(self, data, content_type="image/png"):
+    def __init__(self, data, content_type="image/png", content_encoding=""):
         self.data = BytesIO(data)
         self.headers = {"Content-Type": content_type}
+        if content_encoding:
+            self.headers["Content-Encoding"] = content_encoding
 
     def read(self, size=-1):
         return self.data.read(size)
@@ -88,6 +93,118 @@ class ArtworkProviderTests(unittest.TestCase):
         self.assertEqual(media_title_year("Dr. No (1962).mkv"), ("Dr. No", "1962"))
         self.assertEqual(media_title_year("1917 (2019).mkv"), ("1917", "2019"))
         self.assertEqual(media_title_year("Super_Mario_Bros_(USA).nes"), ("Super Mario Bros", ""))
+        self.assertEqual(game_search_title("Metroid Fusion (USA) (Rev 1).gba"), "Metroid Fusion")
+        self.assertEqual(game_search_title("Super Mario Bros. (World) [v1.2].nes"),
+                         "Super Mario Bros")
+        self.assertEqual(game_search_title(
+            "Legend of Zelda, The - Link's Awakening DX (USA, Europe) (SGB Enhanced) (GB Compatible).gbc"),
+            "Legend of Zelda, The - Link's Awakening DX")
+        self.assertEqual(game_search_title("Super Metroid (Japan, USA) (En,Ja).sfc"), "Super Metroid")
+
+    def test_arcadedb_exact_set_prefers_flyer_and_persists_provider_art(self):
+        arcade = self.root / "bublbobl.zip"
+        arcade.write_bytes(b"synthetic MAME set fixture")
+        item, _ = self.library.import_file("game", arcade)
+        self.library.execute("UPDATE item SET platform='arcade' WHERE id=?", (item,))
+        provider = ArtworkProviders(credential_store=FakeCredentials())
+        with patch.object(provider, "_json", return_value={"result": [{
+            "game_name": "bublbobl", "title": "Bubble Bobble (Japan, Ver 0.1)",
+            "year": "1986", "manufacturer": "Taito",
+            "url": "https://adb.arcadeitalia.net/?mame=bublbobl",
+            "url_image_flyer": "https://adb.arcadeitalia.net/media/bublbobl/flyer",
+            "url_image_title": "https://adb.arcadeitalia.net/media/bublbobl/title",
+        }]}):
+            matches = provider.search(self.library, item, "game")
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0].title, "Bubble Bobble (Japan, Ver 0.1)")
+        self.assertEqual(matches[0].provider, "ArcadeDB")
+        self.assertIn("flyer", matches[0].image_url)
+        self.assertIn("title", matches[0].fallback_urls[0])
+        provider.direct = Opener(self.image_data)
+        self.assertTrue(provider.preview(self.library, matches[0]))
+        self.assertTrue(provider.apply(self.library, item, matches[0]))
+        row = self.library.item(item)
+        self.assertEqual(row["artwork_name"], "ArcadeDB")
+        self.assertTrue((self.library.art / row["artwork"]).is_file())
+        self.assertEqual(self.library.artwork_credit(item=item)["provider"], "ArcadeDB")
+
+    def test_arcadedb_json_gzip_response_is_bounded_and_decoded(self):
+        payload = b'{"release":6,"result":[]}'
+        provider = ArtworkProviders(opener=Opener(gzip.compress(payload)),
+                                    credential_store=FakeCredentials())
+        provider.direct = type("GzipOpener", (), {
+            "open": lambda _self, *_args, **_kwargs:
+                Response(gzip.compress(payload), "application/json", "gzip")})()
+        self.assertEqual(provider._json(self.library, "arcadedb:gzip",
+                                        "https://adb.arcadeitalia.net/service_scraper.php",
+                                        60), {"release": 6, "result": []})
+
+    def test_edited_arcade_query_overrides_rom_shortname_alias(self):
+        arcade = self.root / "bublbobl.zip"
+        arcade.write_bytes(b"synthetic MAME set fixture")
+        item, _ = self.library.import_file("game", arcade)
+        self.library.execute("UPDATE item SET platform='arcade' WHERE id=?", (item,))
+        provider = ArtworkProviders(credential_store=FakeCredentials())
+        match = ArtworkMatch("Corrected Bubble Bobble", "Skyscraper · arcadedb",
+                             "skyscraper://arcadedb/synthetic", confident=False)
+        with (patch.object(provider, "_skyscraper_matches", return_value=[match]) as scraper,
+              patch.object(provider, "_arcadedb_matches") as arcadedb,
+              patch.object(provider, "_screenscraper_matches", return_value=[]) as screenscraper):
+            matches = provider.search(self.library, item, "game", "Corrected Bubble Bobble")
+        self.assertEqual(matches, [match])
+        scraper.assert_called_once_with(self.library, self.library.item(item),
+                                        "Corrected Bubble Bobble", corrected=True)
+        arcadedb.assert_not_called()
+        screenscraper.assert_not_called()
+
+    def test_skyscraper_maps_all_kiddos_platforms_and_reads_only_isolated_cover(self):
+        source = self.root / "synthetic-game.gba"
+        source.write_bytes(b"lawful synthetic fixture")
+        item, _ = self.library.import_file("game", source)
+        executable = self.root / "synthetic-skyscraper"
+        executable.write_text("test placeholder", encoding="utf-8")
+        provider = ArtworkProviders(credential_store=FakeCredentials(),
+                                    skyscraper_executable=str(executable))
+        original_digest = digest(source)
+        commands = []
+
+        def fake_run(command, **kwargs):
+            commands.append(command)
+            cache = Path(command[command.index("-d") + 1])
+            cache.mkdir(parents=True, exist_ok=True)
+            identifier = "synthetic-result"
+            (cache / "quickid.xml").write_text(
+                f'<quickids><quickid filepath="{source}" id="{identifier}"/></quickids>',
+                encoding="utf-8")
+            (cache / "db.xml").write_text(
+                f'<resources><resource id="{identifier}" type="title">Corrected Game</resource>'
+                f'<resource id="{identifier}" type="releasedate">2002-11-18</resource>'
+                f'<resource id="{identifier}" type="publisher">Synthetic publisher</resource>'
+                f'<resource id="{identifier}" type="cover">covers/test.png</resource></resources>',
+                encoding="utf-8")
+            (cache / "covers").mkdir()
+            (cache / "covers" / "test.png").write_bytes(self.image_data)
+            return subprocess.CompletedProcess(command, 0, "Search match: 83 %", "")
+
+        with patch("kiddos_manager.artwork_providers.subprocess.run", side_effect=fake_run):
+            for platform, scraper_platform in SKYSCRAPER_PLATFORMS.items():
+                self.library.execute("UPDATE item SET platform=? WHERE id=?", (platform, item))
+                matches = provider._skyscraper_matches(self.library, self.library.item(item),
+                                                       "Corrected Game", corrected=True)
+                self.assertEqual(len(matches), 1, platform)
+                self.assertEqual(matches[0].title, "Corrected Game")
+                self.assertFalse(matches[0].confident)
+                self.assertEqual(matches[0].local_image_data, self.image_data)
+                command = commands[-1]
+                self.assertEqual(command[command.index("-p") + 1], scraper_platform)
+                self.assertEqual(command[command.index("--query") + 1], "Corrected Game")
+                self.assertEqual(command[command.index("-c") + 1].rsplit("/", 1)[-1], "config.ini")
+                self.assertTrue(Path(command[command.index("-d") + 1]).parent.is_relative_to(self.library.temp))
+            selected = matches[0]
+            self.assertTrue(provider.preview(self.library, selected))
+            self.assertTrue(provider.apply(self.library, item, selected))
+        self.assertEqual(digest(source), original_digest)
+        self.assertTrue((self.library.art / self.library.item(item)["artwork"]).is_file())
 
     def test_movie_provider_uses_tmdb_and_requires_exact_title_and_year(self):
         path = self.root / "The Matrix (1999).mp4"
@@ -181,7 +298,8 @@ class ArtworkProviderTests(unittest.TestCase):
         self.library.execute("UPDATE acquired_art SET cached_at=? WHERE source_url=?", (old_time, old_url))
         self.library.execute("UPDATE acquired_art SET cached_at=? WHERE source_url=?", (current_time, current_url))
         self.library.cache_search("tmdb:movie:expired:2020", "{}", old_time)
-        self.library.cache_search("tmdb:movie:current:2020", "{}", (now + timedelta(days=1)).isoformat())
+        self.library.cache_search("tmdb:movie:current:2020", "{}",
+                                  (datetime.now(timezone.utc) + timedelta(days=1)).isoformat())
 
         with patch.object(provider, "_now", return_value=now):
             provider.expire_tmdb_cache(self.library)

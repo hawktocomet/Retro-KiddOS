@@ -21,12 +21,13 @@ from PySide6.QtWidgets import (
 
 from .artwork import find_sidecar, store_image
 from .artwork_providers import (ArtworkMatch, ArtworkProviders, media_title_year,
-                                ProviderConnectionStatus, test_screenscraper_connection)
+                                game_search_title, ProviderConnectionStatus,
+                                test_screenscraper_connection)
 from .credentials import CredentialStore
 from .catalog import build_export, episode_number, inspect_rom
 from .errors import OperationCancelled
 from .library import ASSIGNABLE, PLATFORMS, Library
-from .metadata import infer_season_details, local_title
+from .metadata import infer_season_details, local_title, normalize
 from .prepare import Processor
 from .sync import SyncEngine
 from .volumes import host_volumes, safe_remove, validate_library_root
@@ -147,20 +148,36 @@ class DeviceAssignmentDialog(QDialog):
 
 
 class ArtworkMatchDialog(QDialog):
-    """Let the parent confirm an uncertain artwork result with a local preview."""
-    def __init__(self, matches, parent=None, *, source_title=""):
+    """Reusable search, candidate review and selection dialog for artwork."""
+    def __init__(self, matches, parent=None, *, source_title="", query="", status=""):
         super().__init__(parent)
-        self.setWindowTitle("Choose artwork")
-        self.setMinimumSize(620, 440)
+        self.setWindowTitle("Find artwork")
+        self.setMinimumSize(680, 500)
         self.matches = matches
         self.action = {"action": "cancel"}
         layout = QVBoxLayout(self)
-        intro_text = (f'Artwork for “{source_title}”. Choose a verified cover that matches this title. '
-                      "Provider and source details are shown below." if source_title else
-                      "Choose the verified cover that matches this entertainment. Provider and source details are shown below.")
+        intro_text = (f'Artwork for “{source_title}”. Review the results and choose a match.'
+                      if source_title else "Review the results and choose a match.")
         intro = QLabel(intro_text)
         intro.setWordWrap(True)
         layout.addWidget(intro)
+        search_row = QHBoxLayout()
+        self.search_edit = QLineEdit(query)
+        self.search_edit.setObjectName("artworkSearchTerms")
+        self.search_edit.setPlaceholderText("Title or search terms")
+        self.search_edit.setClearButtonEnabled(True)
+        self.search_edit.returnPressed.connect(self.search_artwork)
+        search_row.addWidget(self.search_edit, 1)
+        self.search_button = QPushButton("Search artwork")
+        self.search_button.setObjectName("artworkSearchButton")
+        self.search_button.clicked.connect(self.search_artwork)
+        search_row.addWidget(self.search_button)
+        layout.addLayout(search_row)
+        self.status = QLabel(status or (f"{len(matches)} result(s). Choose artwork to continue."
+                                       if matches else "No results yet. Search by title."))
+        self.status.setObjectName("artworkSearchStatus")
+        self.status.setWordWrap(True)
+        layout.addWidget(self.status)
         columns = QHBoxLayout()
         self.results = QListWidget()
         self.results.setMinimumWidth(260)
@@ -177,9 +194,6 @@ class ArtworkMatchDialog(QDialog):
         self.credit.setObjectName("muted")
         layout.addWidget(self.credit)
         actions = QHBoxLayout()
-        self.search_button = QPushButton("Search again")
-        self.search_button.clicked.connect(self.search_again)
-        actions.addWidget(self.search_button)
         self.manual_button = QPushButton("Choose image…")
         self.manual_button.clicked.connect(self.choose_manual)
         actions.addWidget(self.manual_button)
@@ -190,6 +204,7 @@ class ArtworkMatchDialog(QDialog):
         self.use_button = QPushButton("Use selected artwork")
         self.use_button.setObjectName("primaryButton")
         self.use_button.clicked.connect(self.use_selected)
+        self.use_button.setEnabled(bool(matches))
         actions.addWidget(self.use_button)
         layout.addLayout(actions)
         for match in matches:
@@ -203,6 +218,8 @@ class ArtworkMatchDialog(QDialog):
 
     def show_preview(self, index):
         if not 0 <= index < len(self.matches):
+            self.preview.setText("Search for artwork or choose an image from your computer.")
+            self.credit.clear()
             return
         match = self.matches[index]
         if match.preview_path:
@@ -225,11 +242,14 @@ class ArtworkMatchDialog(QDialog):
             self.action = {"action": "use", "index": self.results.currentRow()}
             self.accept()
 
-    def search_again(self):
-        query, ok = QInputDialog.getText(self, "Search artwork again", "Title or search terms")
-        if ok and query.strip():
-            self.action = {"action": "search", "query": query.strip()}
-            self.accept()
+    def search_artwork(self):
+        query = self.search_edit.text().strip()
+        if not query:
+            self.status.setText("Enter a title or search terms first.")
+            self.search_edit.setFocus()
+            return
+        self.action = {"action": "search", "query": query}
+        self.accept()
 
     def choose_manual(self):
         path, _ = QFileDialog.getOpenFileName(self, "Choose artwork image", "",
@@ -666,7 +686,7 @@ class MainWindow(QMainWindow):
         self.edit_title_button = self.button(right, "Edit title", self.edit_title)
         self.edit_season_button = self.button(right, "Edit show and season", self.edit_season_details)
         self.replace_artwork_button = self.button(right, "Replace artwork", self.replace_artwork)
-        self.search_artwork_button = self.button(right, "Search again", self.lookup_artwork)
+        self.search_artwork_button = self.button(right, "Search artwork", self.lookup_artwork)
         self.retry_button = self.button(right, "Retry preparation", self.retry)
         self.review_game_button = self.button(right, "Review game format", self.review_game)
         self.assign_button = self.button(right, "Choose devices", self.assign, primary=True)
@@ -1728,7 +1748,7 @@ class MainWindow(QMainWindow):
         if row["artwork_name"]:
             details.append(f'Artwork · {row["artwork_name"]}')
         else:
-            details.append("Artwork needed before sync · choose Search again or Replace artwork")
+            details.append("Artwork needed before sync · choose Search artwork or Replace artwork")
         credits = self.library.artwork_credits(item=row["id"]) if row["artwork"] else []
         for credit in credits:
             details.append(f"Artwork credit · {credit['provider']}")
@@ -1795,18 +1815,22 @@ class MainWindow(QMainWindow):
         row = self.current()
         if not row:
             return
-        title, ok = QInputDialog.getText(self, "Search artwork", "Title or search terms",
-                                         text=row["group_name"] or row["title"])
-        if ok:
-            self.submit("Artwork", lambda: self.acquire_artwork(row["id"], title))
+        default_query = row["group_name"] or row["title"]
+        dialog = ArtworkMatchDialog([], self, source_title=row["title"],
+                                    query=default_query,
+                                    status="Enter a title, then search the artwork providers.")
+        if dialog.exec() and dialog.action.get("action") == "search":
+            query = dialog.action.get("query", "")
+            self.submit("Artwork", lambda: self.acquire_artwork(row["id"], query))
 
     def resolve_artwork_prompt(self, request):
-        item_id, matches, decision, completed = request
+        item_id, matches, query, status, decision, completed = request
         row = self.library.item(item_id)
         source_title = row["group_name"] or row["title"]
         if row["kind"] == "game" and row["source"]:
             source_title += f' · {Path(row["source"]).name}'
-        dialog = ArtworkMatchDialog(matches, self, source_title=source_title)
+        dialog = ArtworkMatchDialog(matches, self, source_title=source_title,
+                                    query=query, status=status)
         if dialog.exec():
             decision.update(dialog.action)
         else:
@@ -1897,10 +1921,13 @@ class MainWindow(QMainWindow):
                     if kind == "game":
                         platform = inspect_rom(self.library, item)
                         row = self.library.item(item)
-                        game_title, _ = media_title_year(path.stem)
+                        game_title = game_search_title(path.stem)
                         if row["title"] == path.stem and game_title:
                             self.library.execute("UPDATE item SET title=? WHERE id=?", (game_title, item))
-                        self.acquire_artwork(item)
+                        if row["platform"]:
+                            self.acquire_artwork(item)
+                        else:
+                            self.library.log("Artwork search", f"Choose a gaming system for {path.name} before searching for artwork.")
                     else:
                         self.prepare_item(item)
                         if kind == "movie":
@@ -1975,22 +2002,38 @@ class MainWindow(QMainWindow):
         current_query = query
         skip_direct = False
         while not self.cancel_event.is_set():
-            self.task_progress.emit(f"Finding artwork for {row['title']}…")
+            self.task_progress.emit(f"Searching artwork for {row['title']}…")
+            search_error = ""
             try:
                 matches = self.artwork_providers.search(self.library, item_id, kind,
                                                         current_query, skip_direct=skip_direct,
                                                         allow_existing=replace_existing)
             except (OSError, ValueError, TypeError) as error:
-                self.library.log("Artwork search", f"{row['title']}: {error}")
-                return False
+                search_error = str(error)
+                matches = []
             if not matches:
-                self.library.log("Artwork search", f"No verified cover artwork was found for {row['title']}. "
-                                 "No unrelated image was selected. Correct the title and search again, or use Replace artwork to choose an image.")
-                return False
+                if kind != "game":
+                    message = (search_error or
+                               f"No verified cover artwork was found for {row['title']}. "
+                               "No unrelated image was selected. Correct the title and search again, or choose an image.")
+                    self.library.log("Artwork search", f"{row['title']}: {message}")
+                    return False
+                if search_error:
+                    status = f"Artwork search could not be completed. {search_error}"
+                    self.library.log("Artwork search", f"{row['title']}: {search_error}")
+                else:
+                    status = ("No verified game artwork was found. Check the system and title, "
+                              "or try another search.")
+                    self.library.log("Artwork search", f"No verified game artwork was found for {row['title']}.")
+            else:
+                status = (f"{len(matches)} artwork option(s) found. Review the title and image before choosing."
+                          if len(matches) > 1 or not matches[0].confident else
+                          f"Verified {matches[0].provider} artwork found.")
             if len(matches) == 1 and matches[0].confident:
                 try:
                     if self.artwork_providers.apply(self.library, item_id, matches[0],
                                                     replace=replace_existing):
+                        self._update_detected_game_title(row, matches[0])
                         self.share_show_artwork(item_id)
                         self.library.log("Artwork", f"Selected an exact {matches[0].provider} match for {row['title']}.")
                         return True
@@ -1998,8 +2041,9 @@ class MainWindow(QMainWindow):
                     if kind == "game" and matches[0].provider == "Libretro thumbnails" and not skip_direct:
                         skip_direct = True
                         continue
+                    status = f"The artwork could not be saved. {error}"
                     self.library.log("Artwork", f"{row['title']}: {error}")
-                    return False
+                    matches = []
             previewed, unavailable = [], []
             for match in matches:
                 if self.cancel_event.is_set():
@@ -2011,7 +2055,13 @@ class MainWindow(QMainWindow):
             matches = previewed + unavailable
             decision = {}
             completed = Event()
-            self.artwork_prompt.emit((item_id, matches, decision, completed))
+            display_query = current_query
+            if not display_query:
+                display_query = (game_search_title(Path(row["source"]).stem) if kind == "game"
+                                 else row["group_name"] or row["title"])
+            if kind == "game" and not matches and not status:
+                status = "Search by title, or choose an image from your computer."
+            self.artwork_prompt.emit((item_id, matches, display_query, status, decision, completed))
             while not completed.wait(0.1):
                 if self.cancel_event.is_set():
                     return False
@@ -2034,6 +2084,7 @@ class MainWindow(QMainWindow):
                 try:
                     if self.artwork_providers.apply(self.library, item_id, match,
                                                     replace=replace_existing):
+                        self._update_detected_game_title(row, match)
                         self.share_show_artwork(item_id)
                         self.library.log("Artwork", f"Selected {match.provider} artwork for {row['title']}.")
                         return True
@@ -2042,6 +2093,15 @@ class MainWindow(QMainWindow):
                 return False
             return False
         return False
+
+    def _update_detected_game_title(self, row, match):
+        """Save a provider title only while the item's title is still import-derived."""
+        if row["kind"] != "game" or not match.title:
+            return
+        source_title = Path(row["source"]).stem
+        imported_title = game_search_title(source_title)
+        if normalize(row["title"]) in {normalize(source_title), normalize(imported_title)}:
+            self.library.execute("UPDATE item SET title=? WHERE id=?", (match.title, row["id"]))
 
     def acquire_playlist_artwork(self, playlist_id):
         row = self.library.item(playlist_id)
@@ -2083,7 +2143,10 @@ class MainWindow(QMainWindow):
         platform, ok = QInputDialog.getItem(self, "Review game platform", "Platform",
                                             tuple(PLATFORMS), editable=False)
         if ok:
-            self.submit("ROM review", lambda: inspect_rom(self.library, row["id"], platform))
+            def review_and_search():
+                inspect_rom(self.library, row["id"], platform)
+                self.acquire_artwork(row["id"])
+            self.submit("ROM review", review_and_search)
 
     def make_container(self, kind, default="", season_defaults=None):
         if kind in {"track", "playlist"}:

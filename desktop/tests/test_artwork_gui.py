@@ -2,6 +2,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
+import os
 import shutil
 import unittest
 from unittest.mock import patch
@@ -127,6 +128,13 @@ class ArtworkQtAcceptanceTests(unittest.TestCase):
         self.assertIn("search again", dialog.preview.text())
         self.assertTrue(dialog.manual_button.isEnabled())
         self.assertTrue(dialog.search_button.isEnabled())
+
+    def test_artwork_dialog_search_button_and_enter_submit_edited_terms(self):
+        dialog = ArtworkMatchDialog([], query="Old filename", status="No results.")
+        self.addCleanup(dialog.close)
+        dialog.search_edit.setText("Corrected game title")
+        dialog.search_edit.returnPressed.emit()
+        self.assertEqual(dialog.action, {"action": "search", "query": "Corrected game title"})
 
     def test_artwork_dialog_names_source_media_beside_provider_matches(self):
         match = ArtworkMatch("The Matrix (1999)", "TMDB", "https://image.tmdb.org/t/p/w500/test.jpg")
@@ -303,7 +311,7 @@ class ArtworkQtAcceptanceTests(unittest.TestCase):
         with patch("kiddos_manager.ui.QFileDialog.getOpenFileNames",
                    return_value=([str(path) for path in paths], "")):
             if dialog_action:
-                self.act_in_dialog("Choose artwork", dialog_action,
+                self.act_in_dialog("Find artwork", dialog_action,
                                    self.button("Import files").click)
             else:
                 self.button("Import files").click()
@@ -423,7 +431,7 @@ class ArtworkQtAcceptanceTests(unittest.TestCase):
         self.assertEqual(self.searches.count("track"), 1)
         self.assertEqual(self.searches.count("season"), 1)
 
-    def test_search_again_uses_corrected_query_and_no_match_keeps_manual_artwork_available(self):
+    def test_search_artwork_uses_corrected_query_and_no_match_keeps_manual_artwork_available(self):
         source_dir = self.root / "sources"
         source_dir.mkdir()
         raw_video = source_dir / "Generated.mkv"
@@ -443,9 +451,8 @@ class ArtworkQtAcceptanceTests(unittest.TestCase):
         self.search_override = search
 
         def retry_with_title(dialog):
-            with patch("kiddos_manager.ui.QInputDialog.getText",
-                       return_value=("Corrected movie title", True)):
-                self.click_modal_button(dialog, "Search again")
+            dialog.search_edit.setText("Corrected movie title")
+            self.click_modal_button(dialog, "Search artwork")
         self.import_files("movie", [movie_path], retry_with_title)
         movie = self.library.items("movie")[0]
         self.assertTrue(movie["artwork"])
@@ -456,10 +463,13 @@ class ArtworkQtAcceptanceTests(unittest.TestCase):
         unavailable.write_bytes(b"NES\x1a" + bytes(64))
         self.matches["game"] = []
         self.search_override = lambda *_args, **_kwargs: []
-        self.import_files("game", [unavailable])
+        def dismiss_no_match(dialog):
+            self.assertIn("No verified game artwork", dialog.status.text())
+            dialog.reject()
+        self.import_files("game", [unavailable], dismiss_no_match)
         game = self.library.items("game")[0]
         self.assertFalse(game["artwork"])
-        self.assertIn("No verified cover artwork was found", " ".join(
+        self.assertIn("No verified game artwork was found", " ".join(
             row["message"] for row in self.library.rows("SELECT message FROM activity")))
         with patch("kiddos_manager.ui.QFileDialog.getOpenFileName",
                    return_value=(str(self.image_path), "")):
@@ -467,14 +477,33 @@ class ArtworkQtAcceptanceTests(unittest.TestCase):
                 if self.window.media.item(index).data(Qt.ItemDataRole.UserRole) == game["id"]))
             self.button("Replace artwork").click()
         self.assertTrue(self.library.item(game["id"])["artwork"])
+        manual_artwork = self.library.item(game["id"])["artwork"]
 
         def unavailable_service(*_args, **_kwargs):
             raise ValueError("Artwork search is unavailable. You can choose artwork from your computer.")
         self.search_override = unavailable_service
-        with patch("kiddos_manager.ui.QInputDialog.getText",
-                   return_value=("Missing poster", True)):
-            self.window.search_artwork_button.click()
+        dialog_count = {"search": 0, "failure": 0}
+        deadline = monotonic() + 15
+        def answer_search_dialogs():
+            dialog = self.app.activeModalWidget()
+            if dialog and dialog.windowTitle() == "Find artwork":
+                if dialog_count["search"] == 0:
+                    dialog.search_edit.setText("Missing poster")
+                    dialog_count["search"] += 1
+                    self.click_modal_button(dialog, "Search artwork")
+                    QTimer.singleShot(10, answer_search_dialogs)
+                elif "could not be completed" in dialog.status.text().casefold():
+                    dialog_count["failure"] += 1
+                    dialog.reject()
+                return
+            if self.window.busy and monotonic() < deadline:
+                QTimer.singleShot(10, answer_search_dialogs)
+        QTimer.singleShot(0, answer_search_dialogs)
+        self.window.search_artwork_button.click()
         self.settle()
+        self.assertEqual(dialog_count["search"], 1)
+        self.assertEqual(dialog_count["failure"], 1)
+        self.assertEqual(self.library.item(game["id"])["artwork"], manual_artwork)
         messages = [row["message"] for row in self.library.rows("SELECT message FROM activity")]
         self.assertTrue(any("search is unavailable" in message.casefold() for message in messages), messages)
 
@@ -492,6 +521,49 @@ class ArtworkQtAcceptanceTests(unittest.TestCase):
         updated = self.library.item(season)
         self.assertEqual((updated["group_name"], updated["number"], updated["title"]),
                          ("Corrected Show", 2, "Corrected Show Season 02"))
+
+    def test_game_import_corrected_search_selection_and_device_assignment(self):
+        device = self.library.create_device("Game artwork test handheld")
+        source = self.root / "Unfamiliar Adventure (USA) (Rev A).nes"
+        source.write_bytes(b"NES\x1a" + bytes(64))
+        queries = []
+        match = ArtworkMatch("Corrected Adventure", "Skyscraper · thegamesdb",
+                             "https://images.example/corrected-adventure.png",
+                             subtitle="2001 · box artwork", confident=True)
+
+        def search(_library, _item_id, _kind, query, **_kwargs):
+            queries.append(query)
+            return [] if query is None else [match]
+        self.search_override = search
+
+        def correct_query(dialog):
+            self.assertIn("Unfamiliar Adventure", dialog.findChild(QLabel).text())
+            dialog.search_edit.setText("Corrected Adventure")
+            self.click_modal_button(dialog, "Search artwork")
+        self.import_files("game", [source], correct_query)
+        item = self.library.items("game")[0]
+        self.assertEqual(queries, [None, "Corrected Adventure"])
+        self.assertTrue(item["artwork"])
+        self.assertEqual(item["artwork_name"], "Skyscraper · thegamesdb")
+
+        index = next(index for index in range(self.window.media.count())
+                     if self.window.media.item(index).data(Qt.ItemDataRole.UserRole) == item["id"])
+        self.window.media.setCurrentRow(index)
+        def assign_to_test_device(dialog):
+            self.assertEqual(dialog.windowTitle(), "Choose handhelds")
+            entry = dialog.devices.item(0)
+            self.assertEqual(entry.data(Qt.ItemDataRole.UserRole), device)
+            entry.setCheckState(Qt.CheckState.Checked)
+            self.click_modal_button(dialog, "Save")
+        self.act_in_dialog("Choose handhelds", assign_to_test_device,
+                           self.button("Choose devices").click)
+        self.assertIn(item["id"], [row["id"] for row in self.library.assigned(device)])
+        self.assertIn("Used by · Game artwork test handheld", self.window.details.text())
+
+        screenshot_dir = os.environ.get("KIDDOS_UX_SCREENSHOT_DIR")
+        if screenshot_dir:
+            Path(screenshot_dir).mkdir(parents=True, exist_ok=True)
+            self.window.grab().save(str(Path(screenshot_dir) / "game-corrected-search.png"))
 
     def test_playlist_track_changes_preserve_manually_selected_artwork(self):
         source = self.root / "manual-cover-track.wav"
