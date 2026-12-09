@@ -189,6 +189,31 @@ artwork and one includes the owner's existing collection artwork. The
 acceptance test and this report are committed; no source media or artwork was
 uploaded.
 
+## Owner launch and acceptance
+
+These commands create a separate detached worktree at the Games checkpoint and
+a new disposable library. They leave the development checkout and the owner's
+existing Media Manager library untouched. Run them from the Arch workstation
+where the project virtual environment is available:
+
+```sh
+cd /home/hawk/Projects/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch
+acceptance_root="$(mktemp -d "$HOME/KiddOS-Games-Acceptance.XXXXXX")"
+git fetch origin ux/dynamic-managed-devices-2026-12-08
+git worktree add --detach "$acceptance_root/source" FETCH_HEAD
+acceptance_library="$acceptance_root/library"
+PYTHONPATH="$acceptance_root/source/desktop" \
+  /home/hawk/Projects/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch/build/phase5-arch/venv/bin/python \
+  "$acceptance_root/source/desktop/main.py" --library "$acceptance_library"
+```
+
+In the application, import individual ROMs from a local folder or mounted
+share, review the automatically found box art, and assign selected games to a
+disposable managed-device profile. To check persistence, close the application
+and rerun the final three command lines in the same shell. This review does
+not require or write to an SD card. The temporary library remains available in
+`$acceptance_library` for that session.
+
 ## Limits and safety
 
 - Hash-based game identification was not tested; synthetic cartridge headers
