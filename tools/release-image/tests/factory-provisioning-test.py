@@ -33,6 +33,14 @@ def storage_default_test() -> None:
         )
         (config / "audio.conf").write_text("version=1\n")
         (config / "brightness-limit.conf").write_text("version=1\n")
+        progress_states = config / "game-progress/states"
+        progress_states.mkdir(parents=True)
+        retroarch = storage / ".config/retroarch/retroarch.cfg"
+        retroarch.parent.mkdir(parents=True)
+        retroarch.write_text(
+            'savestate_directory = "/storage/.config/kiddos/game-progress/states"\n'
+            'sort_savestates_enable = "true"\n'
+        )
         (config / "wifi-enabled.conf").chmod(0o600)
         cache = storage / ".cache"
         (cache / "ssh").mkdir(parents=True)
@@ -51,6 +59,87 @@ def storage_default_test() -> None:
             require("resize/configuration markers" in str(error), "unexpected marker rejection")
         else:
             raise AssertionError("stock resize marker was accepted in prebuilt STORAGE")
+
+
+def retroarch_progress_default_test() -> None:
+    with tempfile.TemporaryDirectory(prefix="kiddos-retroarch-progress-") as temporary:
+        root = Path(temporary)
+        rootfs = root / "rootfs"
+        config = rootfs / "usr/config/retroarch/retroarch.cfg"
+        config.parent.mkdir(parents=True)
+        config.write_text(
+            'input_audio_mute = "f9"\n'
+            'input_volume_down = "subtract"\n'
+            'input_volume_up = "add"\n'
+            'network_cmd_enable = "true"\n'
+            'joypad_autoconfig_dir = "/tmp/joypads"\n'
+            'sort_savestates_enable = "true"\n'
+        )
+        profiles = rootfs / "etc/retroarch-joypad-autoconfig"
+        profiles.mkdir(parents=True)
+        for name in ("GO-Super Gamepad.cfg", "GO-Super Gamepad_SDL.cfg"):
+            (profiles / name).write_text(
+                'input_r2_btn = "7"\n'
+                'input_toggle_fast_forward_btn = "7"\n'
+            )
+
+        storage = root / "storage"
+        BUILDER.copy_defaults(rootfs, storage)
+        BUILDER.patch_retroarch(rootfs)
+        BUILDER.patch_storage_progress_config(storage)
+        copied = storage / ".config/retroarch/retroarch.cfg"
+        require(
+            BUILDER.retroarch_config_value(copied, "savestate_directory") ==
+            BUILDER.GAME_PROGRESS_STATE_DIR,
+            "patched savestate directory was not copied into the active STORAGE configuration",
+        )
+        require(
+            BUILDER.retroarch_config_value(copied, "sort_savestates_enable") == "true",
+            "factory config patch changed the stock sorting setting",
+        )
+        try:
+            BUILDER.set_retroarch_config_value(
+                copied, "sort_savestates_enable", "true"
+            )
+            copied.write_text(
+                copied.read_text() + 'savestate_directory = "/duplicate"\n'
+            )
+            BUILDER.set_retroarch_config_value(
+                copied, "savestate_directory", BUILDER.GAME_PROGRESS_STATE_DIR
+            )
+        except ValueError as error:
+            require("duplicate active" in str(error),
+                    "duplicate save-state settings did not fail closed")
+        else:
+            raise AssertionError("duplicate save-state configuration was accepted")
+
+
+def games_template_test() -> None:
+    with tempfile.TemporaryDirectory(prefix="kiddos-games-template-") as temporary:
+        root = Path(temporary)
+        games = root / "games"
+        for name in ("gb", "gbc", "gba", "arcade", "snes", "genesis",
+                     "megadrive", "nes", "ngp", "ngpc", "movies", "music",
+                     "tvshows"):
+            (games / name).mkdir(parents=True, exist_ok=True)
+        BUILDER.verify_empty_entertainment_categories(games)
+        (games / "movies/example.mp4").write_bytes(b"must not ship")
+        try:
+            BUILDER.verify_empty_entertainment_categories(games)
+        except ValueError as error:
+            require("contains entertainment content" in str(error),
+                    "GAMES template content failure was not actionable")
+        else:
+            raise AssertionError("factory GAMES template accepted entertainment content")
+
+        source = root / "source.exfat"
+        payload = bytes(1024 * 1024) + b"filesystem template" + bytes(1024 * 1024)
+        source.write_bytes(payload)
+        template = root / "GAMES.template.exfat"
+        BUILDER.copy_sparse(source, template)
+        require(template.stat().st_size == len(payload) and
+                BUILDER.sha256(template) == BUILDER.sha256(source),
+                "sparse GAMES template copy changed bytes or size")
 
 
 def boot_config_test() -> None:
@@ -87,6 +176,8 @@ def test() -> None:
             "metadata_csum_seed" not in BUILDER.STORAGE_EXT4_FEATURES,
             "STORAGE enables a feature absent from the retained stock-checker baseline")
     storage_default_test()
+    retroarch_progress_default_test()
+    games_template_test()
     boot_config_test()
 
     source = SCRIPT.read_text(encoding="utf-8")

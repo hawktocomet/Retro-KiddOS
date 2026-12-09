@@ -7,18 +7,31 @@ import os
 from pathlib import Path
 import sys
 
-from kiddos_mountinfo import is_expected_mount
+from kiddos_mountinfo import find_mount, source_matches_uuid
 
 
 def main() -> int:
     storage = Path(os.environ.get("KIDDOS_JOURNAL_STORAGE", "/storage"))
-    if not is_expected_mount(
-        storage,
-        "ext4",
-        os.environ.get(
-            "KIDDOS_JOURNAL_STORAGE_UUID", "66a1cba6-bd6c-4d85-8545-c508246ae2ee"
-        ),
-    ):
+    expected_uuid = os.environ.get(
+        "KIDDOS_JOURNAL_STORAGE_UUID", "66a1cba6-bd6c-4d85-8545-c508246ae2ee"
+    )
+    mounted = find_mount(storage)
+    if mounted is None:
+        print(f"persistent journal unavailable: {storage} is not mounted", file=sys.stderr)
+        return 1
+    if mounted["fstype"] != "ext4":
+        print(
+            f"persistent journal unavailable: {storage} uses "
+            f"{mounted['fstype']}, expected ext4",
+            file=sys.stderr,
+        )
+        return 1
+    if not source_matches_uuid(mounted["source"], expected_uuid):
+        print(
+            f"persistent journal unavailable: mounted source "
+            f"{mounted['source']} does not resolve to STORAGE UUID {expected_uuid}",
+            file=sys.stderr,
+        )
         return 1
 
     persistent = storage / ".cache/log/journal"
@@ -38,7 +51,7 @@ def main() -> int:
         journal_link.symlink_to(persistent)
         return 0
     except OSError as error:
-        print(f"persistent journal unavailable: {type(error).__name__}", file=sys.stderr)
+        print(f"persistent journal unavailable: {error}", file=sys.stderr)
         return 1
 
 

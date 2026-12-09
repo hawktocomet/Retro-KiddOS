@@ -336,8 +336,9 @@ bool launchGame(const Game& game,
     KiddosGames::ProgressStore progressStore;
     const auto progress = progressStore.prepare(game.rom, core);
     if (progress.statePath.empty()) {
-        std::fprintf(stderr,
-            "KiddOS: game is outside the managed ROM root; refusing progress launch\n");
+        std::fprintf(stderr, "KiddOS: %s; refusing game launch without a verified "
+                     "automatic save-state path\n",
+                     KiddosGames::progressIssueMessage(progress.issue));
         return false;
     }
     if (progress.preserveExistingState) {

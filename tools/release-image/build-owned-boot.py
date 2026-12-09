@@ -32,7 +32,10 @@ DTB = Path(os.environ.get(
     "KIDDOS_ACCEPTED_LINUX_DTB",
     str(INPUTS / "candidate-pwm-owned-backlight-linux.dtb"),
 ))
-UI = Path(os.environ.get("KIDDOS_ACCEPTED_UI", str(INPUTS / "kiddos-ui")))
+UI = Path(os.environ.get(
+    "KIDDOS_ACCEPTED_UI",
+    str(INPUTS / "kiddos-ui-stabilization-2026-12-09"),
+))
 HARDWARE = Path(os.environ.get("KIDDOS_ACCEPTED_HARDWARE", str(INPUTS / "retropixel-server")))
 WORKSPACE = Path(os.environ.get(
     "KIDDOS_BUILD_WORKSPACE", str(ROOT.parent / "Build-Workspace")
@@ -56,6 +59,7 @@ BOOT_UUID = "1212-3801"
 BOOT_LABEL = "RETROPIXEL"
 GAMES_LABEL = "GAMES"
 GAMES_GUID = "2d5d765b-f0b0-4b5d-8e49-2dd77c6d5e5f"
+GAME_PROGRESS_STATE_DIR = "/storage/.config/kiddos/game-progress/states"
 DISK_ID = 0xC2D0771B
 
 EXPECTED = {
@@ -63,9 +67,10 @@ EXPECTED = {
     "kernel": "3d93a7e8a2bd3e5b5a378ec8e0fcb841a85e9af1f95f62307bf41dc6629329be",
     "aircrack": "2c151d52a9cf120653cdd04e58cacaa497f5ce0c12cda22714771f4948d136cf",
     "dtb": "72a9e2edb56ddf5f1fb9d96c67278597683b1a5944fbdfa9462f0c3cfd1bd782",
-    "ui": "4115713ab5a4c1615a522e76aee88b3f97da59bf6caea37fd99a40f664970cc1",
+    "ui": "e88c5b7ea09c1e0d5510163e3fc68738ec13aaaefa010ec133bdc7dc4cacddd5",
     "hardware": "b7798907ca044ea1cad9e130900a4dc0ccd0524729adfc4de2435eb5e24f8c24",
 }
+EXPECTED_DEVICE_TREE = "cd0ce81cb539a7cc00df328422b2b2ce64002e2d"
 AIRCRACK_VERSION = "v5.3.9_28540.20180627"
 AIRCRACK_SRCVERSION = "533BB7E5866E52F63B9ACCB"
 KERNEL_RELEASE = "4.4.189"
@@ -117,6 +122,22 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def copy_sparse(source: Path, destination: Path) -> None:
+    size = source.stat().st_size
+    with source.open("rb") as input_stream, destination.open("xb") as output_stream:
+        output_stream.truncate(size)
+        offset = 0
+        while block := input_stream.read(1024 * 1024):
+            if block.strip(b"\0"):
+                output_stream.seek(offset)
+                output_stream.write(block)
+            offset += len(block)
+        output_stream.flush()
+        os.fsync(output_stream.fileno())
+    if destination.stat().st_size != size:
+        raise ValueError("sparse GAMES template copy has the wrong logical size")
+
+
 def require_hash(path: Path, key: str) -> None:
     if not path.is_file():
         raise ValueError(f"required source artifact is missing: {path}")
@@ -157,13 +178,19 @@ def validate_inputs() -> None:
     require_hash(DTB, "dtb")
     require_hash(UI, "ui")
     require_hash(HARDWARE, "hardware")
+    device_tree = run(
+        ["git", "-C", ROOT, "rev-parse", "HEAD:device"], capture=True
+    ).strip()
+    if device_tree != EXPECTED_DEVICE_TREE:
+        raise ValueError(
+            "handheld application source tree differs from the pinned stabilization build"
+        )
     result = subprocess.run(
-        ["git", "-C", str(ROOT), "diff", "--quiet",
-         "d7dd7001cfb22c61d16e412bbd3bafd27647a933", "--", "device"],
+        ["git", "-C", str(ROOT), "diff", "--quiet", "HEAD", "--", "device"],
         check=False,
     )
     if result.returncode != 0:
-        raise ValueError("handheld application sources differ from the accepted d7dd700 baseline")
+        raise ValueError("handheld application has uncommitted source changes")
     if run(["modinfo", "-F", "vermagic", AIRCRACK], capture=True).strip() != \
             f"{KERNEL_RELEASE} SMP mod_unload aarch64":
         raise ValueError("Aircrack module vermagic is incompatible with the stock kernel")
@@ -193,6 +220,57 @@ def replace_once(path: Path, old: str, new: str) -> None:
     path.write_text(data.replace(old, new), encoding="utf-8")
 
 
+def set_retroarch_config_value(path: Path, wanted: str, value: str) -> None:
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    matches = []
+    for index, line in enumerate(lines):
+        stripped = line.lstrip()
+        if stripped.startswith(("#", ";")):
+            continue
+        key, separator, _ = line.partition("=")
+        if separator and key.strip() == wanted:
+            matches.append(index)
+    if len(matches) > 1:
+        raise ValueError(f"{path}: duplicate active RetroArch setting {wanted}")
+    replacement = f'{wanted} = "{value}"\n'
+    if matches:
+        lines[matches[0]] = replacement
+    else:
+        if lines and not lines[-1].endswith(("\n", "\r")):
+            lines[-1] += "\n"
+        lines.append(replacement)
+    path.write_text("".join(lines), encoding="utf-8")
+
+
+def retroarch_config_value_text(text: str, wanted: str,
+                                source: str = "RetroArch configuration") -> str | None:
+    found: list[str] = []
+    for line in text.splitlines():
+        stripped = line.lstrip()
+        if not stripped or stripped.startswith(("#", ";")):
+            continue
+        key, separator, raw = line.partition("=")
+        if not separator or key.strip() != wanted:
+            continue
+        raw = raw.strip()
+        if raw.startswith('"'):
+            closing = raw.find('"', 1)
+            if closing < 0 or raw[closing + 1:].strip():
+                raise ValueError(f"{source}: malformed quoted RetroArch setting {wanted}")
+            found.append(raw[1:closing])
+        else:
+            found.append(raw.split("#", 1)[0].split(";", 1)[0].strip())
+    if len(found) > 1:
+        raise ValueError(f"{source}: duplicate active RetroArch setting {wanted}")
+    return found[0] if found else None
+
+
+def retroarch_config_value(path: Path, wanted: str) -> str | None:
+    return retroarch_config_value_text(
+        path.read_text(encoding="utf-8"), wanted, str(path)
+    )
+
+
 def patch_retroarch(rootfs: Path) -> None:
     config = rootfs / "usr/config/retroarch/retroarch.cfg"
     for old, new in (
@@ -204,6 +282,9 @@ def patch_retroarch(rootfs: Path) -> None:
          'joypad_autoconfig_dir = "/storage/joypads"\n'),
     ):
         replace_once(config, old, new)
+    set_retroarch_config_value(
+        config, "savestate_directory", GAME_PROGRESS_STATE_DIR
+    )
     for name in ("GO-Super Gamepad.cfg", "GO-Super Gamepad_SDL.cfg"):
         profile = rootfs / "etc/retroarch-joypad-autoconfig" / name
         replace_once(profile, 'input_r2_btn = "7"\n', 'input_r2_btn = "nul"\n')
@@ -240,6 +321,18 @@ def copy_defaults(rootfs: Path, storage: Path) -> None:
             path.chmod(mode)
 
 
+def patch_storage_progress_config(storage: Path) -> None:
+    # GameLauncher passes the writable STORAGE config to RetroArch. Keep this
+    # setting in step with the read-only default without changing other copied
+    # factory configuration behavior.
+    config = storage / ".config/retroarch/retroarch.cfg"
+    if not config.is_file():
+        raise ValueError("STORAGE RetroArch configuration is missing")
+    set_retroarch_config_value(
+        config, "savestate_directory", GAME_PROGRESS_STATE_DIR
+    )
+
+
 def create_games_tree(rootfs: Path, storage: Path, games: Path,
                       branding: Path) -> None:
     roms = games
@@ -251,6 +344,9 @@ def create_games_tree(rootfs: Path, storage: Path, games: Path,
     ):
         (roms / name).mkdir(parents=True, exist_ok=True)
     (roms / "gamedata/retroarch").mkdir(parents=True, exist_ok=True)
+    (storage / ".config/kiddos/game-progress/states").mkdir(
+        parents=True, exist_ok=True
+    )
     (runtime / "cheat-data").mkdir(parents=True, exist_ok=True)
     (runtime / "cores").mkdir(parents=True, exist_ok=True)
     assets.mkdir(parents=True, exist_ok=True)
@@ -1065,7 +1161,18 @@ def normalize_exfat_timestamps(raw: Path, epoch: int) -> None:
         os.fsync(stream.fileno())
 
 
+def verify_empty_entertainment_categories(games_tree: Path) -> None:
+    for name in (
+        "gb", "gbc", "gba", "arcade", "snes", "genesis", "megadrive",
+        "nes", "ngp", "ngpc", "movies", "music", "tvshows",
+    ):
+        directory = games_tree / name
+        if not directory.is_dir() or any(directory.iterdir()):
+            raise ValueError(f"GAMES factory template contains entertainment content under {name}")
+
+
 def verify_games_inventory(games_raw: Path, games_tree: Path, build: Path) -> None:
+    verify_empty_entertainment_categories(games_tree)
     run(["fsck.exfat", "-n", games_raw])
     output = run(["dump.exfat", "-r", "--scan-dir=/", games_raw], capture=True)
     for name in (
@@ -1309,7 +1416,7 @@ def verify_storage_defaults(storage: Path) -> None:
         ".config/kiddos/experience.conf", ".config/kiddos/audio.conf",
         ".config/kiddos/brightness-limit.conf", ".cache/shadow",
         ".cache/ssh", ".cache/kernel-overlays", ".config/rpp-wireless-persist/desired",
-        ".kiddos-diagnostics",
+        ".config/kiddos/game-progress/states", ".kiddos-diagnostics",
     )
     for relative in required:
         if not (storage / relative).exists():
@@ -1321,6 +1428,15 @@ def verify_storage_defaults(storage: Path) -> None:
     if (storage / ".config/kiddos/experience.conf").read_text() != \
             "KIDDOS_EXPERIENCE_V5\nD 0\nD 0\nD 0\nD 0\n0\n":
         raise ValueError("factory experience defaults differ from the product data contract")
+    retroarch = storage / ".config/retroarch/retroarch.cfg"
+    if not retroarch.is_file():
+        raise ValueError("factory RetroArch configuration is missing from STORAGE")
+    if retroarch_config_value(retroarch, "savestate_directory") != GAME_PROGRESS_STATE_DIR:
+        raise ValueError("factory RetroArch savestate_directory differs from the game-progress contract")
+    if retroarch_config_value(retroarch, "sort_savestates_enable") not in {"true", "false", "1", "0"}:
+        raise ValueError("factory RetroArch sort_savestates_enable is missing or invalid")
+    if not (storage / ".config/kiddos/game-progress/states").is_dir():
+        raise ValueError("factory game-progress save-state directory is missing")
     if (storage / ".config/rpp-wireless-persist/desired").read_text() != "aircrack\n":
         raise ValueError("wireless driver selection was not preprovisioned")
     if (storage / ".please_resize_me").exists() or (storage / ".configured").exists():
@@ -1376,6 +1492,29 @@ def validate_assembled_storage(image: Path, build: Path) -> None:
             raise ValueError(f"debugfs could not read assembled STORAGE path: {path}: {error.strip()}")
         if actual != expected:
             raise ValueError(f"assembled STORAGE configuration differs: {path}")
+    retroarch_config, config_error, config_status = debugfs_read(
+        storage_final, "cat /.config/retroarch/retroarch.cfg"
+    )
+    if config_status != 0:
+        raise ValueError(
+            "debugfs could not read assembled RetroArch configuration: "
+            + config_error.strip()
+        )
+    if retroarch_config_value_text(
+            retroarch_config, "savestate_directory", "assembled RetroArch configuration") \
+            != GAME_PROGRESS_STATE_DIR:
+        raise ValueError("assembled RetroArch save-state path differs from the game-progress contract")
+    if retroarch_config_value_text(
+            retroarch_config, "sort_savestates_enable", "assembled RetroArch configuration") \
+            not in {"true", "false", "1", "0"}:
+        raise ValueError("assembled RetroArch sort_savestates_enable is missing or invalid")
+    for directory in ("/.config/kiddos/game-progress",
+                      "/.config/kiddos/game-progress/states"):
+        details, error, status = debugfs_read(storage_final, f"stat {directory}")
+        if status != 0 or "Type: directory" not in details:
+            raise ValueError(
+                f"assembled game-progress directory is missing: {directory}: {error.strip()}"
+            )
     font, _, _ = debugfs_read(
         storage_final,
         "stat /.config/emulationstation/themes/rp-pocket/art/fonts/Cabin-Bold.ttf",
@@ -1426,9 +1565,10 @@ def validate_assembled_diagnostics(system_root: Path, storage_final: Path) -> li
     if "Requires=" in snapshot_text or "OnBootSec=12s" not in timer_text or \
             "OnUnitActiveSec=30s" not in timer_text:
         raise ValueError("assembled periodic snapshots are gated or not bounded")
-    if "Before=systemd-journal-flush.service" not in journal_text or \
+    if "After=var.mount local-fs.target storage.mount" not in journal_text or \
+            "Before=systemd-journal-flush.service" not in journal_text or \
             "RequiresMountsFor" in journal_text:
-        raise ValueError("assembled persistent journal setup can gate boot")
+        raise ValueError("assembled journal setup lacks direct optional STORAGE ordering or gates boot")
     journal_config = system_root / "etc/systemd/journald.conf.d/kiddos-storage.conf"
     config_text = journal_config.read_text(encoding="ascii")
     if "SystemMaxUse=16M" not in config_text or "RuntimeMaxUse=8M" not in config_text:
@@ -1481,6 +1621,7 @@ def build_runtime_inventory_test(rootfs: Path, scratch: Path) -> None:
 
 
 def write_manifest(out: Path, image: Path, compressed: Path,
+                   games_template: Path,
                    hashes: dict[str, str], inventory: dict[str, object],
                    scratch: Path) -> None:
     source_commit = run(["git", "-C", ROOT, "rev-parse", "HEAD"], capture=True).strip()
@@ -1502,6 +1643,10 @@ def write_manifest(out: Path, image: Path, compressed: Path,
         f"compressed_image={compressed.name}",
         f"compressed_bytes={compressed.stat().st_size}",
         f"compressed_sha256={hashes['compressed']}",
+        f"games_template={games_template.name}",
+        f"games_template_bytes={games_template.stat().st_size}",
+        f"games_template_sha256={hashes['games_template']}",
+        "games_template_entertainment_content=included:false",
         f"target_card_bytes={CARD_BYTES}",
         "partition_table=dos-mbr",
         f"disk_identifier=0x{DISK_ID:08x}",
@@ -1518,6 +1663,7 @@ def write_manifest(out: Path, image: Path, compressed: Path,
         f"linux_dtb_sha256={hashes['dtb']}",
         f"aircrack_module_sha256={hashes['aircrack']}",
         f"accepted_ui_sha256={hashes['ui']}",
+        f"device_source_tree={EXPECTED_DEVICE_TREE}",
         f"accepted_hardware_sha256={hashes['hardware']}",
         f"runtime_inventory_files={len(inventory['files'])}",
         "factory_wifi=disabled",
@@ -1601,6 +1747,7 @@ def build(output_arg: Path) -> None:
                     kernel = build_dir / "KERNEL.kiddos"
                     image = out / "kiddos-owned-boot-2026-12-07.img"
                     compressed_image = Path(str(image) + ".gz")
+                    games_template = out / "GAMES.template.exfat"
                     branding = out / "branding"
                     branding.mkdir()
                     run(["bash", SCRIPT_DIR / "prepare-branding.sh", branding])
@@ -1622,6 +1769,7 @@ def build(output_arg: Path) -> None:
                     games_tree.mkdir()
                     copy_defaults(rootfs, storage_tree)
                     patch_retroarch(rootfs)
+                    patch_storage_progress_config(storage_tree)
                     create_games_tree(rootfs, storage_tree, games_tree, branding)
                     create_wireless_state(storage_tree, AIRCRACK)
                     verify_storage_defaults(storage_tree)
@@ -1765,6 +1913,11 @@ def build(output_arg: Path) -> None:
                         final_system_root,
                         build_dir / "STORAGE.final.ext4",
                     )
+                    copy_sparse(games_raw, games_template)
+                    if games_template.stat().st_size != P3_SIZE * SECTOR or \
+                            sha256(games_template) != p3_hash:
+                        raise ValueError("standalone GAMES template differs from the verified image partition")
+                    verify_games_inventory(games_template, games_tree, build_dir)
 
                     report = [
                         "FAT32: fsck.vfat -n passed on the final extracted RETROPIXEL partition.",
@@ -1821,11 +1974,14 @@ def build(output_arg: Path) -> None:
                     if status != 0 or digest.hexdigest() != hashes["image"]:
                         raise ValueError(f"compressed image failed full decompression verification: {stderr[:400]!r}")
                     hashes["compressed"] = sha256(compressed_image)
-                    write_manifest(out, image, compressed_image, hashes, inventory, scratch)
+                    hashes["games_template"] = sha256(games_template)
+                    write_manifest(out, image, compressed_image, games_template,
+                                   hashes, inventory, scratch)
                     checksum = out / "SHA256SUMS"
                     checksum.write_text(
                         f"{hashes['image']}  {image.name}\n"
-                        f"{hashes['compressed']}  {compressed_image.name}\n",
+                        f"{hashes['compressed']}  {compressed_image.name}\n"
+                        f"{hashes['games_template']}  {games_template.name}\n",
                         encoding="ascii",
                     )
                     print("Factory image build and full read-back validation completed.")

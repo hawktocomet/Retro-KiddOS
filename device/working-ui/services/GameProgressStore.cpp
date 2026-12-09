@@ -226,6 +226,24 @@ std::string fileState(const std::filesystem::path& path) {
 
 } // namespace
 
+const char* progressIssueMessage(ProgressIssue issue) noexcept {
+    switch (issue) {
+    case ProgressIssue::None:
+        return "no progress error";
+    case ProgressIssue::RomOutsideManagedRoot:
+        return "the ROM path could not be verified inside the managed ROM root";
+    case ProgressIssue::RomNameUnavailable:
+        return "the ROM filename is unavailable for automatic save-state naming";
+    case ProgressIssue::CoreUnavailable:
+        return "the selected core is unavailable for automatic save-state naming";
+    case ProgressIssue::SavestateDirectoryUnavailable:
+        return "RetroArch savestate_directory is missing or invalid";
+    case ProgressIssue::CoreInformationUnavailable:
+        return "core information is unavailable for sorted save states";
+    }
+    return "the automatic save-state path could not be resolved";
+}
+
 ProgressStore::ProgressStore(std::filesystem::path configRoot,
                              std::filesystem::path romRoot,
                              std::filesystem::path retroArchConfig,
@@ -409,20 +427,46 @@ ProgressLaunch ProgressStore::prepare(
     const std::filesystem::path& core) const {
     ProgressLaunch launch;
     launch.mode = modeFor(rom);
+    const std::string id = identity(rom);
+    if (id.empty()) {
+        launch.issue = ProgressIssue::RomOutsideManagedRoot;
+        launch.preserveExistingState = true;
+        return launch;
+    }
+    if (rom.stem().empty()) {
+        launch.issue = ProgressIssue::RomNameUnavailable;
+        launch.preserveExistingState = true;
+        return launch;
+    }
+    if (core.empty()) {
+        launch.issue = ProgressIssue::CoreUnavailable;
+        launch.preserveExistingState = true;
+        return launch;
+    }
     launch.savestateDirectory = savestateDirectoryFor(launch.sortSavestates);
-    launch.statePath = retroArchStatePathFor(rom, core);
-    if (launch.statePath.empty()) {
+    if (launch.savestateDirectory.empty()) {
+        launch.issue = ProgressIssue::SavestateDirectoryUnavailable;
         launch.preserveExistingState = true;
         if (ProgressTrace::enabled()) {
             std::fprintf(stderr,
                 "KiddOS progress trace: prepare rom=\"%s\" core=\"%s\" "
-                "mode=%s state=unresolved config=\"%s\" preserve=1\n",
+                "mode=%s issue=%s config=\"%s\" preserve=1\n",
                 rom.c_str(), core.c_str(), modeName(launch.mode),
-                retroArchConfig_.c_str());
+                progressIssueMessage(launch.issue), retroArchConfig_.c_str());
         }
         return launch;
     }
-    const std::string id = identity(rom);
+    auto stateDirectory = launch.savestateDirectory;
+    if (launch.sortSavestates) {
+        const auto coreName = coreNameFor(core);
+        if (coreName.empty()) {
+            launch.issue = ProgressIssue::CoreInformationUnavailable;
+            launch.preserveExistingState = true;
+            return launch;
+        }
+        stateDirectory /= coreName;
+    }
+    launch.statePath = stateDirectory / (rom.stem().string() + ".state");
     const auto autoState = automaticStatePath(launch.statePath);
     const auto metadata = metadataPath(id);
     if (launch.mode == ProgressMode::FreshStart) {

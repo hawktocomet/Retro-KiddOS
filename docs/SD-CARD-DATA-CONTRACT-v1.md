@@ -189,7 +189,7 @@ Both configuration files store paths relative to the ROM root, not absolute moun
 
 ## 5. Game progress data
 
-Per-game Resume/Fresh Start preferences, automatic RetroArch states, and state-validation metadata are stored beneath `/storage/.config/kiddos/game-progress/`. Stable game identity is derived from the ROM's relative path. A state manifest records ROM and core fingerprints and the automatic-state checksum. A state without a matching manifest is preserved and not loaded or overwritten until the parent resets that game's progress.
+Per-game Resume/Fresh Start preferences, automatic RetroArch states, and state-validation metadata are stored beneath `/storage/.config/kiddos/game-progress/`. The factory RetroArch `savestate_directory` is `/storage/.config/kiddos/game-progress/states`; when sorted savestates are enabled, RetroArch stores the automatic state in its core-name subdirectory using the ROM stem. Stable game identity is derived from the ROM's relative path. A state manifest records ROM and core fingerprints and the automatic-state checksum. A state without a matching manifest is preserved and not loaded or overwritten until the parent resets that game's progress. Native SRAM, battery, memory-card and equivalent game saves remain routed through each core's normal save-file configuration.
 
 Reset Resume Point requires explicit confirmation and removes only the selected game's automatic `.auto` resume state and validation metadata. It preserves other RetroArch state files and all native SRAM, battery, memory-card, and equivalent in-game saves. The progress directory is runtime state, not a media catalog or assignment source.
 

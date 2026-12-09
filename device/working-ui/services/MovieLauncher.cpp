@@ -5,12 +5,14 @@
 
 #include "MovieLauncher.hpp"
 #include "MediaPlaybackGamepad.hpp"
+#include "MovieWatchLaterDirectory.hpp"
 
 #include <cstdio>
 #include <cstring>
 #include <cerrno>
 #include <chrono>
 #include <dirent.h>
+#include <filesystem>
 #include <fcntl.h>
 #include <linux/input.h>
 #include <poll.h>
@@ -25,6 +27,8 @@
 
 namespace KiddosServices {
 namespace {
+
+constexpr const char* WATCH_DIR = "/storage/.config/kiddos/movie-watch-later";
 
 bool mpvCommand(const std::string& path, const std::string& command,
                 std::string* response = nullptr) {
@@ -118,11 +122,21 @@ bool launchMovie(const Movie& movie,
         return false;
     }
 
+    std::error_code watchLaterError;
+    if (!ensureMovieWatchLaterDirectory(WATCH_DIR, watchLaterError)) {
+        std::fprintf(stderr, "KiddOS: cannot create movie watch-later directory: %s\n",
+                     watchLaterError ? watchLaterError.message().c_str()
+                                     : "path is not a directory");
+        return false;
+    }
+
     // A separate evdev reader observes button events without grabbing them
     // from mpv or the rest of KiddOS.
     const int gamepadFd = openGamepadEventDevice();
     const std::string ipcPath = "/tmp/kiddos-movie-" +
         std::to_string(getpid()) + ".sock";
+    const std::string watchLaterOption =
+        std::string("--watch-later-directory=") + WATCH_DIR;
 
     std::printf("KiddOS: playing %s\n", movie.title.c_str());
     std::fflush(stdout);
@@ -152,7 +166,7 @@ bool launchMovie(const Movie& movie,
               "--input-gamepad=no",
               "--save-position-on-quit=yes",
               "--resume-playback=yes",
-              "--watch-later-directory=/storage/.config/kiddos/movie-watch-later",
+              watchLaterOption.c_str(),
               ("--input-ipc-server=" + ipcPath).c_str(),
               "--input-conf=/storage/.config/kiddos/mpv-input.conf",
               movie.path.c_str(),

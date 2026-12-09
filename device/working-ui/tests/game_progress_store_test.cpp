@@ -30,8 +30,8 @@ int main() {
     const fs::path root = fs::temp_directory_path() /
         ("kiddos-game-progress-" + unique);
     const auto romRoot = root / "roms";
-    const auto configRoot = root / "config";
-    const auto stateRoot = root / "retroarch-states";
+    const auto configRoot = root / ".config/kiddos/game-progress";
+    const auto stateRoot = configRoot / "states";
     const auto raConfig = root / "retroarch.cfg";
     const auto infoRoot = root / "libretro-info";
     const auto external = root / "outside.rom";
@@ -52,6 +52,7 @@ int main() {
     assert(store.modeFor(romA) == KiddosGames::ProgressMode::Resume);
     auto launchA = store.prepare(romA, core);
     assert(launchA.mode == KiddosGames::ProgressMode::Resume);
+    assert(launchA.issue == KiddosGames::ProgressIssue::None);
     assert(launchA.autoLoad && launchA.autoSave);
     assert(!launchA.preserveExistingState);
     assert(launchA.sortSavestates);
@@ -59,6 +60,10 @@ int main() {
     const auto stateA = stateRoot / "Gambatte" / "game-a.state";
     assert(launchA.statePath == stateA);
     assert(store.retroArchStatePathFor(external, core).empty());
+    const auto outsideLaunch = store.prepare(external, core);
+    assert(outsideLaunch.issue == KiddosGames::ProgressIssue::RomOutsideManagedRoot);
+    assert(std::string(KiddosGames::progressIssueMessage(outsideLaunch.issue)).find(
+               "managed ROM root") != std::string::npos);
 
     assert(store.setMode(romA, KiddosGames::ProgressMode::FreshStart));
     assert(store.modeFor(romA) == KiddosGames::ProgressMode::FreshStart);
@@ -164,6 +169,12 @@ int main() {
         blockedConfig, romRoot, blockedConfig, infoRoot);
     assert(blockedStore.resetAutomaticResumePoint(romA, core) ==
            KiddosGames::ResetResumePointResult::Failed);
+    const auto blockedLaunch = blockedStore.prepare(romA, core);
+    assert(blockedLaunch.statePath.empty());
+    assert(blockedLaunch.issue ==
+           KiddosGames::ProgressIssue::SavestateDirectoryUnavailable);
+    assert(std::string(KiddosGames::progressIssueMessage(blockedLaunch.issue)) ==
+           "RetroArch savestate_directory is missing or invalid");
 
     fs::remove_all(root);
     return 0;

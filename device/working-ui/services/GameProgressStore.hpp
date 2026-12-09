@@ -10,9 +10,20 @@ namespace KiddosGames {
 
 enum class ProgressMode { Resume, FreshStart };
 enum class ResetResumePointResult { Removed, AlreadyClear, Failed };
+enum class ProgressIssue {
+    None,
+    RomOutsideManagedRoot,
+    RomNameUnavailable,
+    CoreUnavailable,
+    SavestateDirectoryUnavailable,
+    CoreInformationUnavailable
+};
+
+const char* progressIssueMessage(ProgressIssue issue) noexcept;
 
 struct ProgressLaunch {
     ProgressMode mode = ProgressMode::Resume;
+    ProgressIssue issue = ProgressIssue::None;
     std::filesystem::path statePath;
     std::filesystem::path savestateDirectory;
     bool sortSavestates = false;

@@ -99,7 +99,9 @@ experience file is not replaced by an automatic migration.
 Per-game progress preferences and validation metadata live beneath
 `/storage/.config/kiddos/game-progress/`, keyed by the ROM's stable relative
 path. RetroArch automatic states remain in RetroArch's configured savestate
-directory. Resume is the default. Fresh Start disables automatic state loading
+directory. Factory defaults place that directory at
+`/storage/.config/kiddos/game-progress/states`; sorted states use RetroArch's
+core-name subdirectory and the ROM stem. Resume is the default. Fresh Start disables automatic state loading
 and saving without changing native in-game saves. KiddOS resolves RetroArch's
 configured savestate directory, sorted core folder, and ROM stem so launch,
 validation, and reset target the same automatic `.state.auto` file. Reset

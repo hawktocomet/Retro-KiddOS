@@ -84,6 +84,18 @@ grep -Fq '"osd-bar","seek",10' \
 
 check_launcher MovieLauncher.cpp "$source_dir/services/MovieLauncher.cpp"
 check_launcher TVShowLauncher.cpp "$source_dir/services/TVShowLauncher.cpp"
+bash "$script_dir/run-movie-watch-later-directory-tests.sh"
+
+grep -Fq 'ensureMovieWatchLaterDirectory(WATCH_DIR' \
+    "$source_dir/services/MovieLauncher.cpp" || {
+    echo "FAIL: Movies must create and validate their watch-later directory before playback"
+    exit 1
+}
+grep -Fq 'KiddOS: cannot create movie watch-later directory' \
+    "$source_dir/services/MovieLauncher.cpp" || {
+    echo "FAIL: Movies must explain when resume storage cannot be prepared"
+    exit 1
+}
 
 grep -Fq 'playerFailedBeforeCleanup' "$source_dir/services/TVShowLauncher.cpp" || {
     echo "FAIL: TV initialization failures must be distinguished from natural completion"

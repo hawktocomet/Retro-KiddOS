@@ -149,9 +149,10 @@ def test_units() -> None:
             "diagnostic code can gate or replace the KiddOS executable")
     require("kiddos-boot-diagnostics.timer" not in target,
             "diagnostics depend on KiddOS target completion")
-    require("Before=systemd-journal-flush.service" in journal and
+    require("After=var.mount local-fs.target storage.mount" in journal and
+            "Before=systemd-journal-flush.service" in journal and
             "RequiresMountsFor" not in journal,
-            "persistent journal placement can gate boot when STORAGE is absent")
+            "persistent journal service lacks direct optional STORAGE ordering or gates boot")
     require("/usr/bin/findmnt" not in (SCRIPT.read_text() +
             (ROOT / "tools/release-image/system/kiddos-journal-storage.py").read_text()),
             "diagnostics still depend on findmnt, which is absent from the shipped system")
