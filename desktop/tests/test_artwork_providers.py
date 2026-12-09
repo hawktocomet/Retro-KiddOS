@@ -4,7 +4,6 @@ from datetime import datetime, timedelta, timezone
 import gzip
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import subprocess
 import json
 import unittest
 from unittest.mock import patch
@@ -17,7 +16,7 @@ from PySide6.QtGui import QImage, QImageReader
 
 from kiddos_manager.artwork_providers import (ArtworkMatch, ArtworkProviders,
                                               _SameHostRedirect, media_title_year,
-                                              game_search_title, SKYSCRAPER_PLATFORMS,
+                                              game_search_title,
                                               test_screenscraper_connection)
 from kiddos_manager.library import Library, digest
 
@@ -101,6 +100,207 @@ class ArtworkProviderTests(unittest.TestCase):
             "Legend of Zelda, The - Link's Awakening DX")
         self.assertEqual(game_search_title("Super Metroid (Japan, USA) (En,Ja).sfc"), "Super Metroid")
 
+    def test_libretro_tree_indexes_only_boxart_png_and_persists_warm_cache(self):
+        document = {"truncated": False, "tree": [
+            {"type": "blob", "path": "Named_Boxarts/Bubble Bobble (USA).png"},
+            {"type": "blob", "path": "Named_Boxarts/subdir/Another Game.png"},
+            {"type": "blob", "path": "Named_Boxarts/not-a-cover.jpg"},
+            {"type": "tree", "path": "Named_Boxarts/folder.png"},
+            {"type": "blob", "path": "Named_Snaps/Bubble Bobble.png"},
+            {"type": "blob", "path": "Named_Boxarts/../outside.png"},
+        ]}
+        class IndexOpener:
+            def __init__(self):
+                self.requests = []
+            def open(self, request, timeout):
+                self.requests.append(request)
+                return Response(json.dumps(document).encode(), "application/json")
+        opener = IndexOpener()
+        provider = ArtworkProviders(opener=opener, credential_store=FakeCredentials())
+        paths, stale = provider._libretro_index(self.library, "gb")
+        self.assertFalse(stale)
+        self.assertEqual(paths, ["Named_Boxarts/Bubble Bobble (USA).png",
+                                 "Named_Boxarts/subdir/Another Game.png"])
+        self.assertIn("/git/trees/master?recursive=1", opener.requests[0].full_url)
+        self.assertIn("Nintendo_-_Game_Boy", opener.requests[0].full_url)
+
+        warm = ArtworkProviders(opener=type("Offline", (), {
+            "open": lambda *_args, **_kwargs: self.fail("warm index unexpectedly fetched")})(),
+            credential_store=FakeCredentials())
+        self.assertEqual(warm._libretro_index(self.library, "gb"), (paths, False))
+
+    def test_libretro_rejects_truncated_index_and_uses_bounded_stale_cache_offline(self):
+        key = "libretro:named-boxart-index:v1:Nintendo - Game Boy"
+        old_paths = ["Named_Boxarts/Tetris (World).png"]
+        self.library.cache_search(key, json.dumps(old_paths),
+                                  (datetime.now(timezone.utc) - timedelta(days=1)).isoformat())
+        class Offline:
+            def open(self, request, timeout):
+                raise HTTPError(request.full_url, 403, "rate limited", {}, None)
+        provider = ArtworkProviders(opener=Offline(), credential_store=FakeCredentials())
+        self.assertEqual(provider._libretro_index(self.library, "gb"), (old_paths, True))
+
+        self.library.execute("DELETE FROM artwork_cache WHERE cache_key=?", (key,))
+        body = json.dumps({"truncated": True, "tree": []}).encode()
+        provider = ArtworkProviders(opener=Opener(body), credential_store=FakeCredentials())
+        with self.assertRaisesRegex(ValueError, "truncated"):
+            provider._libretro_index(self.library, "gb")
+
+    def test_indexed_match_preserves_repository_path_and_prefers_a_clear_region(self):
+        row = dict(self.library.item(self.item))
+        row.update(source="/synthetic/Bubble Bobble.gb", platform="gb")
+        paths = ["Named_Boxarts/Bubble Bobble (Japan).png",
+                 "Named_Boxarts/Bubble Bobble (USA, Europe).png"]
+        provider = ArtworkProviders(credential_store=FakeCredentials())
+        with patch.object(provider, "_libretro_index", return_value=(paths, False)):
+            matches = provider._libretro_matches(self.library, row, "Bubble Bobble",
+                                                region_hint="Bubble Bobble")
+        self.assertEqual(len(matches), 1)
+        self.assertTrue(matches[0].confident)
+        self.assertEqual(matches[0].title, "Bubble Bobble (USA, Europe)")
+        self.assertTrue(matches[0].image_url.endswith(
+            "Named_Boxarts/Bubble%20Bobble%20%28USA%2C%20Europe%29.png"))
+
+        with patch.object(provider, "_libretro_index", return_value=(paths, False)):
+            matches = provider._libretro_matches(self.library, row, "Bubble Bobble (Japan)",
+                                                region_hint="Bubble Bobble (Japan)")
+        self.assertEqual([match.title for match in matches], ["Bubble Bobble (Japan)"])
+        self.assertTrue(matches[0].confident)
+
+    def test_basic_and_improved_stages_surface_collisions_without_auto_selecting(self):
+        row = dict(self.library.item(self.item))
+        row.update(source="/synthetic/The Best Game.gb", platform="gb")
+        paths = ["Named_Boxarts/A Best Game (USA).png",
+                 "Named_Boxarts/An Best Game (Europe).png"]
+        provider = ArtworkProviders(credential_store=FakeCredentials())
+        with patch.object(provider, "_libretro_index", return_value=(paths, False)):
+            matches = provider._libretro_matches(self.library, row, "The Best Game")
+        self.assertEqual({match.title for match in matches},
+                         {"A Best Game (USA)", "An Best Game (Europe)"})
+        self.assertFalse(any(match.confident for match in matches))
+
+        paths = ["Named_Boxarts/Game _ Watch Gallery (USA).png"]
+        with patch.object(provider, "_libretro_index", return_value=(paths, False)):
+            matches = provider._libretro_matches(self.library, row, "Game & Watch Gallery")
+        self.assertEqual(len(matches), 1)
+        self.assertTrue(matches[0].confident)
+
+    def test_indexed_dump_metadata_and_short_region_codes_keep_rom_choices_safe(self):
+        row = dict(self.library.item(self.item))
+        row.update(source="/synthetic/Adventures of Lolo.nes", platform="nes")
+        paths = [
+            "Named_Boxarts/Adventures of Lolo (1989-04)(Hal America)(US).png",
+            "Named_Boxarts/Adventures of Lolo (1990-01-06)(HAL Kenkyuujo)(JP).png",
+        ]
+        provider = ArtworkProviders(credential_store=FakeCredentials())
+        with patch.object(provider, "_libretro_index", return_value=(paths, False)):
+            matches = provider._libretro_matches(self.library, row, "Adventures of Lolo")
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0].title, "Adventures of Lolo (1989-04)(Hal America)(US)")
+        self.assertTrue(matches[0].confident)
+
+        paths.append("Named_Boxarts/Adventures of Lolo (USA).png")
+        with patch.object(provider, "_libretro_index", return_value=(paths, False)):
+            matches = provider._libretro_matches(self.library, row, "Adventures of Lolo")
+        self.assertEqual([match.title for match in matches], ["Adventures of Lolo (USA)"])
+        self.assertTrue(matches[0].confident)
+
+    def test_fuzzy_libretro_matches_are_manual_review_only(self):
+        row = dict(self.library.item(self.item))
+        row.update(source="/synthetic/Microsoft Entertainment Pack.gbc", platform="gbc")
+        paths = ["Named_Boxarts/Microsoft - The Best of Entertainment Pack (USA).png",
+                 "Named_Boxarts/Microsoft - The Best of Entertainment Pack (Europe).png"]
+        provider = ArtworkProviders(credential_store=FakeCredentials())
+        with patch.object(provider, "_libretro_index", return_value=(paths, False)):
+            automatic = provider._libretro_matches(self.library, row, "Microsoft Entertainment Pack")
+            manual = provider._libretro_matches(self.library, row, "Microsoft Entertainment Pack", manual=True)
+        self.assertEqual(automatic, [])
+        self.assertEqual(len(manual), 2)
+        self.assertTrue(all("The Best of Entertainment Pack" in match.title for match in manual))
+        self.assertFalse(any(match.confident for match in manual))
+
+    def test_gamelist_artwork_import_is_local_safe_cached_and_source_preserving(self):
+        collection = self.root / "scraped-roms"
+        images = collection / "images"
+        images.mkdir(parents=True)
+        source = collection / "Bubble Bobble.gb"
+        source.write_bytes(b"synthetic game boy source")
+        image_path = images / "Bubble Bobble-image.png"
+        self.assertTrue(self.image.save(str(image_path)))
+        gamelist = collection / "gamelist.xml"
+        gamelist.write_text(
+            '<gameList><game><path>./Bubble Bobble.gb</path><name>Bubble Bobble</name>'
+            '<image>./images/Bubble Bobble-image.png</image></game></gameList>', encoding="utf-8")
+        item, _ = self.library.import_file("game", source)
+        original_digest = digest(source)
+        provider = ArtworkProviders(credential_store=FakeCredentials())
+        with patch.object(provider, "_libretro_index", side_effect=AssertionError("online lookup was unnecessary")):
+            matches = provider.search(self.library, item, "game")
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(matches[0].provider, "Local gamelist.xml")
+            self.assertEqual(matches[0].title, "Bubble Bobble")
+            self.assertTrue(provider.preview(self.library, matches[0]))
+            self.assertTrue(provider.apply(self.library, item, matches[0]))
+        self.assertTrue((self.library.art / self.library.item(item)["artwork"]).is_file())
+        self.assertEqual(digest(source), original_digest)
+
+    def test_gamelist_ambiguous_entries_and_traversal_fail_closed(self):
+        collection = self.root / "safe-roms"
+        images = collection / "images"
+        images.mkdir(parents=True)
+        source = collection / "Tetris.gb"
+        source.write_bytes(b"synthetic game boy source")
+        for name, color in (("one.png", 0x0084B3), ("two.png", 0x0033AA)):
+            image = QImage(32, 40, QImage.Format.Format_RGB32)
+            image.fill(color)
+            image.save(str(images / name))
+        outside = self.root / "outside.png"
+        self.image.save(str(outside))
+        (collection / "gamelist.xml").write_text(
+            '<gameList><game><path>./Tetris.gb</path><name>Tetris</name><image>./images/one.png</image></game>'
+            '<game><path>./Tetris.gb</path><name>Tetris (alternate)</name><image>./images/two.png</image></game>'
+            '<game><path>./Tetris.gb</path><name>Escape</name><image>../outside.png</image></game></gameList>',
+            encoding="utf-8")
+        item, _ = self.library.import_file("game", source)
+        provider = ArtworkProviders(credential_store=FakeCredentials())
+        with patch.object(provider, "_libretro_index", side_effect=AssertionError("local candidates win")):
+            matches = provider.search(self.library, item, "game")
+        self.assertEqual(len(matches), 2)
+        self.assertFalse(any(match.confident for match in matches))
+        self.assertTrue(any("outside the collection" in row["message"]
+                            for row in self.library.rows("SELECT message FROM activity")))
+
+        root = collection.resolve()
+        self.assertIsNone(provider._resolve_collection_path(root, "../../outside.png", strict=False))
+
+    def test_gamelist_paths_support_emulationstation_windows_separators_and_file_urls(self):
+        collection = self.root / "share with spaces"
+        images = collection / "images"
+        images.mkdir(parents=True)
+        image = images / "Bubble Bobble-image.png"
+        self.image.save(str(image))
+        provider = ArtworkProviders(credential_store=FakeCredentials())
+        root = collection.resolve()
+        self.assertEqual(provider._resolve_collection_path(
+            root, r".\images\Bubble Bobble-image.png", strict=True), image.resolve())
+        self.assertEqual(provider._resolve_collection_path(root, image.as_uri(), strict=True),
+                         image.resolve())
+        self.assertIsNone(provider._resolve_collection_path(
+            root, r"C:\\outside\\cover.png", strict=False))
+
+    def test_gamelist_entity_declarations_are_rejected_without_expansion(self):
+        collection = self.root / "entity-roms"
+        collection.mkdir()
+        source = collection / "Tetris.gb"
+        source.write_bytes(b"synthetic ROM")
+        (collection / "gamelist.xml").write_text(
+            '<!DOCTYPE gameList [<!ENTITY expand "unsafe">]><gameList/>', encoding="utf-8")
+        item, _ = self.library.import_file("game", source)
+        provider = ArtworkProviders(credential_store=FakeCredentials())
+        self.assertEqual(provider._gamelist_matches(self.library, self.library.item(item)), [])
+        self.assertTrue(any("Could not read" in row["message"]
+                            for row in self.library.rows("SELECT message FROM activity")))
+
     def test_arcadedb_exact_set_prefers_flyer_and_persists_provider_art(self):
         arcade = self.root / "bublbobl.zip"
         arcade.write_bytes(b"synthetic MAME set fixture")
@@ -139,72 +339,23 @@ class ArtworkProviderTests(unittest.TestCase):
                                         "https://adb.arcadeitalia.net/service_scraper.php",
                                         60), {"release": 6, "result": []})
 
-    def test_edited_arcade_query_overrides_rom_shortname_alias(self):
+    def test_edited_arcade_query_uses_human_title_search(self):
         arcade = self.root / "bublbobl.zip"
         arcade.write_bytes(b"synthetic MAME set fixture")
         item, _ = self.library.import_file("game", arcade)
         self.library.execute("UPDATE item SET platform='arcade' WHERE id=?", (item,))
         provider = ArtworkProviders(credential_store=FakeCredentials())
-        match = ArtworkMatch("Corrected Bubble Bobble", "Skyscraper · arcadedb",
-                             "skyscraper://arcadedb/synthetic", confident=False)
-        with (patch.object(provider, "_skyscraper_matches", return_value=[match]) as scraper,
-              patch.object(provider, "_arcadedb_matches") as arcadedb,
-              patch.object(provider, "_screenscraper_matches", return_value=[]) as screenscraper):
+        match = ArtworkMatch("Bubble Bobble (USA)", "Libretro thumbnails",
+                             "https://raw.githubusercontent.com/example/bubble.png",
+                             confident=False)
+        with (patch.object(provider, "_libretro_matches", return_value=[match]) as indexed,
+              patch.object(provider, "_arcadedb_matches") as arcadedb):
             matches = provider.search(self.library, item, "game", "Corrected Bubble Bobble")
         self.assertEqual(matches, [match])
-        scraper.assert_called_once_with(self.library, self.library.item(item),
-                                        "Corrected Bubble Bobble", corrected=True)
+        indexed.assert_called_once_with(self.library, self.library.item(item),
+                                        "Corrected Bubble Bobble", manual=True,
+                                        platform="arcade", region_hint="Corrected Bubble Bobble")
         arcadedb.assert_not_called()
-        screenscraper.assert_not_called()
-
-    def test_skyscraper_maps_all_kiddos_platforms_and_reads_only_isolated_cover(self):
-        source = self.root / "synthetic-game.gba"
-        source.write_bytes(b"lawful synthetic fixture")
-        item, _ = self.library.import_file("game", source)
-        executable = self.root / "synthetic-skyscraper"
-        executable.write_text("test placeholder", encoding="utf-8")
-        provider = ArtworkProviders(credential_store=FakeCredentials(),
-                                    skyscraper_executable=str(executable))
-        original_digest = digest(source)
-        commands = []
-
-        def fake_run(command, **kwargs):
-            commands.append(command)
-            cache = Path(command[command.index("-d") + 1])
-            cache.mkdir(parents=True, exist_ok=True)
-            identifier = "synthetic-result"
-            (cache / "quickid.xml").write_text(
-                f'<quickids><quickid filepath="{source}" id="{identifier}"/></quickids>',
-                encoding="utf-8")
-            (cache / "db.xml").write_text(
-                f'<resources><resource id="{identifier}" type="title">Corrected Game</resource>'
-                f'<resource id="{identifier}" type="releasedate">2002-11-18</resource>'
-                f'<resource id="{identifier}" type="publisher">Synthetic publisher</resource>'
-                f'<resource id="{identifier}" type="cover">covers/test.png</resource></resources>',
-                encoding="utf-8")
-            (cache / "covers").mkdir()
-            (cache / "covers" / "test.png").write_bytes(self.image_data)
-            return subprocess.CompletedProcess(command, 0, "Search match: 83 %", "")
-
-        with patch("kiddos_manager.artwork_providers.subprocess.run", side_effect=fake_run):
-            for platform, scraper_platform in SKYSCRAPER_PLATFORMS.items():
-                self.library.execute("UPDATE item SET platform=? WHERE id=?", (platform, item))
-                matches = provider._skyscraper_matches(self.library, self.library.item(item),
-                                                       "Corrected Game", corrected=True)
-                self.assertEqual(len(matches), 1, platform)
-                self.assertEqual(matches[0].title, "Corrected Game")
-                self.assertFalse(matches[0].confident)
-                self.assertEqual(matches[0].local_image_data, self.image_data)
-                command = commands[-1]
-                self.assertEqual(command[command.index("-p") + 1], scraper_platform)
-                self.assertEqual(command[command.index("--query") + 1], "Corrected Game")
-                self.assertEqual(command[command.index("-c") + 1].rsplit("/", 1)[-1], "config.ini")
-                self.assertTrue(Path(command[command.index("-d") + 1]).parent.is_relative_to(self.library.temp))
-            selected = matches[0]
-            self.assertTrue(provider.preview(self.library, selected))
-            self.assertTrue(provider.apply(self.library, item, selected))
-        self.assertEqual(digest(source), original_digest)
-        self.assertTrue((self.library.art / self.library.item(item)["artwork"]).is_file())
 
     def test_movie_provider_uses_tmdb_and_requires_exact_title_and_year(self):
         path = self.root / "The Matrix (1999).mp4"
@@ -478,43 +629,17 @@ class ArtworkProviderTests(unittest.TestCase):
         self.assertEqual(urlparse(matches[0].image_url).hostname, "coverartarchive.org")
         self.assertEqual(matches[0].subtitle, "MusicBrainz release ID · exact album release")
 
-    def test_arcade_shortname_uses_optional_local_mame_metadata(self):
-        archive = self.root / "pacman.zip"
-        archive.write_bytes(b"synthetic arcade archive")
-        item, _ = self.library.import_file("game", archive)
+    def test_unresolved_arcade_set_does_not_guess_a_libretro_rom_path(self):
+        arcade = self.root / "unknownboard.zip"
+        arcade.write_bytes(b"synthetic arcade archive")
+        item, _ = self.library.import_file("game", arcade)
         self.library.execute("UPDATE item SET platform='arcade' WHERE id=?", (item,))
-        with patch("kiddos_manager.artwork_providers.shutil.which",
-                   side_effect=lambda name: r"C:\MAME\mame.exe" if name == "mame.exe" else None), \
-             patch("kiddos_manager.artwork_providers.subprocess.run") as run:
-            run.return_value.returncode = 0
-            run.return_value.stdout = 'Name:             Description:\npacman            "Pac-Man (Midway)"\n'
-            title = ArtworkProviders._arcade_title(self.library.item(item), "pacman")
-        self.assertEqual(title, "Pac-Man (Midway)")
-        self.assertEqual(run.call_args.args[0], [r"C:\MAME\mame.exe", "-listfull", "pacman"])
-        artwork = ArtworkProviders(credential_store=FakeCredentials())._libretro_match(self.library.item(item), title)
-        self.assertIn("Pac-Man%20%28Midway%29.png", artwork.image_url)
-        self.assertFalse(artwork.fallback_urls)
-
-    def test_requested_arcade_shortnames_resolve_to_named_libretro_box_art(self):
-        cases = {
-            "bublbobl": ("Bubble Bobble", "Bubble%20Bobble"),
-            "twinbee": ("TwinBee", "TwinBee"),
-            "tmnt": ("Teenage Mutant Ninja Turtles", "Teenage%20Mutant%20Ninja%20Turtles"),
-            "sailormn": ("Pretty Soldier Sailor Moon", "Pretty%20Soldier%20Sailor%20Moon"),
-        }
-        for shortname, (expected_title, expected_path) in cases.items():
-            with self.subTest(shortname=shortname):
-                row = dict(self.library.item(self.item))
-                row.update(source=f"/synthetic/{shortname}.zip", platform="arcade")
-                title = ArtworkProviders._arcade_title(row, shortname)
-                self.assertIn(expected_title, title)
-                match = ArtworkProviders(credential_store=FakeCredentials())._libretro_match(row, title)
-                self.assertIn(expected_path, match.image_url)
-
-    def test_unresolved_arcade_slug_never_becomes_a_guessed_image_name(self):
-        row = dict(self.library.item(self.item))
-        row.update(source="/synthetic/unknownboard.zip", platform="arcade")
-        self.assertIsNone(ArtworkProviders(credential_store=FakeCredentials())._libretro_match(row, "unknownboard"))
+        provider = ArtworkProviders(credential_store=FakeCredentials())
+        with (patch.object(provider, "_arcadedb_matches", return_value=[]) as arcadedb,
+              patch.object(provider, "_libretro_matches", return_value=[]) as libretro):
+            self.assertEqual(provider.search(self.library, item, "game"), [])
+        arcadedb.assert_called_once_with(self.library, "unknownboard")
+        libretro.assert_called_once()
 
     def test_network_failure_is_actionable_and_untrusted_image_hosts_are_rejected(self):
         class FailedOpener:

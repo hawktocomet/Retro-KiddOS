@@ -6,20 +6,20 @@ MusicBrainz identifiers already present in local tags.
 """
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from difflib import SequenceMatcher
 import gzip
 from io import BytesIO
 import json
 import hashlib
 import os
 from pathlib import Path
+from pathlib import PurePosixPath
 import re
-import shutil
-import subprocess
-from tempfile import TemporaryDirectory
 from threading import Lock
 from time import monotonic, sleep
+import unicodedata
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlencode, urlparse
+from urllib.parse import quote, unquote, urlencode, urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import UUID, uuid4
 from xml.etree import ElementTree
@@ -34,6 +34,8 @@ from .metadata import normalize
 
 USER_AGENT = "KiddOS-Media-Manager/0.2 (https://github.com/Retro-Pixel-Pocket/KiddOS-MediaManager-Arch)"
 MAX_JSON = 2 * 1024 * 1024
+MAX_LIBRETRO_INDEX = 32 * 1024 * 1024
+MAX_GAMELIST_XML = 16 * 1024 * 1024
 MAX_ART = 8 * 1024 * 1024
 MAX_PREVIEW = 2 * 1024 * 1024
 MUSICBRAINZ = "https://musicbrainz.org/ws/2/release/"
@@ -44,25 +46,12 @@ SCREENSCRAPER_API_ROOT = "https://api.screenscraper.fr/api2/"
 SCREENSCRAPER_SOFTNAME = "KiddOS Media Manager"
 ARCADEDB = "https://adb.arcadeitalia.net/service_scraper.php"
 
-SKYSCRAPER_PLATFORMS = {
-    "gb": "gb", "gbc": "gbc", "gba": "gba", "nes": "nes",
-    "snes": "snes", "genesis": "megadrive", "ngp": "ngp",
-    "ngpc": "ngpc", "arcade": "fba",
-}
+LIBRETRO_INDEX_TTL = timedelta(days=30)
+LIBRETRO_INDEX_STALE_LIMIT = timedelta(days=365)
 
 SCREENSCRAPER_SYSTEMS = {
     "arcade": 75, "nes": 3, "gb": 9, "gbc": 10, "gba": 12,
     "snes": 4, "genesis": 1, "ngp": 25, "ngpc": 82,
-}
-
-# Short ROM names have no useful spelling information. These aliases come
-# from the MAME game list and are kept here for machines without a local MAME
-# installation; other names are resolved by MAME or ScreenScraper metadata.
-ARCADE_TITLES = {
-    "bublbobl": "Bubble Bobble (Japan, Ver 0.1)",
-    "twinbee": "TwinBee (ROM version)",
-    "tmnt": "Teenage Mutant Ninja Turtles (World 4 Players, version X)",
-    "sailormn": "Pretty Soldier Sailor Moon (ver. 95_03_22B, Europe)",
 }
 
 LIBRETRO_REPOS = {
@@ -72,6 +61,7 @@ LIBRETRO_REPOS = {
     "genesis": "Sega - Mega Drive - Genesis", "ngp": "SNK - Neo Geo Pocket",
     "ngpc": "SNK - Neo Geo Pocket Color", "arcade": "FBNeo - Arcade Games",
 }
+LIBRETRO_GAME_SYSTEMS = frozenset(LIBRETRO_REPOS)
 YEAR = re.compile(r"(?<!\d)((?:18|19|20)\d{2})(?!\d)")
 INVALID_THUMBNAIL = re.compile(r'[&*/:`<>?\\|]')
 ARCADE_SHORTNAME = re.compile(r"^[A-Za-z0-9_.+-]{1,80}$")
@@ -143,6 +133,41 @@ def game_search_title(value):
     text = re.sub(r"\s*[-_]\s*[A-Z0-9]{1,8}$", " ", text)
     text = re.sub(r"\s+", " ", text).strip(" .-_[]()")
     return text[:200]
+
+
+def normalize_game_basic(title):
+    """Filename normalization verified against Libretro's indexed box art."""
+    title = re.sub(r"\([^)]*\)", "", str(title or ""))
+    return re.sub(r"[^a-z0-9]", "", title.lower())
+
+
+def normalize_game_improved(title):
+    """A second, broader key; callers must still surface normalization collisions."""
+    text = unicodedata.normalize("NFKD", str(title or "")).lower()
+    text = re.sub(r"\([^)]*\)|\[[^]]*\]", "", text)
+    text = text.replace("&", " and ")
+    text = re.sub(r"\bdisney['’]s\b", "", text)
+    text = re.sub(r"\b(the|a|an)\b", "", text)
+    return re.sub(r"[^a-z0-9]", "", text)
+
+
+def _canonical_game_title(value):
+    return normalize(game_search_title(value))
+
+
+def _game_regions(value):
+    text = str(value or "").casefold()
+    found = set()
+    for tag in re.findall(r"[\[(]([^\])]+)[\])]", text):
+        if re.search(r"\b(?:usa|us|u\.s\.|north america|united states)\b", tag):
+            found.add("usa")
+        if re.search(r"\b(?:europe|eu)\b", tag):
+            found.add("europe")
+        if re.search(r"\b(?:world|ww|all regions)\b", tag):
+            found.add("world")
+        if re.search(r"\b(?:japan|jp)\b", tag):
+            found.add("japan")
+    return frozenset(found)
 
 
 def _safe_url(value):
@@ -308,29 +333,14 @@ def test_screenscraper_connection(credentials, opener=None):
 
 class ArtworkProviders:
     """Search public providers and cache validated artwork in the local library."""
-    def __init__(self, opener=None, archive_opener=None, credential_store=None,
-                 skyscraper_executable=None):
+    def __init__(self, opener=None, archive_opener=None, credential_store=None):
         self.direct = opener or build_opener(_SameHostRedirect())
         self.archive = archive_opener or build_opener(_ArchiveRedirect())
         self.credentials = credential_store or CredentialStore()
         self.musicbrainz_retry_at = 0.0
         self.arcadedb_lock = Lock()
-        self.skyscraper_executable = self._find_skyscraper(skyscraper_executable)
-
-    @staticmethod
-    def _find_skyscraper(configured=None):
-        """Resolve an optional Skyscraper executable without fixed install paths."""
-        configured = configured or os.environ.get("KIDDOS_SKYSCRAPER")
-        if configured:
-            candidate = Path(configured).expanduser()
-            if candidate.is_file():
-                return str(candidate)
-            return shutil.which(str(configured))
-        for name in ("Skyscraper", "skyscraper", "Skyscraper.exe"):
-            executable = shutil.which(name)
-            if executable:
-                return executable
-        return None
+        self.libretro_indexes = {}
+        self.libretro_retry_after = {}
 
     @staticmethod
     def _now():
@@ -468,102 +478,345 @@ class ArtworkProviders:
                 fallback_urls=images[1:]))
         return matches
 
-    def _skyscraper_matches(self, library, row, title, *, corrected=False):
-        """Run one optional Skyscraper lookup in a disposable isolated cache."""
-        executable = self.skyscraper_executable
-        platform = row["platform"]
-        mapped = SKYSCRAPER_PLATFORMS.get(platform)
-        source = Path(row["source"])
-        if not executable or not mapped or not source.is_file():
-            return []
-        module = "arcadedb" if platform == "arcade" else "thegamesdb"
+    @staticmethod
+    def _collection_reference_path(root, raw_path):
+        """Normalize an XML path lexically without probing a network share."""
+        raw_path = str(raw_path or "").strip()
+        if not raw_path:
+            return None
+        is_file_url = raw_path.casefold().startswith("file:")
+        windows_drive = bool(re.match(r"^[A-Za-z]:[\\/]", raw_path))
+        parsed = urlparse(raw_path) if is_file_url or "://" in raw_path else None
+        if is_file_url and parsed is not None and parsed.scheme.casefold() == "file":
+            raw_path = unquote(parsed.path)
+            if parsed.netloc:
+                raw_path = f"//{parsed.netloc}{raw_path}"
+            if os.name == "nt" and re.match(r"^/[A-Za-z]:/", raw_path):
+                raw_path = raw_path[1:]
+        elif parsed is not None:
+            return None
+        if os.name != "nt":
+            raw_path = raw_path.replace("\\", "/")
+        candidate = Path(raw_path).expanduser()
+        if windows_drive and os.name != "nt":
+            # Keep Windows drive paths inert on other hosts. Relative Windows
+            # paths (for example .\\images\\cover.png) are normalized above.
+            return None
+        if candidate.is_absolute():
+            candidate = Path(os.path.abspath(candidate))
+            root_absolute = Path(os.path.abspath(root))
+            try:
+                return candidate.relative_to(root_absolute)
+            except ValueError:
+                return None
+        if ".." in candidate.parts:
+            return None
+        normalized = Path(os.path.normpath(candidate))
+        if normalized == Path("."):
+            return None
+        return normalized
+
+    @classmethod
+    def _resolve_collection_path(cls, root, raw_path, *, strict=False):
+        """Resolve one selected gamelist path and reject collection escapes."""
+        relative = cls._collection_reference_path(root, raw_path)
+        if relative is None:
+            return None
+        candidate = root / relative
         try:
-            with TemporaryDirectory(prefix="artwork-skyscraper-", dir=library.temp) as name:
-                root = Path(name)
-                config = root / "config.ini"
-                config.write_text("", encoding="utf-8")
-                cache = root / "cache"
-                cache.mkdir()
-                env = os.environ.copy()
-                env["NO_COLOR"] = "1"
-                env["XDG_CONFIG_HOME"] = str(root / "xdg-config")
-                env["XDG_CACHE_HOME"] = str(root / "xdg-cache")
-                env["XDG_DATA_HOME"] = str(root / "xdg-data")
-                if os.name == "nt":
-                    env["APPDATA"] = str(root / "appdata")
-                    env["LOCALAPPDATA"] = str(root / "localappdata")
-                    env["USERPROFILE"] = str(root / "profile")
-                command = [executable, "-p", mapped, "-s", module, "--refresh",
-                           "--stderr", "-t", "1", "-m", "45", "-c", str(config),
-                           "-d", str(cache), "-i", str(source.parent)]
-                if corrected and title:
-                    command.extend(["--query", title])
-                command.append(str(source))
-                result = subprocess.run(command, cwd=root, env=env,
-                                        capture_output=True, text=True,
-                                        timeout=45, check=False)
-                if result.returncode != 0:
-                    return []
-                return self._read_skyscraper_result(cache, source, mapped, module,
-                                                     result.stdout)
-        except (OSError, subprocess.SubprocessError, UnicodeError, ValueError):
+            candidate = candidate.resolve(strict=strict)
+            candidate.relative_to(root)
+        except (OSError, RuntimeError, ValueError):
+            return None
+        return candidate
+
+    def _gamelist_matches(self, library, row):
+        """Find and validate artwork for this one ROM in its adjacent gamelist.xml."""
+        try:
+            source = Path(row["source"]).resolve(strict=True)
+            collection = source.parent.resolve(strict=True)
+            source_reference = source.relative_to(collection)
+            gamelist = (collection / "gamelist.xml").resolve(strict=True)
+            gamelist.relative_to(collection)
+            with gamelist.open("rb") as stream:
+                xml_data = stream.read(MAX_GAMELIST_XML + 1)
+            if len(xml_data) > MAX_GAMELIST_XML:
+                raise ValueError("gamelist.xml exceeds the safe size limit")
+            if re.search(br"<!\s*(?:DOCTYPE|ENTITY)\b", xml_data, re.IGNORECASE):
+                raise ValueError("gamelist.xml uses unsupported entity declarations")
+            root = ElementTree.fromstring(xml_data)
+        except FileNotFoundError:
+            return []
+        except (OSError, RuntimeError, ValueError, ElementTree.ParseError):
+            library.log("Local artwork", "Could not read this collection's gamelist.xml; checking online artwork.")
             return []
 
+        records = []
+        for entry in root.iter("game"):
+            mapped_source = self._collection_reference_path(collection, entry.findtext("path"))
+            if mapped_source != source_reference:
+                continue
+            image_path = self._resolve_collection_path(collection, entry.findtext("image"), strict=True)
+            if image_path is None:
+                library.log("Local artwork", "A gamelist artwork path was missing or outside the collection; it was skipped.")
+                continue
+            try:
+                if not image_path.is_file() or image_path.stat().st_size > MAX_ART:
+                    continue
+                reader = QImageReader(str(image_path))
+                reader.setDecideFormatFromContent(True)
+                reader.setAutoTransform(True)
+                size = reader.size()
+                if (not size.isValid() or size.width() * size.height() > 40_000_000
+                    or not reader.canRead()):
+                    continue
+                data = image_path.read_bytes()
+                if not _image_suffix(data):
+                    continue
+                image = QImage.fromData(data)
+                if image.isNull() or image.width() * image.height() > 40_000_000:
+                    continue
+            except (OSError, ValueError):
+                continue
+            title = (entry.findtext("name") or "").strip() or game_search_title(source.stem)
+            stable = hashlib.sha256(str(image_path).encode("utf-8", "surrogatepass")
+                                    + b"\0" + data).hexdigest()
+            records.append(ArtworkMatch(
+                title, "Local gamelist.xml", f"local-gamelist://{stable}",
+                "", "Existing collection artwork", "Artwork from your collection", "",
+                "Existing artwork from the selected collection",
+                f"{Path(entry.findtext('path') or source.name).name} · local artwork",
+                confident=False, local_image_data=data))
+        if len(records) == 1:
+            records[0].confident = True
+        return records
+
     @staticmethod
-    def _read_skyscraper_result(cache, source, platform, module, output):
-        """Read only the selected ROM's cached cover, never its source file."""
-        cache = cache.resolve()
-        quickids, resources = cache / "quickid.xml", cache / "db.xml"
-        if (not quickids.is_file() or not resources.is_file()
-            or quickids.stat().st_size > 2 * 1024 * 1024
-            or resources.stat().st_size > 8 * 1024 * 1024):
-            return []
-        target = os.path.normcase(str(source.resolve()))
+    def _cached_libretro_index(library, cache_key, *, allow_stale=False):
+        rows = library.rows("SELECT body,expires_at FROM artwork_cache WHERE cache_key=?", (cache_key,))
+        if not rows:
+            return None
         try:
-            quick_root = ElementTree.parse(quickids).getroot()
-            entry = next((node for node in quick_root.findall("quickid")
-                          if os.path.normcase(str(Path(node.get("filepath", "")).resolve())) == target), None)
-            if entry is None or not entry.get("id"):
-                return []
-            identifier = entry.get("id")
-            data_root = ElementTree.parse(resources).getroot()
-        except (OSError, ElementTree.ParseError, ValueError):
-            return []
-        values = {}
-        for node in data_root.findall("resource"):
-            if node.get("id") == identifier:
-                values.setdefault(node.get("type", ""), node.text or "")
-        title, relative = values.get("title", "").strip(), values.get("cover", "").strip()
-        if not title or not relative:
-            return []
-        artwork = (cache / relative).resolve()
+            expires = datetime.fromisoformat(rows[0]["expires_at"])
+            if expires.tzinfo is None:
+                expires = expires.replace(tzinfo=timezone.utc)
+            paths = json.loads(rows[0]["body"])
+            if (not isinstance(paths, list) or not paths
+                or any(not isinstance(path, str) for path in paths)):
+                return None
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return None
+        now = datetime.now(timezone.utc)
+        if expires > now:
+            return paths, False
+        fetched_at = expires - LIBRETRO_INDEX_TTL
+        if allow_stale and now - fetched_at <= LIBRETRO_INDEX_STALE_LIMIT:
+            return paths, True
+        return None
+
+    def _libretro_index(self, library, platform):
+        repository = LIBRETRO_REPOS.get(platform)
+        if not repository:
+            return [], False
+        cache_key = f"libretro:named-boxart-index:v1:{repository}"
+        memory = self.libretro_indexes.get(cache_key)
+        if memory and not memory[1]:
+            return memory
+        if memory and monotonic() < self.libretro_retry_after.get(cache_key, 0.0):
+            return memory
+        cached = self._cached_libretro_index(library, cache_key)
+        if cached:
+            self.libretro_indexes[cache_key] = cached
+            return cached
+        stale = self._cached_libretro_index(library, cache_key, allow_stale=True)
+        repository_path = quote(repository.replace(" ", "_"), safe="_-.")
+        url = ("https://api.github.com/repos/libretro-thumbnails/" + repository_path
+               + "/git/trees/master?recursive=1")
+        request = Request(url, headers={"User-Agent": USER_AGENT,
+                                        "Accept": "application/vnd.github+json"})
         try:
-            artwork.relative_to(cache)
+            with self.direct.open(request, timeout=20) as response:
+                data = response.read(MAX_LIBRETRO_INDEX + 1)
+                encoding = (response.headers.get("Content-Encoding") or "").casefold()
+                rate_remaining = response.headers.get("X-RateLimit-Remaining", "")
+            if len(data) > MAX_LIBRETRO_INDEX:
+                raise ValueError("The Libretro artwork index exceeded the safe size limit.")
+            if encoding == "gzip":
+                try:
+                    with gzip.GzipFile(fileobj=BytesIO(data)) as stream:
+                        data = stream.read(MAX_LIBRETRO_INDEX + 1)
+                except (OSError, EOFError):
+                    raise ValueError("Libretro returned an invalid compressed artwork index.") from None
+                if len(data) > MAX_LIBRETRO_INDEX:
+                    raise ValueError("The Libretro artwork index exceeded the safe size limit.")
+            document = json.loads(data)
+            if not isinstance(document, dict) or document.get("truncated") is not False:
+                raise ValueError("Libretro returned a truncated or invalid artwork index.")
+            tree = document.get("tree")
+            if not isinstance(tree, list):
+                raise ValueError("Libretro returned an invalid artwork index.")
+            paths = []
+            for entry in tree:
+                if not isinstance(entry, dict) or entry.get("type") != "blob":
+                    continue
+                path = entry.get("path")
+                if not isinstance(path, str) or not path.lower().endswith(".png"):
+                    continue
+                parts = PurePosixPath(path).parts
+                if (len(parts) >= 2 and parts[0] == "Named_Boxarts"
+                    and all(part not in {"", ".", ".."} for part in parts)):
+                    paths.append(path)
+            if not paths:
+                raise ValueError("Libretro's index did not contain valid Named_Boxarts PNG files.")
+            body = json.dumps(paths, ensure_ascii=False, separators=(",", ":"))
+            expires_at = (datetime.now(timezone.utc) + LIBRETRO_INDEX_TTL).isoformat()
+            library.cache_search(cache_key, body, expires_at)
+            result = (paths, False)
+            self.libretro_indexes[cache_key] = result
+            self.libretro_retry_after.pop(cache_key, None)
+            return result
+        except HTTPError as error:
+            status = error.code
+            rate_remaining = error.headers.get("X-RateLimit-Remaining", "")
+            error.close()
+            if stale:
+                self.libretro_indexes[cache_key] = stale
+                self.libretro_retry_after[cache_key] = monotonic() + 300
+                return stale
+            if status in {403, 429}:
+                if rate_remaining == "0":
+                    raise ValueError("GitHub is rate-limiting artwork lookups. Try again later.") from None
+                raise ValueError("GitHub denied the artwork index request. Try again later.") from None
+            if status >= 500:
+                raise ValueError("Libretro's artwork index is temporarily unavailable.") from None
+            raise ValueError(f"Libretro's artwork index returned HTTP {status}.") from None
+        except (OSError, URLError):
+            if stale:
+                self.libretro_indexes[cache_key] = stale
+                self.libretro_retry_after[cache_key] = monotonic() + 300
+                return stale
+            raise ValueError("Libretro's artwork index is unavailable. Check your connection or search again later.") from None
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
+            if stale:
+                self.libretro_indexes[cache_key] = stale
+                self.libretro_retry_after[cache_key] = monotonic() + 300
+                return stale
+            if isinstance(error, ValueError):
+                raise
+            raise ValueError("Libretro returned invalid artwork index data.") from None
+
+    @staticmethod
+    def _collection_region_rank(source_title, candidate_title):
+        source_regions, candidate_regions = _game_regions(source_title), _game_regions(candidate_title)
+        if source_regions:
+            if candidate_regions == source_regions:
+                return 0
+            if candidate_regions and source_regions.issubset(candidate_regions):
+                return 1
+            if candidate_regions & source_regions:
+                return 2
+            return 20
+        preferred = (
+            frozenset({"usa", "europe"}), frozenset({"usa"}),
+            frozenset({"world"}), frozenset({"europe"}),
+            frozenset({"japan"}), frozenset(),
+        )
+        try:
+            return preferred.index(candidate_regions)
         except ValueError:
+            return len(preferred) + 1
+
+    @staticmethod
+    def _collection_edition_rank(title):
+        # Prefer a base release over a revision/demo when names otherwise collide.
+        return int(bool(re.search(r"\b(?:rev(?:ision)?|proto(?:type)?|beta|demo)\b",
+                                  title, re.IGNORECASE)))
+
+    def _libretro_matches(self, library, row, title, *, manual=False, platform=None,
+                          region_hint=None):
+        platform = platform or row["platform"]
+        repository = LIBRETRO_REPOS.get(platform)
+        if not repository or platform not in LIBRETRO_GAME_SYSTEMS:
             return []
-        if not artwork.is_file() or artwork.stat().st_size > MAX_ART:
+        paths, stale = self._libretro_index(library, platform)
+        region_hint = region_hint or title
+        source_title = game_search_title(title)
+        canonical = _canonical_game_title(source_title)
+        basic_key = normalize_game_basic(source_title)
+        improved_key = normalize_game_improved(source_title)
+        indexed = [(path, Path(path).stem) for path in paths]
+        candidates = [(path, name) for path, name in indexed
+                      if _canonical_game_title(name) == canonical]
+        stage = "canonical title"
+        if not candidates and basic_key:
+            candidates = [(path, name) for path, name in indexed
+                          if normalize_game_basic(name) == basic_key]
+            stage = "basic normalized title"
+        if not candidates and improved_key:
+            candidates = [(path, name) for path, name in indexed
+                          if normalize_game_improved(name) == improved_key]
+            stage = "improved normalized title"
+
+        scores = {}
+        if not candidates and manual and len(improved_key) >= 4:
+            for path, name in indexed:
+                key = normalize_game_improved(name)
+                if not key:
+                    continue
+                score = SequenceMatcher(None, improved_key, key, autojunk=False).ratio()
+                if score >= 0.58:
+                    scores[path] = score
+                    candidates.append((path, name))
+            stage = "fuzzy title candidate"
+        if not candidates:
             return []
-        data = artwork.read_bytes()
-        if not _image_suffix(data):
-            return []
-        reader = QImageReader(str(artwork))
-        reader.setDecideFormatFromContent(True)
-        size = reader.size()
-        if (not size.isValid() or size.width() * size.height() > 40_000_000
-            or not reader.canRead()):
-            return []
-        score = re.search(r"Search match:\s*(\d{1,3})\s*%", output or "", re.IGNORECASE)
-        confident = bool(score and int(score.group(1)) == 100)
-        release, publisher = values.get("releasedate", "").strip(), values.get("publisher", "").strip()
-        parts = [part for part in ((release[:4] if release else ""), publisher, "box artwork") if part]
-        image_key = hashlib.sha256(module.encode() + b"\0" + platform.encode()
-                                   + b"\0" + data).hexdigest()
-        return [ArtworkMatch(
-            title, f"Skyscraper · {module}", f"skyscraper://{module}/{image_key}",
-            "https://gemba.github.io/skyscraper/", "Skyscraper metadata provider",
-            "Provider artwork rights apply", "https://gemba.github.io/skyscraper/",
-            f"Cover match from {module}", " · ".join(parts),
-            confident=confident, local_image_data=data)]
+
+        candidates.sort(key=lambda candidate: (
+            self._collection_region_rank(region_hint, candidate[1]),
+            self._collection_edition_rank(candidate[1]),
+            -scores.get(candidate[0], 1.0), candidate[1].casefold(), candidate[0]))
+        # Basic normalization intentionally preserves articles and all text
+        # outside parenthesized release metadata. Improved-only matches can
+        # therefore expose collisions (for example "A" vs "The") and will
+        # remain review-only instead of being auto-selected.
+        canonical_titles = {normalize_game_basic(name) for _, name in candidates}
+        best_key = (
+            self._collection_region_rank(region_hint, candidates[0][1]),
+            self._collection_edition_rank(candidates[0][1]))
+        best = [candidate for candidate in candidates if (
+            self._collection_region_rank(region_hint, candidate[1]),
+            self._collection_edition_rank(candidate[1])) == best_key]
+        auto_select = (not manual and stage != "fuzzy title candidate"
+                       and len(best) == 1 and len(canonical_titles) == 1
+                       and best_key[0] < 20)
+        if auto_select:
+            candidates = best
+        elif stage == "fuzzy title candidate":
+            candidates = candidates[:12]
+        else:
+            candidates = candidates[:16]
+
+        repo_path = quote(repository.replace(" ", "_"), safe="_-.")
+        matches = []
+        for path, name in candidates:
+            image_url = ("https://raw.githubusercontent.com/libretro-thumbnails/" + repo_path
+                         + "/master/" + quote(path, safe="/"))
+            region = ", ".join(sorted(_game_regions(name))) or "region unspecified"
+            score = scores.get(path)
+            details = f"{stage} · {region}"
+            if score is not None:
+                details += f" · {score:.0%} name similarity; review before choosing"
+            if stale:
+                details += " · cached index used offline"
+            matches.append(ArtworkMatch(
+                name, "Libretro thumbnails", image_url,
+                "https://github.com/libretro-thumbnails/" + repo_path,
+                "Libretro thumbnail contributors", "Per-image rights vary",
+                "https://github.com/libretro-thumbnails/libretro-thumbnails",
+                "Libretro Named_Boxarts; original artwork rights remain with their owners",
+                f"{repository} · {details}", image_url,
+                confident=auto_select,))
+        return matches
 
     def search(self, library, item_id, kind, query=None, *, year=None, skip_direct=False,
                allow_existing=False):
@@ -572,35 +825,35 @@ class ArtworkProviders:
             return []
         if kind == "game":
             explicit_query = bool(query and str(query).strip())
-            title = game_search_title(query if explicit_query else Path(row["source"]).stem)
-            arcade_error = ""
+            raw_title = str(query).strip() if explicit_query else Path(row["source"]).stem
+            title = game_search_title(raw_title)
+            platform = row["platform"]
             if not explicit_query:
-                title = self._arcade_title(row, title)
-                if not skip_direct:
-                    if row["platform"] == "arcade":
-                        try:
-                            direct = self._arcadedb_matches(library, Path(row["source"]).stem)
-                        except (OSError, ValueError, TypeError) as error:
-                            arcade_error = str(error)
-                            direct = []
-                        if direct:
-                            return direct
-                    else:
-                        direct = self._libretro_match(row, title)
-                        if direct:
-                            return [direct]
-            matches = self._skyscraper_matches(library, row, title, corrected=explicit_query)
-            if matches:
-                return matches
-            # ScreenScraper remains an optional configured fallback. Neither
-            # console nor arcade artwork requires its developer credentials.
-            matches = self._screenscraper_matches(library, title, row["platform"])
-            if matches:
-                return matches
-            if arcade_error:
-                raise ValueError("Arcade artwork lookup is temporarily unavailable. "
-                                 "Check the connection or retry later.") from None
-            return []
+                local = self._gamelist_matches(library, row)
+                if local:
+                    return local
+            if skip_direct and not explicit_query:
+                return []
+            if platform == "arcade":
+                if not explicit_query or ARCADE_SHORTNAME.fullmatch(title):
+                    shortname = Path(row["source"]).stem if not explicit_query else title
+                    try:
+                        direct = self._arcadedb_matches(library, shortname)
+                    except (OSError, ValueError, TypeError) as error:
+                        raise ValueError("Arcade artwork lookup is temporarily unavailable. "
+                                         "Check the connection or try again later.") from None
+                    if direct:
+                        if explicit_query:
+                            for match in direct:
+                                match.confident = False
+                        return direct
+                # Human-readable arcade searches use the Libretro arcade
+                # artwork index only for cover identification. This does not
+                # imply that an MAME ROM is compatible with FBNeo.
+                return self._libretro_matches(library, row, title, manual=True,
+                                              platform="arcade", region_hint=raw_title)
+            return self._libretro_matches(library, row, title, manual=explicit_query,
+                                          region_hint=raw_title)
         if kind == "movie":
             self.expire_tmdb_cache(library)
             title, inferred_year = media_title_year(query or row["title"])
@@ -855,66 +1108,6 @@ class ArtworkProviders:
                 f"{credits} · {entry.get('date') or 'date unknown'}",
                 confident=len(exact) == 1))
         return matches[:6]
-
-    def _libretro_match(self, row, title):
-        platform = row["platform"]
-        system = LIBRETRO_REPOS.get(platform)
-        if not system:
-            return None
-        source_stem = Path(row["source"]).stem
-        # Console paths may use exact imported basenames. Arcade paths require
-        # a resolved human title so a short ROM slug can never select a
-        # coincidentally named unrelated image.
-        clean = INVALID_THUMBNAIL.sub("_", title).strip()
-        source_name = source_stem + ".png"
-        title_names = [clean + ".png"] if clean else []
-        if platform == "arcade":
-            alias = ARCADE_TITLES.get(source_stem.casefold(), "")
-            alias_name = INVALID_THUMBNAIL.sub("_", alias).strip() + ".png" if alias else ""
-            if normalize(title) == normalize(source_stem) and not alias:
-                return None
-            title_names.extend([alias_name] if alias_name else [])
-            names = list(dict.fromkeys(title_names))
-        else:
-            names = [source_name, *title_names]
-        names = list(dict.fromkeys(name for name in names if name))
-        repo = system.replace(" ", "_")
-        urls = tuple("https://raw.githubusercontent.com/libretro-thumbnails/" + quote(repo, safe="_")
-                     + "/master/Named_Boxarts/" + quote(INVALID_THUMBNAIL.sub("_", name), safe="")
-                     for name in names)
-        if not urls:
-            return None
-        return ArtworkMatch(title, "Libretro thumbnails", urls[0],
-                            "https://github.com/libretro-thumbnails/libretro-thumbnails",
-                            "Libretro thumbnail contributors", "Per-image rights vary",
-                            "https://github.com/libretro-thumbnails/libretro-thumbnails",
-                            "Libretro thumbnail repository; original artwork rights remain with their owners",
-                            ("Arcade box art · resolved ROM title" if platform == "arcade"
-                             else f"{system} · exact ROM filename"), urls[0], confident=True,
-                            fallback_urls=urls[1:])
-
-    @staticmethod
-    def _arcade_title(row, title):
-        if row["platform"] != "arcade":
-            return title
-        shortname = Path(row["source"]).stem
-        if not ARCADE_SHORTNAME.fullmatch(shortname):
-            return title
-        executable = shutil.which("mame") or shutil.which("mame.exe")
-        if executable:
-            try:
-                result = subprocess.run([executable, "-listfull", shortname], capture_output=True,
-                                        text=True, timeout=4, check=False)
-            except (OSError, subprocess.TimeoutExpired):
-                result = None
-            if result and result.returncode == 0:
-                for line in result.stdout.splitlines():
-                    match = re.match(r"^\s*" + re.escape(shortname) + r"\s+\"?(.+?)\"?\s*$", line)
-                    if match and match.group(1).strip().casefold() != shortname.casefold():
-                        return match.group(1).strip()[:200]
-        if shortname.casefold() in ARCADE_TITLES:
-            return ARCADE_TITLES[shortname.casefold()]
-        return title
 
     def _download(self, url, *, limit=MAX_ART, archive=False):
         if not _safe_url(url):

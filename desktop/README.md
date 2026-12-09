@@ -77,44 +77,40 @@ the share returns. No SMB client or share credential manager is bundled.
 ### Automatic artwork
 
 Artwork search starts during individual imports and when a playlist or season
-is completed. Games use exact `Named_Boxarts` entries from Libretro for the
-eight console systems. Arcade imports use ArcadeDB's exact MAME set lookup,
-preferring an authentic promotional flyer. The optional Skyscraper command-line
-tool can provide a per-ROM fallback across all nine systems: TheGamesDB for
-consoles and ArcadeDB for arcade. It is invoked with a disposable cache and
-configuration, and original ROMs are never changed. Install a supported
-Skyscraper build on `PATH` or set `KIDDOS_SKYSCRAPER` to its executable; normal
-Libretro and ArcadeDB lookups do not require Skyscraper or ScreenScraper
-credentials. TheGamesDB's public lookup is limited to 1,000 requests per IP per
-month and its current policy may require a personal API key for higher limits.
-No ScreenScraper developer credentials are bundled or borrowed. Movies
-continue to use TMDB title-and-year matches. Music uses embedded covers first, then tagged
-MusicBrainz release IDs or exact album/artist matches through Cover Art Archive.
-TV uses TVmaze show and season metadata. No general-purpose image search is
-used for covers.
+is completed. Games first check an adjacent EmulationStation `gamelist.xml`
+for existing artwork. Otherwise, console imports search a cached Libretro
+`Named_Boxarts` index for all eight cartridge systems and download the actual
+indexed repository path. Matching proceeds through exact, normalized and
+improved-normalized titles; ambiguous or fuzzy candidates require review.
+Arcade imports resolve the exact MAME short name through ArcadeDB, preferring
+an authentic flyer and then its title image. Neither workflow requires
+Skyscraper, ScreenScraper credentials or a private API key. Original ROM files
+are never changed. Movies continue to use TMDB title-and-year matches. Music
+uses embedded covers first, then tagged MusicBrainz release IDs or exact
+album/artist matches through Cover Art Archive. TV uses TVmaze show and season
+metadata. No general-purpose image search is used for covers.
 
-The game-specific provider map and live Qt acceptance limitations are recorded
-in [Games artwork pilot acceptance](../docs/overnight/2026-12-08-games-artwork-pilot.md).
+The final Games implementation, owner-failure root cause, live Qt acceptance
+and independent collection benchmark are recorded in the
+[Games artwork final acceptance report](../docs/overnight/2026-12-08-games-artwork-final-acceptance.md).
 
 TMDB needs a personal API Read Access Token. Get one by signing into TMDB,
 opening account **Settings → API**, and applying for the free developer API key;
 the read token is listed in that API settings page after accepting TMDB's terms.
 Open **Settings → Artwork provider settings…** and paste the token. KiddOS saves
 it to the operating-system keyring and sends it only as a TLS Bearer header.
-ScreenScraper arcade fallback needs a free ScreenScraper account plus developer
-ID/password requested through its forum; these application credentials are
-separate from your personal ScreenScraper account login. The personal login is
-optional and may raise the request quota. Enter credentials in **Settings →
-Artwork provider settings…** and use **Test ScreenScraper connection** to check
-the values currently in the dialog. The check runs in the background and shows
-only an authentication status; it does not read saved secrets from the keyring
-or display them. Replace credentials by entering their new values and saving;
-use the separate removal options to clear the application credentials or your
-personal account login. Secrets stay in the operating-system credential store
-(including Windows Credential Manager where available), never in the media
-library or repository. Do not put credentials in support messages or source
-files. The rest of Media Manager remains usable without provider credentials or
-an internet connection.
+ScreenScraper developer and personal-account credentials remain configurable
+in **Settings → Artwork provider settings…** and can be connection-tested
+there, but neither is required by the current default Games workflow. If you
+configure them for a future optional integration, the test runs in the
+background and shows only an authentication status; it does not read saved
+secrets from the keyring or display them. Replace credentials by entering new
+values and saving; use the separate removal options to clear application or
+personal-account credentials. Secrets stay in the operating-system credential
+store (including Windows Credential Manager where available), never in the
+media library or repository. Do not put credentials in support messages or
+source files. The rest of Media Manager remains usable without provider
+credentials or an internet connection.
 
 Only exact title/year or provider-identified game results are eligible for
 automatic selection. Corrected search terms are passed to the provider;

@@ -1,5 +1,12 @@
 # Games Artwork Pilot — Phase 1 Acceptance
 
+> **Superseded by owner acceptance failure.** This checkpoint's automated
+> report did not prove ordinary ROM filename matching. The live test used
+> selected synthetic filenames and a Skyscraper fallback, so it missed that
+> the Libretro provider guessed filenames instead of consulting the repository
+> index. See the [final Games acceptance report](2026-12-08-games-artwork-final-acceptance.md)
+> for the reproduced 404s and corrected, indexed implementation.
+
 **Date:** 2026-12-08
 **Branch:** `ux/dynamic-managed-devices-2026-12-08`
 **Scope:** Games only. Movie, TV and music provider implementations were not

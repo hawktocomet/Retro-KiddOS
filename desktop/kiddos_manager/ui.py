@@ -274,7 +274,7 @@ class ArtworkProviderSettingsDialog(QDialog):
         self.connection_tester = connection_tester or test_screenscraper_connection
         self._connection_worker = None
         layout = QVBoxLayout(self)
-        intro = QLabel("Movie posters use The Movie Database. Arcade fallback artwork uses ScreenScraper. Secrets are saved in your operating-system keyring; they are never stored in the media library.")
+        intro = QLabel("Movie posters use The Movie Database. Default game artwork uses Libretro box art and ArcadeDB. ScreenScraper credentials are optional and are not needed for ordinary game searches. Secrets are saved in your operating-system keyring; they are never stored in the media library.")
         intro.setWordWrap(True)
         layout.addWidget(intro)
         tmdb_help = QLabel("Get a TMDB read token from <a href='https://www.themoviedb.org/settings/api'>Account Settings → API</a> after you sign in and accept TMDB's terms.")
