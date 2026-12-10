@@ -4,6 +4,7 @@
 #include "../ui/UI.hpp"
 #include "../app/ParentCenter.hpp"
 #include "../services/GamePlatform.hpp"
+#include "../services/GameDisplayProfileStore.hpp"
 #include "../services/DeviceInfoService.hpp"
 
 #include <algorithm>
@@ -35,7 +36,7 @@ static void drawParentRoundedRect(SDL_Renderer* r, const SDL_Rect& rect,
 void drawParentCenter(UI& ui, int selected) {
     SDL_Renderer* r = ui.renderer;
     drawSimplePanel(ui);
-    drawKiddosHeader(ui);
+    drawSharedHeader(ui, KiddosUI::HeaderContext::Navigation);
     drawText(r, ui.parentHeading, 360, 112);
 
     drawTextAt(r, ui.footerFont, "CONTENT", 34, 137, ui.palette.accent);
@@ -74,7 +75,7 @@ void drawParentAudio(UI& ui, int volumeMaximum, int brightnessMaximum,
                      int selectedSetting) {
     SDL_Renderer* r = ui.renderer;
     drawSimplePanel(ui);
-    drawKiddosHeader(ui);
+    drawSharedHeader(ui, KiddosUI::HeaderContext::Adjust);
     drawTextAt(r, ui.headingFont, "SOUND & DISPLAY", 92, 112,
                ui.palette.text);
     const char* labels[] = {"MAXIMUM VOLUME", "MAXIMUM BRIGHTNESS"};
@@ -120,7 +121,7 @@ void drawParentAudio(UI& ui, int volumeMaximum, int brightnessMaximum,
 void drawParentSlots(UI& ui, const ParentCenterController& parentCenter) {
     SDL_Renderer* r = ui.renderer;
     drawSimplePanel(ui);
-    drawKiddosHeader(ui);
+    drawSharedHeader(ui, KiddosUI::HeaderContext::ParentSlots);
     drawTextAt(r, ui.headingFont, "FEATURED SLOTS", 65, 112,
                ui.palette.text);
 
@@ -253,7 +254,7 @@ void drawParentSlots(UI& ui, const ParentCenterController& parentCenter) {
 void drawParentLibrary(UI& ui, const ParentCenterController& parentCenter) {
     SDL_Renderer* r = ui.renderer;
     drawSimplePanel(ui);
-    drawKiddosHeader(ui);
+    drawSharedHeader(ui, KiddosUI::HeaderContext::Navigation);
     drawTextAt(r, ui.headingFont, parentCenter.categoryName(), 42, 104,
                ui.palette.text);
 
@@ -270,7 +271,7 @@ void drawParentLibrary(UI& ui, const ParentCenterController& parentCenter) {
         labels.emplace_back("GAME SETTINGS");
         labels.emplace_back(std::string("MASTER EASY MODE: ") +
             (parentCenter.easyMode() ? "ON" : "OFF"));
-        labels.emplace_back("SYSTEM VISUAL STYLES");
+        labels.emplace_back("GAME VISUAL SETTINGS");
     }
 
     int y = 170;
@@ -407,7 +408,7 @@ static void drawParentArtworkRows(UI& ui,
 void drawParentItemList(UI& ui, const ParentCenterController& parentCenter) {
     SDL_Renderer* r = ui.renderer;
     drawSimplePanel(ui);
-    drawKiddosHeader(ui);
+    drawSharedHeader(ui, KiddosUI::HeaderContext::Navigation);
     const bool gameSettings = parentCenter.itemListPurpose() ==
         ParentCenterController::ItemListPurpose::GameSettings;
     drawTextAt(r, ui.headingFont,
@@ -435,7 +436,7 @@ void drawParentContentOrder(UI& ui,
                             const ParentCenterController& parentCenter) {
     SDL_Renderer* r = ui.renderer;
     drawSimplePanel(ui);
-    drawKiddosHeader(ui);
+    drawSharedHeader(ui, KiddosUI::HeaderContext::ParentContentOrder);
     drawTextAt(r, ui.headingFont, "ARRANGE COLLECTION", 42, 102,
                ui.palette.text);
     drawTextAt(r, ui.footerFont, parentCenter.categoryName(), 42, 144,
@@ -464,24 +465,213 @@ void drawParentSystemVisualStyles(
     UI& ui, const ParentCenterController& parentCenter) {
     SDL_Renderer* r = ui.renderer;
     drawSimplePanel(ui);
-    drawKiddosHeader(ui);
-    drawTextAt(r, ui.headingFont, "SYSTEM VISUAL STYLES", 42, 104,
+    drawSharedHeader(ui, KiddosUI::HeaderContext::ParentSystemVisualStyles);
+    drawTextAt(r, ui.headingFont, "GAME VISUAL SETTINGS", 42, 104,
                ui.palette.text);
-    drawTextAt(r, ui.footerFont,
-        "CURRENT SYSTEM DEFAULTS", 42, 146, ui.palette.accent);
-    const auto rows = parentCenter.systemVisualStyleRows();
-    int y = 184;
-    for (const auto& value : rows) {
-        const SDL_Rect box{42, y, 636, 46};
+
+    if (!parentCenter.gameDisplayEditing()) {
+        drawTextAt(r, ui.footerFont,
+            "CHOOSE A PLATFORM TO CHANGE ITS SAVED PROFILE",
+            42, 146, ui.palette.accent);
+        const auto& platforms = KiddosGames::GameDisplayProfileStore::platforms();
+        for (std::size_t index = 0; index < platforms.size(); ++index) {
+            const int y = 168 + static_cast<int>(index) * 48;
+            const SDL_Rect box{42, y, 636, 42};
+            const auto fill = static_cast<int>(index) ==
+                    parentCenter.gameDisplayPlatformSelection()
+                ? ui.palette.selection : ui.palette.panel;
+            SDL_SetRenderDrawColor(r, fill.r, fill.g, fill.b, 255);
+            drawParentRoundedRect(r, box, 10);
+            drawTextAt(r, ui.labelFont, platforms[index].title,
+                62, y + 11, ui.palette.text);
+            if (KiddosGames::GameDisplayProfileStore::
+                    supportsGameBoyPalette(platforms[index].id))
+                drawTextAt(r, ui.footerFont, "GB COLOR",
+                    568, y + 13, ui.palette.accent);
+        }
+        drawTextAt(r, ui.footerFont,
+            "UP/DOWN CHOOSE   A OPEN   B BACK",
+            186, 626, ui.palette.muted);
+    } else {
+        const auto* platform = parentCenter.selectedGameDisplayPlatform();
+        if (!platform) {
+            drawTextAt(r, ui.labelFont, "PLATFORM SETTINGS UNAVAILABLE",
+                52, 260, ui.palette.error);
+            drawHardwareNotice(ui);
+            SDL_RenderPresent(r);
+            return;
+        }
+        const auto& profile = parentCenter.gameDisplayProfile();
+        drawTextAt(r, ui.parentLibraryFont, platform->title,
+                   42, 144, ui.palette.accent);
+
+        const char* effectLabels[] = {
+            "Clean", "Soft", "LCD Grid", "Scanlines", "Light CRT"
+        };
+        const char* sizeLabels[] = {
+            "Maximum Fit", "Integer Scaling", "Fill Square Screen"
+        };
+        const char* paletteLabels[] = {
+            "GBC Colorized", "Classic Green", "Grayscale"
+        };
+        std::array<std::string, 4> values = {
+            profile.bezelEnabled ? "On" : "Off",
+            effectLabels[static_cast<int>(profile.effect)],
+            sizeLabels[static_cast<int>(profile.screenSize)],
+            paletteLabels[static_cast<int>(profile.gameBoyPalette)]
+        };
+        const int rowCount = KiddosGames::GameDisplayProfileStore::
+            supportsGameBoyPalette(platform->id) ? 4 : 3;
+        const char* labels[] = {"BEZEL", "SCREEN EFFECT", "SCREEN SIZE",
+                                "GAME BOY PALETTE"};
+        for (int row = 0; row < rowCount; ++row) {
+            const int y = 184 + row * 82;
+            SDL_Rect box{32, y, 332, 68};
+            const auto fill = row == parentCenter.gameDisplaySettingSelection()
+                ? ui.palette.selection : ui.palette.panel;
+            SDL_SetRenderDrawColor(r, fill.r, fill.g, fill.b, 255);
+            drawParentRoundedRect(r, box, 12);
+            drawTextAt(r, ui.footerFont, labels[row], 52, y + 9,
+                       ui.palette.muted);
+            drawTextAt(r, ui.labelFont, values[static_cast<std::size_t>(row)],
+                       52, y + 33, ui.palette.text);
+        }
+
+        const SDL_Rect card{382, 168, 306, 322};
         SDL_SetRenderDrawColor(r, ui.palette.panel.r, ui.palette.panel.g,
             ui.palette.panel.b, 255);
-        drawParentRoundedRect(r, box, 10);
-        drawTextAt(r, ui.labelFont, value, 64, y + 12, ui.palette.text);
-        y += 52;
+        drawParentRoundedRect(r, card, 14);
+        drawTextAt(r, ui.footerFont, "SCREEN PREVIEW",
+            476, 180, ui.palette.muted);
+
+        const SDL_Rect displayArea{401, 208, 268, 268};
+        SDL_SetRenderDrawColor(r, ui.palette.background.r,
+            ui.palette.background.g, ui.palette.background.b, 255);
+        drawParentRoundedRect(r, displayArea, 8);
+        int viewportWidth = displayArea.w;
+        int viewportHeight = displayArea.h;
+        if (profile.screenSize != KiddosGames::GameScreenSize::FillSquare) {
+            float nativeAspect = 4.0f / 3.0f;
+            if (platform->id == "gb" || platform->id == "gbc")
+                nativeAspect = 10.0f / 9.0f;
+            else if (platform->id == "gba" || platform->id == "ngp" ||
+                     platform->id == "ngpc")
+                nativeAspect = 3.0f / 2.0f;
+            if (nativeAspect >= 1.0f) {
+                viewportHeight = std::max(1, static_cast<int>(
+                    displayArea.w / nativeAspect));
+            } else {
+                viewportWidth = std::max(1, static_cast<int>(
+                    displayArea.h * nativeAspect));
+            }
+        }
+        const SDL_Rect viewport{
+            displayArea.x + (displayArea.w - viewportWidth) / 2,
+            displayArea.y + (displayArea.h - viewportHeight) / 2,
+            viewportWidth, viewportHeight};
+        SDL_Color sceneSky{22, 39, 54, 255};
+        SDL_Color sceneSun{255, 202, 77, 255};
+        SDL_Color sceneBack{73, 173, 116, 255};
+        SDL_Color sceneFront{55, 129, 197, 255};
+        if (KiddosGames::GameDisplayProfileStore::
+                supportsGameBoyPalette(platform->id)) {
+            if (profile.gameBoyPalette ==
+                KiddosGames::GameBoyPalette::ClassicGreen) {
+                sceneSky = SDL_Color{155, 188, 15, 255};
+                sceneSun = SDL_Color{224, 248, 208, 255};
+                sceneBack = SDL_Color{48, 98, 48, 255};
+                sceneFront = SDL_Color{15, 56, 15, 255};
+            } else if (profile.gameBoyPalette ==
+                       KiddosGames::GameBoyPalette::Grayscale) {
+                sceneSky = SDL_Color{174, 180, 184, 255};
+                sceneSun = SDL_Color{242, 242, 242, 255};
+                sceneBack = SDL_Color{105, 111, 115, 255};
+                sceneFront = SDL_Color{54, 59, 63, 255};
+            } else {
+                sceneSky = SDL_Color{61, 139, 194, 255};
+                sceneSun = SDL_Color{250, 212, 107, 255};
+                sceneBack = SDL_Color{63, 145, 91, 255};
+                sceneFront = SDL_Color{43, 91, 155, 255};
+            }
+        }
+        SDL_SetRenderDrawColor(r, sceneSky.r, sceneSky.g, sceneSky.b, 255);
+        SDL_RenderFillRect(r, &viewport);
+
+        const SDL_Rect sun{viewport.x + viewport.w * 3 / 4,
+            viewport.y + viewport.h / 7,
+            std::max(5, viewport.w / 14),
+            std::max(5, viewport.h / 12)};
+        SDL_SetRenderDrawColor(r, sceneSun.r, sceneSun.g, sceneSun.b, 255);
+        SDL_RenderFillRect(r, &sun);
+        const SDL_Rect hillA{viewport.x + viewport.w / 10,
+            viewport.y + viewport.h * 3 / 5,
+            viewport.w * 4 / 5, viewport.h / 3};
+        SDL_SetRenderDrawColor(r, sceneBack.r, sceneBack.g, sceneBack.b, 255);
+        SDL_RenderFillRect(r, &hillA);
+        const SDL_Rect hillB{viewport.x + viewport.w / 2,
+            viewport.y + viewport.h * 2 / 3,
+            viewport.w / 2, viewport.h / 4};
+        SDL_SetRenderDrawColor(r, sceneFront.r, sceneFront.g, sceneFront.b, 255);
+        SDL_RenderFillRect(r, &hillB);
+
+        if (profile.effect == KiddosGames::GameScreenEffect::Soft) {
+            SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(r, ui.palette.background.r,
+                ui.palette.background.g, ui.palette.background.b, 46);
+            SDL_RenderFillRect(r, &viewport);
+        } else if (profile.effect == KiddosGames::GameScreenEffect::LcdGrid ||
+                   profile.effect == KiddosGames::GameScreenEffect::Scanlines ||
+                   profile.effect == KiddosGames::GameScreenEffect::LightweightCrt) {
+            SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(r, 0, 0, 0,
+                profile.effect == KiddosGames::GameScreenEffect::LcdGrid
+                    ? 48 : 58);
+            const int step = profile.effect ==
+                    KiddosGames::GameScreenEffect::LightweightCrt ? 4 : 5;
+            for (int y = viewport.y + 2; y < viewport.y + viewport.h; y += step)
+                SDL_RenderDrawLine(r, viewport.x, y,
+                                   viewport.x + viewport.w - 1, y);
+            if (profile.effect == KiddosGames::GameScreenEffect::LcdGrid) {
+                for (int x = viewport.x + 2; x < viewport.x + viewport.w; x += 5)
+                    SDL_RenderDrawLine(r, x, viewport.y,
+                                       x, viewport.y + viewport.h - 1);
+            }
+        }
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
+
+        if (profile.bezelEnabled) {
+            if (!ui.gameDisplayBezelPreview) {
+                const char* previewPath = std::getenv(
+                    "KIDDOS_BEZEL_PREVIEW_PATH");
+                const std::string path = previewPath && *previewPath
+                    ? previewPath
+                    : "/storage/roms/.kiddos-ui-assets/kiddos-minimal-bezel.png";
+                ui.gameDisplayBezelPreview =
+                    IMG_LoadTexture(r, path.c_str());
+            }
+            if (ui.gameDisplayBezelPreview) {
+                SDL_RenderCopy(r, ui.gameDisplayBezelPreview, nullptr,
+                               &displayArea);
+            } else {
+                drawTextAt(r, ui.footerFont, "BEZEL ASSET UNAVAILABLE",
+                    424, 500, ui.palette.warning);
+            }
+        }
+        const std::string effectName = "Effect: " + values[1];
+        drawTextAt(r, ui.footerFont, effectName, 408, 504,
+                   ui.palette.accent);
+        drawTextAt(r, ui.footerFont,
+            profile.screenSize == KiddosGames::GameScreenSize::FillSquare
+                ? "1:1 display" : "Aspect kept",
+            408, 528, ui.palette.muted);
+        if (profile.screenSize == KiddosGames::GameScreenSize::IntegerScaling)
+            drawTextAt(r, ui.footerFont, "Integer multiples",
+                408, 552, ui.palette.muted);
+
+        drawTextAt(r, ui.footerFont,
+            "UP/DOWN SELECT   LEFT/RIGHT CHANGE   A NEXT   B BACK",
+            42, 626, ui.palette.muted);
     }
-    drawTextAt(r, ui.footerFont,
-        "ORIGINAL IS THE ONLY VALIDATED DEVICE STYLE   B BACK",
-        58, 666, ui.palette.muted);
     drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }
@@ -489,7 +679,7 @@ void drawParentSystemVisualStyles(
 void drawParentAppearance(UI& ui) {
     SDL_Renderer* r = ui.renderer;
     drawSimplePanel(ui);
-    drawKiddosHeader(ui);
+    drawSharedHeader(ui, KiddosUI::HeaderContext::ParentAppearance);
     drawTextAt(r, ui.headingFont, "APPEARANCE", 42, 104, ui.palette.text);
     for (int index = 0; index < 8; ++index) {
         const int y = 158 + index * 58;
@@ -546,7 +736,7 @@ void drawParentDeviceInfo(
     UI& ui, const KiddosServices::DeviceInformation& info) {
     SDL_Renderer* r = ui.renderer;
     drawSimplePanel(ui);
-    drawKiddosHeader(ui);
+    drawSharedHeader(ui, KiddosUI::HeaderContext::ParentDeviceInfo);
     drawTextAt(r, ui.headingFont, "DEVICE", 42, 104,
                ui.palette.text);
 
@@ -646,7 +836,7 @@ void drawParentGameProgress(
     UI& ui, const ParentCenterController& parentCenter) {
     SDL_Renderer* r = ui.renderer;
     drawSimplePanel(ui);
-    drawKiddosHeader(ui);
+    drawSharedHeader(ui, KiddosUI::HeaderContext::Navigation);
     drawTextAt(r, ui.headingFont, "GAME SETTINGS", 50, 112,
                ui.palette.text);
     drawTextAt(r, ui.parentLibraryFont,
@@ -696,7 +886,7 @@ void drawParentGameAssistance(
     UI& ui, const ParentCenterController& parentCenter) {
     SDL_Renderer* r = ui.renderer;
     drawSimplePanel(ui);
-    drawKiddosHeader(ui);
+    drawSharedHeader(ui, KiddosUI::HeaderContext::ParentGameAssistance);
     drawTextAt(r, ui.headingFont, "GAME ASSISTANCE", 42, 98,
                ui.palette.text);
     drawTextAt(r, ui.parentLibraryFont,
@@ -752,7 +942,7 @@ void drawParentGameProgressResetConfirm(
     UI& ui, const ParentCenterController& parentCenter) {
     SDL_Renderer* r = ui.renderer;
     drawSimplePanel(ui);
-    drawKiddosHeader(ui);
+    drawSharedHeader(ui, KiddosUI::HeaderContext::ConfirmReset);
     drawTextAt(r, ui.headingFont, "RESET RESUME POINT?", 52, 128,
                ui.palette.warning);
     drawTextAt(r, ui.parentLibraryFont,

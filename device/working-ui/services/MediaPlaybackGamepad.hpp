@@ -10,6 +10,7 @@ namespace KiddosServices {
 
 enum class MediaPlaybackAction {
     None,
+    ExitPlayback,
     TogglePause,
     SeekBackward,
     SeekForward,
@@ -24,6 +25,7 @@ inline constexpr MediaPlaybackAction mediaPlaybackActionForEvent(
 
     switch (event.code) {
     case BTN_EAST: return MediaPlaybackAction::TogglePause;
+    case BTN_SOUTH: return MediaPlaybackAction::ExitPlayback;
     case BTN_DPAD_LEFT: return MediaPlaybackAction::SeekBackward;
     case BTN_DPAD_RIGHT: return MediaPlaybackAction::SeekForward;
     default: return MediaPlaybackAction::None;
@@ -33,6 +35,8 @@ inline constexpr MediaPlaybackAction mediaPlaybackActionForEvent(
 inline constexpr const char* mpvCommandForMediaPlaybackAction(
     MediaPlaybackAction action) {
     switch (action) {
+    case MediaPlaybackAction::ExitPlayback:
+        return nullptr; // The launcher performs a graceful MPV quit.
     case MediaPlaybackAction::TogglePause:
         return R"({"command":["cycle","pause"]})";
     case MediaPlaybackAction::SeekBackward:
@@ -73,6 +77,14 @@ public:
             return direction;
         }
 
+        if (event.code == BTN_SOUTH) {
+            if (event.value == 1 && !exitButtonDown_) {
+                exitButtonDown_ = true;
+                return MediaPlaybackAction::ExitPlayback;
+            }
+            if (event.value == 0) exitButtonDown_ = false;
+            return MediaPlaybackAction::None;
+        }
         return mediaPlaybackActionForEvent(event);
     }
 
@@ -96,6 +108,7 @@ public:
     static constexpr auto repeatInterval = std::chrono::milliseconds(200);
 
 private:
+    bool exitButtonDown_ = false;
     MediaPlaybackAction heldSeek_ = MediaPlaybackAction::None;
     Clock::time_point nextRepeat_{};
 };

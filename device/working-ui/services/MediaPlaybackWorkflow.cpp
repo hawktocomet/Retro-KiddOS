@@ -54,21 +54,25 @@ bool MediaPlaybackWorkflow::hasTVShow(int selectedIndex) const {
 }
 
 bool MediaPlaybackWorkflow::launchMovie(
-    int selectedIndex, KiddosControl::HardwareControlChannel& controls) const {
+    int selectedIndex, KiddosControl::HardwareControlChannel& controls,
+    KiddosInput::SelectHoldMonitor& selectHold) const {
     if (!hasMovie(selectedIndex))
         return false;
 
     return KiddosServices::launchMovie(
-        movies()[static_cast<std::size_t>(selectedIndex)], controls);
+        movies()[static_cast<std::size_t>(selectedIndex)], controls,
+        selectHold);
 }
 
 bool MediaPlaybackWorkflow::launchTVShow(
-    int selectedIndex, KiddosControl::HardwareControlChannel& controls) const {
+    int selectedIndex, KiddosControl::HardwareControlChannel& controls,
+    KiddosInput::SelectHoldMonitor& selectHold) const {
     if (!hasTVShow(selectedIndex))
         return false;
 
     return KiddosServices::launchTVShow(
-        tvShows()[static_cast<std::size_t>(selectedIndex)], controls);
+        tvShows()[static_cast<std::size_t>(selectedIndex)], controls,
+        selectHold);
 }
 
 } // namespace KiddosServices

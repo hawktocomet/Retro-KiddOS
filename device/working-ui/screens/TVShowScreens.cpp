@@ -12,7 +12,7 @@ void drawTVShows(UI& ui) {
     const auto& shows = KiddosServices::tvShows();
     const int pageStart = ui.mediaBrowser->tvShows.scrollOffset;
     const int slide = artworkPageOffset(ui);
-    drawHomeCollectionHeader(ui);
+    drawSharedHeader(ui, KiddosUI::HeaderContext::TVShows);
     KiddosUI::drawArtworkGrid(r, ui.tvImages, nullptr, pageStart,
         static_cast<int>(shows.size()),
         ui.mediaBrowser->tvShows.selectedRow, ui.homeSelectionFrame, slide,

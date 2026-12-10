@@ -32,9 +32,6 @@ int main() {
                        R"({"command":["seek",10]})") == 0);
 
     event.code = BTN_SOUTH;
-    assert(KiddosServices::mediaPlaybackActionForEvent(event) ==
-           KiddosServices::MediaPlaybackAction::None);
-    event.code = BTN_EAST;
     event.value = 2;
     assert(KiddosServices::mediaPlaybackActionForEvent(event) ==
            KiddosServices::MediaPlaybackAction::None);
@@ -120,21 +117,45 @@ int main() {
     assert(contains(assEvents, "1:05"));
     assert(contains(assEvents, "2:10"));
     assert(contains(assEvents, "SEEK"));
-    assert(contains(assEvents, "START+SEL"));
+    assert(contains(assEvents, "EXIT"));
+    assert(contains(assEvents, "HOLD HOME"));
+    assert(!contains(assEvents, "START+SEL"));
+    assert(!contains(assEvents, "x2 EXIT"));
     assert(contains(assEvents, "NO ARTWORK"));
     assert(contains(assEvents, "&HFFBE50&"));
     assert(contains(assEvents, "m 48 510 l 152 510"));
-    assert(contains(assEvents, "CHANGE VIEW"));
+    assert(contains(assEvents, "VIEW"));
     for (const auto& eventText : assEvents)
         assert(eventText.find("\\pos(") == eventText.rfind("\\pos("));
     const auto faded = KiddosServices::renderVideoOverlayAss(overlay, 0.0);
     assert(contains(faded, R"(\alpha&HFF&)") ||
            contains(faded, R"(\1a&HFF&)") );
 
+    overlay.selectHoldActive = true;
+    overlay.selectHoldPercent = 50;
+    const auto holdEvents = KiddosServices::renderVideoOverlayAss(overlay);
+    assert(contains(holdEvents, "HOLD SELECT FOR HOME"));
+    assert(contains(holdEvents, "m 287 444"));
+
     using Controls = KiddosServices::MediaPlaybackControls;
     using Clock = Controls::Clock;
     const auto start = Clock::time_point{};
     Controls controls;
+    input_event bButton{};
+    bButton.type = EV_KEY;
+    bButton.code = BTN_SOUTH;
+    bButton.value = 1;
+    assert(controls.handleEvent(bButton, start) ==
+           KiddosServices::MediaPlaybackAction::ExitPlayback);
+    bButton.value = 2;
+    assert(controls.handleEvent(bButton, start + std::chrono::milliseconds(40)) ==
+           KiddosServices::MediaPlaybackAction::None);
+    bButton.value = 0;
+    assert(controls.handleEvent(bButton, start + std::chrono::milliseconds(80)) ==
+           KiddosServices::MediaPlaybackAction::None);
+    bButton.value = 1;
+    assert(controls.handleEvent(bButton, start + std::chrono::milliseconds(100)) ==
+           KiddosServices::MediaPlaybackAction::ExitPlayback);
     input_event heldLeft{};
     heldLeft.type = EV_KEY;
     heldLeft.code = BTN_DPAD_LEFT;

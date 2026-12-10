@@ -88,7 +88,7 @@ int main() {
 
     parent.openCategory(Category::Games);
     check(parent.categoryMenuRowCount() == 5,
-          "Games additionally exposes game settings, Easy Mode, and system styles");
+          "Games additionally exposes game settings, Easy Mode, and visual profiles");
     parent.moveLibrary(99);
     check(parent.librarySelection() == 4,
           "Games category menu clamps to its last visible action");
@@ -97,7 +97,29 @@ int main() {
           "category menu clamps to its first visible action");
     check(parent.systemVisualStyleRows().size() == 1 &&
           parent.systemVisualStyleRows()[0].find("ORIGINAL") != std::string::npos,
-          "system style page reports the validated Original default only");
+          "legacy system style data continues to report the validated Original default");
+    check(parent.openGameDisplaySettings() &&
+          parent.gameDisplayPlatformCount() == 9 &&
+          !parent.gameDisplayEditing(),
+          "game display settings enumerate the distinct supported platform registry");
+    check(parent.selectedGameDisplayPlatform() &&
+          parent.selectedGameDisplayPlatform()->id == "gb" &&
+          parent.selectGameDisplayPlatform() && parent.gameDisplayEditing(),
+          "first platform opens its independent profile editor");
+    check(parent.adjustGameDisplaySetting(1) &&
+          parent.gameDisplayProfile().bezelEnabled &&
+          parent.gameDisplayProfile().screenSize ==
+              KiddosGames::GameScreenSize::MaximumFit,
+          "turning the bezel on preserves aspect ratio automatically");
+    parent.moveGameDisplaySelection(3);
+    check(parent.gameDisplaySettingSelection() == 3 &&
+          parent.adjustGameDisplaySetting(1) &&
+          parent.gameDisplayProfile().gameBoyPalette ==
+              KiddosGames::GameBoyPalette::ClassicGreen,
+          "GB palette choices persist independently of individual game progress");
+    check(parent.backGameDisplayLevel() && !parent.gameDisplayEditing() &&
+          !parent.backGameDisplayLevel(),
+          "B returns from profile editing to platforms, then to the Games menu");
 
     fs::remove_all(root);
     return failures == 0 ? 0 : 1;

@@ -27,7 +27,8 @@ ParentCenterController::ParentCenterController(
           "/storage/.config/retroarch/retroarch.cfg", "/usr/lib/libretro"),
       assistanceStore_(configRoot_ / "game-assistance",
           romRoot_ / ".kiddos/cheat-data", romRoot_),
-      visualStyleStore_(configRoot_ / "game-visual-styles.conf") {
+      visualStyleStore_(configRoot_ / "game-visual-styles.conf"),
+      gameDisplayProfileStore_(configRoot_ / "game-display-profiles.conf") {
     if (coreRoots_.empty())
         coreRoots_ = {"/storage/cores", "/usr/lib/libretro"};
 }
@@ -187,6 +188,118 @@ std::vector<std::string> ParentCenterController::systemVisualStyleRows() const {
     }
     if (rows.empty()) rows.emplace_back("No games currently installed");
     return rows;
+}
+
+bool ParentCenterController::openGameDisplaySettings() {
+    if (KiddosGames::GameDisplayProfileStore::platforms().empty())
+        return false;
+    gameDisplayEditing_ = false;
+    gameDisplayPlatformSelection_ = 0;
+    gameDisplaySettingSelection_ = 0;
+    return true;
+}
+
+void ParentCenterController::moveGameDisplayPlatform(int delta) {
+    const int count = static_cast<int>(gameDisplayPlatformCount());
+    if (count <= 0 || delta == 0) return;
+    gameDisplayPlatformSelection_ = std::clamp(
+        gameDisplayPlatformSelection_ + delta, 0, count - 1);
+}
+
+bool ParentCenterController::selectGameDisplayPlatform() {
+    const auto* platform = selectedGameDisplayPlatform();
+    if (!platform) return false;
+    if (!gameDisplayProfileStore_.profileForPlatform(
+            platform->id, gameDisplayProfile_))
+        return false;
+    gameDisplaySettingSelection_ = 0;
+    gameDisplayEditing_ = true;
+    return true;
+}
+
+void ParentCenterController::moveGameDisplaySelection(int delta) {
+    const auto* platform = selectedGameDisplayPlatform();
+    if (!gameDisplayEditing_ || !platform || delta == 0) return;
+    const int last = KiddosGames::GameDisplayProfileStore::
+        supportsGameBoyPalette(platform->id) ? 3 : 2;
+    gameDisplaySettingSelection_ = std::clamp(
+        gameDisplaySettingSelection_ + delta, 0, last);
+}
+
+bool ParentCenterController::adjustGameDisplaySetting(int direction) {
+    const auto* platform = selectedGameDisplayPlatform();
+    if (!gameDisplayEditing_ || !platform || direction == 0) return false;
+    auto next = gameDisplayProfile_;
+    const auto step = [direction](int value, int count) {
+        return (value + direction + count) % count;
+    };
+    if (gameDisplaySettingSelection_ == 0) {
+        next.bezelEnabled = !next.bezelEnabled;
+        if (next.bezelEnabled &&
+            next.screenSize == KiddosGames::GameScreenSize::FillSquare)
+            next.screenSize = KiddosGames::GameScreenSize::MaximumFit;
+    } else if (gameDisplaySettingSelection_ == 1) {
+        next.effect = static_cast<KiddosGames::GameScreenEffect>(step(
+            static_cast<int>(next.effect), 5));
+    } else if (gameDisplaySettingSelection_ == 2) {
+        int value = static_cast<int>(next.screenSize);
+        int candidate = value;
+        do {
+            candidate = step(candidate, 3);
+        } while (next.bezelEnabled && candidate ==
+                 static_cast<int>(KiddosGames::GameScreenSize::FillSquare));
+        next.screenSize = static_cast<KiddosGames::GameScreenSize>(candidate);
+    } else if (gameDisplaySettingSelection_ == 3 &&
+               KiddosGames::GameDisplayProfileStore::
+                   supportsGameBoyPalette(platform->id)) {
+        next.gameBoyPalette = static_cast<KiddosGames::GameBoyPalette>(step(
+            static_cast<int>(next.gameBoyPalette), 3));
+    } else {
+        return false;
+    }
+    if (!gameDisplayProfileStore_.setProfileForPlatform(platform->id, next))
+        return false;
+    gameDisplayProfile_ = next;
+    return true;
+}
+
+bool ParentCenterController::gameDisplayEditing() const {
+    return gameDisplayEditing_;
+}
+
+int ParentCenterController::gameDisplayPlatformSelection() const {
+    return gameDisplayPlatformSelection_;
+}
+
+int ParentCenterController::gameDisplaySettingSelection() const {
+    return gameDisplaySettingSelection_;
+}
+
+const KiddosGames::GameDisplayProfile&
+ParentCenterController::gameDisplayProfile() const {
+    return gameDisplayProfile_;
+}
+
+const KiddosGames::GameDisplayPlatform*
+ParentCenterController::selectedGameDisplayPlatform() const {
+    const auto& values = KiddosGames::GameDisplayProfileStore::platforms();
+    if (gameDisplayPlatformSelection_ < 0 ||
+        static_cast<std::size_t>(gameDisplayPlatformSelection_) >=
+            values.size())
+        return nullptr;
+    return &values[static_cast<std::size_t>(gameDisplayPlatformSelection_)];
+}
+
+std::size_t ParentCenterController::gameDisplayPlatformCount() const {
+    return KiddosGames::GameDisplayProfileStore::platforms().size();
+}
+
+bool ParentCenterController::backGameDisplayLevel() {
+    if (gameDisplayEditing_) {
+        gameDisplayEditing_ = false;
+        return true;
+    }
+    return false;
 }
 
 bool ParentCenterController::openDirectItemPicker() {

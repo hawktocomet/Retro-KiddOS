@@ -6,21 +6,21 @@
 #include "GameProgressStore.hpp"
 #include "GameProgressTrace.hpp"
 #include "GameAssistanceStore.hpp"
+#include "GameDisplayProfileStore.hpp"
 #include "GameLaunchProfile.hpp"
+#include "RetroArchLaunchArguments.hpp"
 
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <dirent.h>
-#include <fcntl.h>
+#include <array>
 #include <fstream>
-#include <linux/input.h>
-#include <poll.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <string>
-#include <sys/ioctl.h>
+#include <sys/socket.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -37,12 +37,26 @@ constexpr const char* ALSA_CONFIG =
     "/storage/.config/kiddos/alsa-output.conf";
 constexpr const char* PROFILE_DIR =
     "/storage/.config/kiddos/retroarch";
-constexpr const char* HANDHELD_SHADER =
-    "/storage/.config/kiddos/retroarch/handheld-lcd.glslp";
+constexpr const char* GAMEPLAY_BEZEL =
+    "/storage/roms/.kiddos-ui-assets/kiddos-minimal-bezel.png";
+constexpr const char* GAMBETTE_OPTIONS =
+    "/storage/.config/retroarch/config/Gambatte/Gambatte.opt";
 constexpr const char* PROGRESS_TRACE_MARKER =
     KiddosGames::ProgressTrace::kMarkerPath;
 
-constexpr auto CHORD_WINDOW = std::chrono::milliseconds(1500);
+bool sendRetroArchMessage(int fd, const std::string& message) {
+    if (fd < 0) return false;
+    const std::string command = "SHOW_MSG " + message + "\n";
+    std::size_t sentTotal = 0;
+    while (sentTotal < command.size()) {
+        const ssize_t sent = send(fd, command.data() + sentTotal,
+                                  command.size() - sentTotal, MSG_NOSIGNAL);
+        if (sent < 0 && errno == EINTR) continue;
+        if (sent <= 0) return false;
+        sentTotal += static_cast<std::size_t>(sent);
+    }
+    return true;
+}
 
 std::string configValue(const std::string& path, const char* key) {
     std::ifstream input(path);
@@ -106,51 +120,6 @@ void logRetroArchCommandLine(pid_t child) {
     std::fprintf(stderr,
         "KiddOS progress trace: process pid=%ld cmdline-unavailable\n",
         static_cast<long>(child));
-}
-
-int openGamepadEventDevice() {
-    DIR* dir = opendir("/dev/input");
-    if (!dir) {
-        std::perror("KiddOS: cannot open /dev/input");
-        return -1;
-    }
-
-    int result = -1;
-
-    while (dirent* entry = readdir(dir)) {
-        if (std::strncmp(entry->d_name, "event", 5) != 0)
-            continue;
-
-        const std::string path =
-            std::string("/dev/input/") + entry->d_name;
-
-        const int fd =
-            open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
-
-        if (fd < 0)
-            continue;
-
-        char name[256] = {};
-        if (ioctl(fd, EVIOCGNAME(sizeof(name)), name) >= 0 &&
-            std::strcmp(name, "GO-Super Gamepad") == 0) {
-            result = fd;
-            std::printf("KiddOS: monitoring game exit buttons on %s\n",
-                        path.c_str());
-            break;
-        }
-
-        close(fd);
-    }
-
-    closedir(dir);
-
-    if (result < 0) {
-        std::fprintf(stderr,
-            "KiddOS: gamepad event device unavailable; "
-            "use normal RetroArch controls to exit\n");
-    }
-
-    return result;
 }
 
 bool reapChild(pid_t child, int& status, bool& reaped) {
@@ -239,10 +208,46 @@ void stopRetroArch(pid_t child, int& status, bool& reaped) {
     }
 }
 
+bool writeTemporaryFile(const std::string& path, const std::string& contents) {
+    const int fd = open(path.c_str(), O_CREAT | O_EXCL | O_WRONLY |
+                        O_CLOEXEC, 0600);
+    if (fd < 0) return false;
+    std::size_t offset = 0;
+    bool ok = true;
+    while (offset < contents.size()) {
+        const ssize_t count = write(fd, contents.data() + offset,
+                                    contents.size() - offset);
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0) { ok = false; break; }
+        offset += static_cast<std::size_t>(count);
+    }
+    if (ok && fsync(fd) != 0) ok = false;
+    if (close(fd) != 0) ok = false;
+    if (!ok) (void)unlink(path.c_str());
+    return ok;
+}
+
+bool writeTemporaryGameBoyOptions(const std::string& path,
+                                 KiddosGames::GameBoyPalette palette) {
+    std::ifstream input(GAMBETTE_OPTIONS);
+    if (!input) return false;
+    const std::string existing((std::istreambuf_iterator<char>(input)),
+                               std::istreambuf_iterator<char>());
+    if (!input.eof() && input.fail()) return false;
+    return writeTemporaryFile(path,
+        KiddosGames::GameDisplayProfileStore::overrideGameBoyCoreOptions(
+            existing, palette));
+}
+
 bool createRuntimeProfile(const std::string& baseProfile,
                           const KiddosGames::ProgressLaunch& progress,
                           const KiddosGames::AssistanceLaunch& assistance,
-                          std::string& runtimeProfile) {
+                          const KiddosGames::GameDisplayProfile& display,
+                          const std::string& platform,
+                          std::string& runtimeProfile,
+                          std::string& coreOptionsPath,
+                          std::string& overlayConfigPath) {
+    KiddosGames::GameDisplayProfile effectiveDisplay = display;
     std::ifstream input(baseProfile);
     if (!input) return false;
     std::string profile((std::istreambuf_iterator<char>(input)),
@@ -256,14 +261,39 @@ bool createRuntimeProfile(const std::string& baseProfile,
 
     const std::string path = "/tmp/kiddos-retroarch-" +
         std::to_string(static_cast<long long>(getpid())) + ".cfg";
-    std::ofstream output(path, std::ios::trunc);
-    if (!output) return false;
-    output << KiddosGames::buildRuntimeProfileConfig(
-        profile, progress, assistance);
-    output.flush();
-    if (!output) {
-        output.close();
-        std::filesystem::remove(path, error);
+    const std::string suffix = std::to_string(
+        static_cast<long long>(getpid()));
+    if (KiddosGames::GameDisplayProfileStore::supportsGameBoyPalette(platform)) {
+        coreOptionsPath = "/tmp/kiddos-gambatte-options-" + suffix + ".opt";
+        if (!writeTemporaryGameBoyOptions(coreOptionsPath,
+                                           display.gameBoyPalette)) {
+            coreOptionsPath.clear();
+            return false;
+        }
+    }
+    if (display.bezelEnabled) {
+        overlayConfigPath = "/tmp/kiddos-gameplay-overlay-" + suffix + ".cfg";
+        const std::string overlay =
+            "overlays = 1\n"
+            "overlay0_name = \"KiddOS Minimal\"\n"
+            "overlay0_overlay = \"" + std::string(GAMEPLAY_BEZEL) + "\"\n"
+            "overlay0_full_screen = true\n"
+            "overlay0_descs = 0\n";
+        if (access(GAMEPLAY_BEZEL, R_OK) != 0 ||
+            !writeTemporaryFile(overlayConfigPath, overlay)) {
+            std::fprintf(stderr,
+                "KiddOS: requested gameplay bezel is unavailable; continuing without bezel\n");
+            std::error_code ignored;
+            std::filesystem::remove(overlayConfigPath, ignored);
+            overlayConfigPath.clear();
+            effectiveDisplay.bezelEnabled = false;
+        }
+    }
+
+    const std::string config = KiddosGames::buildRuntimeProfileConfig(
+        profile, progress, assistance, &effectiveDisplay, coreOptionsPath,
+        overlayConfigPath);
+    if (!writeTemporaryFile(path, config)) {
         return false;
     }
     runtimeProfile = path;
@@ -273,7 +303,8 @@ bool createRuntimeProfile(const std::string& baseProfile,
 } // namespace
 
 bool launchGame(const Game& game,
-                KiddosControl::HardwareControlChannel& controls) {
+                KiddosControl::HardwareControlChannel& controls,
+                KiddosInput::SelectHoldMonitor& selectHold) {
     if (!game.available || game.rom.empty()) {
         std::fprintf(stderr,
             "KiddOS: refusing invalid or unsupported game slot\n");
@@ -354,8 +385,42 @@ bool launchGame(const Game& game,
         std::fflush(stdout);
     }
 
+    KiddosGames::GameDisplayProfileStore displayStore;
+    KiddosGames::GameDisplayProfile display =
+        KiddosGames::GameDisplayProfileStore::defaultsFor(game.platform);
+    if (!displayStore.profileForPlatform(game.platform, display)) {
+        std::fprintf(stderr,
+            "KiddOS: game display profile unavailable or invalid for %s; using current handheld defaults\n",
+            game.platform.c_str());
+        display = KiddosGames::GameDisplayProfileStore::defaultsFor(
+            game.platform);
+    }
+    std::string shaderPath =
+        KiddosGames::GameDisplayProfileStore::shaderPath(display.effect);
+    if (!shaderPath.empty() && access(shaderPath.c_str(), R_OK) != 0) {
+        std::fprintf(stderr,
+            "KiddOS: selected shader is not installed for %s; using the validated LCD preset\n",
+            game.platform.c_str());
+        display.effect = KiddosGames::GameScreenEffect::LcdGrid;
+        shaderPath = KiddosGames::GameDisplayProfileStore::shaderPath(
+            display.effect);
+        if (access(shaderPath.c_str(), R_OK) != 0) {
+            display.effect = KiddosGames::GameScreenEffect::Clean;
+            shaderPath.clear();
+        }
+    }
+
     std::string runtimeProfile;
-    if (!createRuntimeProfile(profile, progress, assistance, runtimeProfile)) {
+    std::string coreOptionsPath;
+    std::string overlayConfigPath;
+    if (!createRuntimeProfile(profile, progress, assistance, display,
+                              game.platform, runtimeProfile,
+                              coreOptionsPath, overlayConfigPath)) {
+        std::error_code cleanupError;
+        if (!coreOptionsPath.empty())
+            std::filesystem::remove(coreOptionsPath, cleanupError);
+        if (!overlayConfigPath.empty())
+            std::filesystem::remove(overlayConfigPath, cleanupError);
         std::fprintf(stderr,
             "KiddOS: could not prepare game progress settings; refusing launch\n");
         return false;
@@ -363,6 +428,14 @@ bool launchGame(const Game& game,
 
     const bool progressTrace =
         KiddosGames::ProgressTrace::enabled();
+    const auto launchArguments = KiddosGames::buildRetroArchLaunchArguments(
+        CONFIG, runtimeProfile, shaderPath, core.string(), game.rom,
+        progressTrace);
+    std::vector<char*> launchArgv;
+    launchArgv.reserve(launchArguments.size() + 1);
+    for (const auto& argument : launchArguments)
+        launchArgv.push_back(const_cast<char*>(argument.c_str()));
+    launchArgv.push_back(nullptr);
     if (progressTrace) {
         const auto autoState =
             std::filesystem::path(progress.statePath.string() + ".auto");
@@ -384,13 +457,24 @@ bool launchGame(const Game& game,
             "KiddOS progress trace: exec program=%s config=%s "
             "appendconfig=%s shader=%s core=%s rom=%s "
             "verbose=%d HOME=%s\n",
-            RETROARCH, CONFIG, runtimeProfile.c_str(), HANDHELD_SHADER,
+            RETROARCH, CONFIG, runtimeProfile.c_str(), shaderPath.c_str(),
             core.c_str(), game.rom.c_str(),
             access(PROGRESS_TRACE_MARKER, R_OK) == 0 ? 1 : 0,
             std::getenv("HOME") ? std::getenv("HOME") : "<unset>");
     }
 
-    const int gamepadFd = openGamepadEventDevice();
+    int commandSockets[2] = {-1, -1};
+    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0,
+                   commandSockets) != 0) {
+        std::error_code error;
+        std::filesystem::remove(runtimeProfile, error);
+        if (!coreOptionsPath.empty())
+            std::filesystem::remove(coreOptionsPath, error);
+        if (!overlayConfigPath.empty())
+            std::filesystem::remove(overlayConfigPath, error);
+        std::perror("KiddOS: create local RetroArch command pipe");
+        return false;
+    }
 
     std::printf("KiddOS: launching %s (%s, %s)\n",
                 game.name.c_str(), game.platform.c_str(),
@@ -400,151 +484,79 @@ bool launchGame(const Game& game,
     const pid_t child = fork();
 
     if (child == 0) {
-        if (gamepadFd >= 0)
-            close(gamepadFd);
-
+        close(commandSockets[0]);
+        if (dup2(commandSockets[1], STDIN_FILENO) < 0)
+            _exit(126);
+        if (commandSockets[1] != STDIN_FILENO)
+            close(commandSockets[1]);
         if (setenv("ALSA_CONFIG_PATH", ALSA_CONFIG, 1) != 0)
             _exit(126);
 
-        if (KiddosGames::ProgressTrace::enabled()) {
-            execl(RETROARCH, "retroarch",
-                  "--config", CONFIG,
-                  "--appendconfig", runtimeProfile.c_str(),
-                  "--set-shader", HANDHELD_SHADER,
-                  "--verbose",
-                  "-L", core.c_str(),
-                  game.rom.c_str(),
-                  static_cast<char*>(nullptr));
-        } else {
-            execl(RETROARCH, "retroarch",
-                  "--config", CONFIG,
-                  "--appendconfig", runtimeProfile.c_str(),
-                  "--set-shader", HANDHELD_SHADER,
-                  "-L", core.c_str(),
-                  game.rom.c_str(),
-                  static_cast<char*>(nullptr));
-        }
+        execv(RETROARCH, launchArgv.data());
 
         std::perror("KiddOS: exec RetroArch");
         _exit(127);
     }
 
     if (child < 0) {
-        if (gamepadFd >= 0)
-            close(gamepadFd);
+        close(commandSockets[0]);
+        close(commandSockets[1]);
         std::error_code error;
         std::filesystem::remove(runtimeProfile, error);
+        if (!coreOptionsPath.empty())
+            std::filesystem::remove(coreOptionsPath, error);
+        if (!overlayConfigPath.empty())
+            std::filesystem::remove(overlayConfigPath, error);
 
         std::perror("KiddOS: fork for RetroArch");
         return false;
     }
 
+    close(commandSockets[1]);
+    const int commandFd = commandSockets[0];
+
     logRetroArchCommandLine(child);
 
-    bool selectDown = false;
-    bool startDown = false;
-    bool chordLatched = false;
-    bool haveFirstChord = false;
     bool requestedExit = false;
     bool childReaped = false;
-    auto firstChord = std::chrono::steady_clock::time_point{};
+    auto nextHoldNotice = std::chrono::steady_clock::time_point{};
     int status = 0;
 
     while (!childReaped) {
         if (reapChild(child, status, childReaped))
             break;
 
+        const auto holdNow = KiddosInput::SelectHoldPolicy::Clock::now();
+        if (selectHold.pollHomeRequest(holdNow)) {
+            requestedExit = true;
+            (void)sendRetroArchMessage(commandFd,
+                "RETURNING HOME - SAVING GAME");
+            std::puts("KiddOS: Select hold requested Home from game");
+            break;
+        }
+        if (selectHold.selectDown() && !selectHold.triggered() &&
+            (nextHoldNotice == std::chrono::steady_clock::time_point{} ||
+             holdNow >= nextHoldNotice)) {
+            (void)sendRetroArchMessage(commandFd,
+                KiddosInput::selectHoldProgressMessage(
+                    selectHold.progressPercent(holdNow)));
+            nextHoldNotice = holdNow + std::chrono::milliseconds(120);
+        }
+
         KiddosControl::Event controlEvent;
         while (controls.receive(controlEvent)) {
-            if (controlEvent.kind == KiddosControl::EventKind::Home) {
-                requestedExit = true;
-                std::puts("KiddOS: Home gesture requested game exit");
-                break;
-            }
             // RetroArch owns the full-screen display. The hardware control
-            // message is consumed here; in-game visual OSD is not wired in
-            // this release because the stock remote-command protocol is not
-            // validated for local-only control.
+            // message is consumed here; local stdin commands are used only
+            // for the Select-hold progress message.
         }
         if (requestedExit)
             break;
-
-        pollfd pfd{};
-        pfd.fd = gamepadFd;
-        pfd.events = POLLIN;
-
-        const int ready = poll(
-            gamepadFd >= 0 ? &pfd : nullptr,
-            gamepadFd >= 0 ? 1 : 0,
-            50);
-
-        if (ready < 0) {
-            if (errno == EINTR)
-                continue;
-            std::perror("KiddOS: poll gamepad");
-            continue;
-        }
-
-        if (gamepadFd < 0 || !(pfd.revents & POLLIN))
-            continue;
-
-        input_event event{};
-
-        while (read(gamepadFd, &event, sizeof(event)) ==
-               static_cast<ssize_t>(sizeof(event))) {
-            if (event.type != EV_KEY)
-                continue;
-
-            const bool pressed = event.value != 0;
-
-            if (event.code == BTN_TRIGGER_HAPPY1)
-                selectDown = pressed;
-            else if (event.code == BTN_TRIGGER_HAPPY2)
-                startDown = pressed;
-            else
-                continue;
-
-            const bool chordDown = selectDown && startDown;
-
-            if (!chordDown) {
-                if (!selectDown && !startDown)
-                    chordLatched = false;
-                continue;
-            }
-
-            if (chordLatched)
-                continue;
-
-            chordLatched = true;
-            const auto now = std::chrono::steady_clock::now();
-
-            if (haveFirstChord &&
-                now - firstChord <= CHORD_WINDOW) {
-                requestedExit = true;
-                std::printf(
-                    "KiddOS: confirmed double Start+Select; "
-                    "returning to game library\n");
-                std::fflush(stdout);
-                break;
-            }
-
-            firstChord = now;
-            haveFirstChord = true;
-
-            std::printf(
-                "KiddOS: Start+Select detected; press again to exit game\n");
-            std::fflush(stdout);
-        }
-
-        if (requestedExit)
-            break;
+        usleep(50000);
     }
-
-    if (gamepadFd >= 0)
-        close(gamepadFd);
 
     if (requestedExit)
         stopRetroArch(child, status, childReaped);
+    close(commandFd);
 
     if (progressTrace) {
         std::fprintf(stderr,
@@ -560,6 +572,10 @@ bool launchGame(const Game& game,
 
     std::error_code removeError;
     std::filesystem::remove(runtimeProfile, removeError);
+    if (!coreOptionsPath.empty())
+        std::filesystem::remove(coreOptionsPath, removeError);
+    if (!overlayConfigPath.empty())
+        std::filesystem::remove(overlayConfigPath, removeError);
 
     if (!childReaped)
         return false;

@@ -4,6 +4,7 @@
 #include "UI.hpp"
 #include "../services/ThemeSettingsStore.hpp"
 #include "ArtworkGrid.hpp"
+#include "HomeHeaderLayout.hpp"
 #include "../services/MusicCatalog.hpp"
 #include "../services/MusicArtworkResolver.hpp"
 #include "../services/MusicMetadataReader.hpp"
@@ -413,145 +414,12 @@ void updateBattery(UI& ui) {
         ui.status.batteryPercent = reading.percent;
     ui.status.externalPower = reading.externalPower;
 
-    destroyText(ui.batteryLabel);
-    if (ui.status.batteryPercent >= 0) {
-        char label[16];
-        std::snprintf(label, sizeof(label), "%d%%", ui.status.batteryPercent);
-        SDL_Color color = ui.status.batteryPercent <= 15
-            ? ui.palette.error : ui.palette.text;
-        ui.batteryLabel = makeText(
-            ui.renderer, ui.footerFont, label, color);
-    }
 }
-
-static int batteryStatusX(const UI& ui) {
-    const int labelWidth = ui.batteryLabel.texture
-        ? ui.batteryLabel.w : 0;
-    const int labelX = 704 - labelWidth;
-    return labelX - 42;
-}
-
-static void drawWifiStatus(UI& ui);
 
 void drawSimplePanel(UI& ui) {
     SDL_SetRenderDrawColor(ui.renderer, ui.palette.background.r,
         ui.palette.background.g, ui.palette.background.b, 255);
     SDL_RenderClear(ui.renderer);
-}
-
-void drawKiddosHeader(UI& ui, bool showNavigationHints) {
-    SDL_Renderer* r = ui.renderer;
-    const SDL_Color muted = ui.palette.muted;
-
-    if (ui.brandingEmblem) {
-        SDL_Rect emblem = {20, 20, 96, 64};
-        SDL_RenderCopy(r, ui.brandingEmblem, nullptr, &emblem);
-    }
-
-    constexpr int brandTextX = 120;
-    drawText(r, ui.heading, brandTextX + ui.heading.w / 2,
-             52 - ui.heading.h / 2);
-
-    if (!showNavigationHints) {
-        drawBattery(ui);
-        return;
-    }
-
-    int moveTextWidth = 0, moveTextHeight = 0;
-    int selectTextWidth = 0, selectTextHeight = 0;
-    TTF_SizeUTF8(ui.footerFont, "MOVE", &moveTextWidth, &moveTextHeight);
-    TTF_SizeUTF8(ui.footerFont, "SELECT", &selectTextWidth, &selectTextHeight);
-
-    constexpr int hintIconSize = 26;
-    constexpr int iconTextGap = 6;
-    constexpr int hintGroupGap = 20;
-    const int moveIconX = brandTextX + ui.heading.w + 24;
-    const int moveTextX = moveIconX + hintIconSize + iconTextGap;
-    const int selectIconX = moveTextX + moveTextWidth + hintGroupGap;
-    const int selectTextX = selectIconX + hintIconSize + iconTextGap;
-
-    if (ui.controllerMoveIcon) {
-        SDL_Rect moveIcon = {moveIconX, 38, hintIconSize, hintIconSize};
-        SDL_RenderCopy(r, ui.controllerMoveIcon, nullptr, &moveIcon);
-    }
-    drawTextAt(r, ui.footerFont, "MOVE", moveTextX, 42, muted);
-
-    if (ui.controllerSelectIcon) {
-        SDL_Rect selectIcon = {selectIconX, 38, hintIconSize, hintIconSize};
-        SDL_RenderCopy(r, ui.controllerSelectIcon, nullptr, &selectIcon);
-    }
-    drawTextAt(r, ui.footerFont, "SELECT", selectTextX, 42, muted);
-
-    drawBattery(ui);
-}
-
-void drawCollectionHeader(UI& ui, const char* category,
-                          int firstIndex, int itemCount,
-                          const char* backHint,
-                          bool showNavigationHints) {
-    drawKiddosHeader(ui, showNavigationHints);
-    const std::string label = category ? category : "COLLECTION";
-    if (ui.collectionHeaderValue != label || !ui.collectionHeader.texture) {
-        destroyText(ui.collectionHeader);
-            ui.collectionHeader = makeText(ui.renderer, ui.footerFont,
-            label.c_str(), ui.palette.muted);
-        ui.collectionHeaderValue = label;
-    }
-    drawText(ui.renderer, ui.collectionHeader, 360, 72);
-    const std::string back = backHint ? backHint : "B HOME";
-    if (!back.empty()) {
-        if (ui.collectionBackHintValue != back ||
-            !ui.collectionBackHint.texture) {
-            destroyText(ui.collectionBackHint);
-            ui.collectionBackHint = makeText(ui.renderer, ui.footerFont,
-                back.c_str(), ui.palette.muted);
-            ui.collectionBackHintValue = back;
-        }
-        drawText(ui.renderer, ui.collectionBackHint, 622, 72);
-    }
-
-    const int pages = itemCount > 0
-        ? (itemCount + KiddosUI::kArtworkGridPageSize - 1) /
-            KiddosUI::kArtworkGridPageSize
-        : 0;
-    if (pages <= 1) return;
-
-    SDL_Renderer* renderer = ui.renderer;
-    const int currentPage = std::clamp(firstIndex /
-        KiddosUI::kArtworkGridPageSize, 0, pages - 1);
-    if (pages <= 7) {
-        constexpr int dot = 4;
-        constexpr int gap = 9;
-        const int width = pages * dot + (pages - 1) * gap;
-        for (int page = 0; page < pages; ++page) {
-            const SDL_Rect marker{
-                360 - width / 2 + page * (dot + gap), 85, dot, dot
-            };
-            const SDL_Color color = page == currentPage
-                ? ui.palette.accent : ui.palette.panel;
-            SDL_SetRenderDrawColor(renderer, color.r, color.g,
-                                   color.b, color.a);
-            SDL_RenderFillRect(renderer, &marker);
-        }
-    } else {
-        constexpr int width = 72;
-        const SDL_Rect track{324, 86, width, 2};
-        SDL_SetRenderDrawColor(renderer, ui.palette.panel.r,
-            ui.palette.panel.g, ui.palette.panel.b, 255);
-        SDL_RenderFillRect(renderer, &track);
-        const int markerX = track.x + (width - 12) * currentPage /
-            std::max(1, pages - 1);
-        const SDL_Rect marker{markerX, track.y - 1, 12, 4};
-        SDL_SetRenderDrawColor(renderer, ui.palette.accent.r,
-            ui.palette.accent.g, ui.palette.accent.b, 255);
-        SDL_RenderFillRect(renderer, &marker);
-    }
-}
-
-void drawHomeCollectionHeader(UI& ui) {
-    // Choose & Play collections share Home's header only. Subheadings,
-    // pagination text, and extra hints crowd the existing tile layout.
-    drawKiddosHeader(ui);
 }
 
 void beginArtworkPageTransition(UI& ui, int direction) {
@@ -564,51 +432,6 @@ int artworkPageOffset(const UI& ui) {
     return KiddosUI::artworkPageTransitionOffset(
         ui.artworkTransitionDirection, ui.artworkTransitionStarted,
         SDL_GetTicks());
-}
-
-void drawBattery(UI& ui) {
-    drawWifiStatus(ui);
-    if (ui.status.batteryPercent < 0) return;
-
-    SDL_Renderer* r = ui.renderer;
-    const int x = batteryStatusX(ui);
-    const int y = 42;
-
-    SDL_Color color = ui.status.batteryPercent <= 15
-        ? ui.palette.error : ui.palette.muted;
-
-    SDL_Rect outline = {x, y, 27, 14};
-    SDL_Rect cap = {x + 27, y + 4, 3, 6};
-    SDL_SetRenderDrawColor(r, color.r, color.g, color.b, 255);
-    SDL_RenderDrawRect(r, &outline);
-    SDL_RenderFillRect(r, &cap);
-
-    int fillWidth = (ui.status.batteryPercent * 21) / 100;
-    if (fillWidth > 0) {
-        SDL_Rect fill = {x + 3, y + 3, fillWidth, 8};
-        SDL_SetRenderDrawColor(r, color.r, color.g, color.b, 255);
-        SDL_RenderFillRect(r, &fill);
-    }
-
-    if (ui.status.externalPower) {
-        // Bright, larger charging bolt for visibility at a glance.
-        SDL_SetRenderDrawColor(r, ui.palette.warning.r,
-            ui.palette.warning.g, ui.palette.warning.b, 255);
-        SDL_RenderDrawLine(r, x + 17, y + 1, x + 10, y + 8);
-        SDL_RenderDrawLine(r, x + 10, y + 8, x + 15, y + 8);
-        SDL_RenderDrawLine(r, x + 15, y + 8, x + 10, y + 14);
-        SDL_RenderDrawLine(r, x + 18, y + 1, x + 11, y + 8);
-    }
-
-    if (ui.batteryLabel.texture) {
-        SDL_Rect dst = {
-            704 - ui.batteryLabel.w,
-            y + (14 - ui.batteryLabel.h) / 2,
-            ui.batteryLabel.w,
-            ui.batteryLabel.h
-        };
-        SDL_RenderCopy(r, ui.batteryLabel.texture, nullptr, &dst);
-    }
 }
 
 void drawHardwareNotice(UI& ui) {
@@ -627,45 +450,11 @@ void drawHardwareNotice(UI& ui) {
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
 }
 
-static void drawWifiStatus(UI& ui) {
-    SDL_Renderer* r = ui.renderer;
-    SDL_Color color = ui.palette.muted;
-
-    SDL_SetRenderDrawColor(r, color.r, color.g, color.b, color.a);
-
-    // Wi-Fi shares the battery/controller header centerline.
-    const int x = batteryStatusX(ui) - 30;
-    const int y = 42;
-    const SDL_Point outer[] = {
-        {x, y + 4}, {x + 4, y + 1}, {x + 9, y}, 
-        {x + 14, y + 1}, {x + 18, y + 4}
-    };
-    const SDL_Point middle[] = {
-        {x + 4, y + 8}, {x + 8, y + 5},
-        {x + 11, y + 5}, {x + 15, y + 8}
-    };
-    const SDL_Point inner[] = {
-        {x + 7, y + 12}, {x + 9, y + 10}, {x + 12, y + 12}
-    };
-
-    SDL_RenderDrawLines(r, outer, sizeof(outer) / sizeof(outer[0]));
-    SDL_RenderDrawLines(r, middle, sizeof(middle) / sizeof(middle[0]));
-    SDL_RenderDrawLines(r, inner, sizeof(inner) / sizeof(inner[0]));
-
-    SDL_Rect dot = {x + 9, y + 14, 3, 3};
-    SDL_RenderFillRect(r, &dot);
-
-    if (ui.wifi.status == WifiStatus::Disconnected) {
-        SDL_SetRenderDrawColor(r, ui.palette.error.r, ui.palette.error.g,
-            ui.palette.error.b, 255);
-        SDL_RenderDrawLine(r, x, y, x + 18, y + 17);
-    }
-}
-
 void applyUITheme(UI& ui, int themeIndex) {
     const int nextTheme = std::clamp(themeIndex, 0, 7);
     ui.themeIndex = nextTheme;
     ui.palette = kiddosThemePalette(ui.themeIndex);
+    refreshSharedHeaderTheme(ui);
     if (ui.headingFont && ui.renderer) {
         auto replace = [&](Text& target, TTF_Font* font,
                            const char* value, SDL_Color color) {
@@ -674,8 +463,7 @@ void applyUITheme(UI& ui, int themeIndex) {
         };
         const SDL_Color text = ui.palette.text;
         const SDL_Color muted = ui.palette.muted;
-        replace(ui.heading, ui.headingFont, "Retro KiddOS", ui.palette.accent);
-        replace(ui.subtitle, ui.footerFont, "CHOOSE A GAME", muted);
+            replace(ui.subtitle, ui.footerFont, "CHOOSE A GAME", muted);
         replace(ui.movieSubtitle, ui.footerFont, "CHOOSE A MOVIE", muted);
         replace(ui.movieFooter, ui.footerFont,
             "D-PAD MOVE   A PLAY   B BACK   START MENU", muted);
@@ -739,22 +527,6 @@ void applyUITheme(UI& ui, int themeIndex) {
         replace(ui.wifiFooter, ui.footerFont,
             "UP/DOWN MOVE   A SELECT   B BACK", muted);
 
-        if (!ui.collectionHeaderValue.empty()) {
-            replace(ui.collectionHeader, ui.footerFont,
-                ui.collectionHeaderValue.c_str(), muted);
-        }
-        if (!ui.collectionBackHintValue.empty()) {
-            replace(ui.collectionBackHint, ui.footerFont,
-                ui.collectionBackHintValue.c_str(), muted);
-        }
-        if (ui.status.batteryPercent >= 0) {
-            char battery[16];
-            std::snprintf(battery, sizeof(battery), "%d%%",
-                          ui.status.batteryPercent);
-            replace(ui.batteryLabel, ui.footerFont, battery,
-                ui.status.batteryPercent <= 15
-                    ? ui.palette.error : ui.palette.text);
-        }
         if (ui.mediaBrowser) {
             refreshGameArtwork(ui);
             updateSelectedGameText(ui, ui.mediaBrowser->games.selectedRow);
@@ -834,7 +606,15 @@ bool loadMusicArtwork(UI& ui, const std::string& path) {
 }
 
 void closeUI(UI& ui) {
-    destroyText(ui.heading);
+    destroyText(ui.headerClockText);
+    destroyText(ui.headerClockPeriod);
+    destroyText(ui.headerWifiStateText);
+    destroyText(ui.headerBatteryPercentText);
+    for (int index = 0; index < 2; ++index) {
+        destroyText(ui.headerHintLabels[index]);
+        destroyText(ui.headerHintSecondLines[index]);
+        destroyText(ui.headerHintButtons[index]);
+    }
     destroyText(ui.homeSubtitle);
     destroyText(ui.movieSubtitle);
     destroyText(ui.movieFooter);
@@ -859,7 +639,12 @@ void closeUI(UI& ui) {
     }
     for (int i = 0; i < 6; ++i) destroyText(ui.musicButtonGlyphs[i]);
     if (ui.musicArtwork) SDL_DestroyTexture(ui.musicArtwork);
-    if (ui.brandingEmblem) SDL_DestroyTexture(ui.brandingEmblem);
+    if (ui.homeBrandingBadge)
+        SDL_DestroyTexture(ui.homeBrandingBadge);
+    if (ui.gameDisplayBezelPreview)
+        SDL_DestroyTexture(ui.gameDisplayBezelPreview);
+    if (ui.homeBrandingBadgeSource)
+        SDL_FreeSurface(ui.homeBrandingBadgeSource);
     if (ui.homeSelectionFrame) SDL_DestroyTexture(ui.homeSelectionFrame);
     if (ui.controllerMoveIcon)
         SDL_DestroyTexture(ui.controllerMoveIcon);
@@ -890,9 +675,6 @@ void closeUI(UI& ui) {
     destroyText(ui.wifiConnectionLabel);
     destroyText(ui.wifiActionLabel);
     destroyText(ui.wifiFooter);
-    destroyText(ui.batteryLabel);
-    destroyText(ui.collectionHeader);
-    destroyText(ui.collectionBackHint);
     for (int i = 0; i < 5; ++i) {
         if (ui.parentLibraryImages[i])
             SDL_DestroyTexture(ui.parentLibraryImages[i]);
@@ -1103,6 +885,11 @@ void refreshMusicTrackList(UI& ui, int playlistIndex,
 }
 
 bool openUI(UI& ui) {
+    if (!KiddosUI::HomeHeaderLayout::configureTimezoneFromFile(
+            "/storage/.config/kiddos/home-timezone.conf")) {
+        std::fprintf(stderr,
+            "KiddOS: home timezone unavailable; using system local time.\n");
+    }
     ThemeSettingsStore themeStore;
     if (!themeStore.loadOrDefault(ui.themeIndex)) {
         ui.themeIndex = 0;
@@ -1168,11 +955,11 @@ bool openUI(UI& ui) {
     if (!ui.homeSelectionFrame)
         std::fprintf(stderr, "KiddOS: Selection frame unavailable\\n");
 
-    const char* emblemPath =
-        "/storage/roms/.kiddos-ui-assets/retro-kiddos-emblem.png";
-    ui.brandingEmblem = IMG_LoadTexture(ui.renderer, emblemPath);
-    if (!ui.brandingEmblem) {
-        std::fprintf(stderr, "KiddOS: Branding emblem failed to load: %s\n",
+    const char* homeBadgePath =
+        "/storage/roms/.kiddos-ui-assets/kiddos-home-badge.png";
+    ui.homeBrandingBadgeSource = IMG_Load(homeBadgePath);
+    if (!ui.homeBrandingBadgeSource) {
+        std::fprintf(stderr, "KiddOS: Home branding badge failed to load: %s\n",
                      IMG_GetError());
         closeUI(ui);
         return false;
@@ -1215,8 +1002,6 @@ bool openUI(UI& ui) {
 
     const SDL_Color white = ui.palette.text;
     const SDL_Color muted = ui.palette.muted;
-    ui.heading = makeText(ui.renderer, ui.headingFont, "Retro KiddOS",
-                          ui.palette.accent);
     ui.subtitle = makeText(ui.renderer, ui.footerFont, "CHOOSE A GAME", muted);
     ui.movieSubtitle = makeText(ui.renderer, ui.footerFont, "CHOOSE A MOVIE", muted);
     ui.movieFooter = makeText(ui.renderer, ui.footerFont,

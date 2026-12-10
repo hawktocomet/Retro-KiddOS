@@ -815,6 +815,21 @@ void MpvVideoOverlay::cyclePresentation(Clock::time_point now) {
         impl_->closeConnection();
 }
 
+void MpvVideoOverlay::setSelectHoldProgress(
+    bool active, unsigned percent, Clock::time_point now) {
+    percent = std::min(percent, 100U);
+    if (impl_->state.selectHoldActive == active &&
+        (!active || impl_->state.selectHoldPercent == percent))
+        return;
+    impl_->state.selectHoldActive = active;
+    impl_->state.selectHoldPercent = percent;
+    impl_->dirty = true;
+    if (active)
+        impl_->beginActivity(now, impl_->state.seeking);
+    else
+        impl_->beginActivity(now, false);
+}
+
 bool MpvVideoOverlay::sendCommand(const std::string& command) {
     return impl_->command(command);
 }
@@ -834,6 +849,8 @@ void MpvVideoOverlay::clear() {
     }
     impl_->state.seeking = false;
     impl_->state.paused = false;
+    impl_->state.selectHoldActive = false;
+    impl_->state.selectHoldPercent = 0;
     impl_->visibleUntil = Clock::now();
     impl_->transitionToOpacity(0.0, Clock::now());
     impl_->dirty = true;

@@ -46,14 +46,16 @@ void setupCatalogs() {
 namespace KiddosServices {
 bool loadMovies() { return true; }
 const std::vector<Movie>& movies() { return movieItems; }
-bool launchMovie(const Movie&, KiddosControl::HardwareControlChannel&) {
+bool launchMovie(const Movie&, KiddosControl::HardwareControlChannel&,
+                 KiddosInput::SelectHoldMonitor&) {
     ++movieLaunches;
     return movieLaunchSucceeds;
 }
 
 bool loadTVShows() { return true; }
 const std::vector<TVShow>& tvShows() { return showItems; }
-bool launchTVShow(const TVShow&, KiddosControl::HardwareControlChannel&) {
+bool launchTVShow(const TVShow&, KiddosControl::HardwareControlChannel&,
+                  KiddosInput::SelectHoldMonitor&) {
     ++showLaunches;
     return showLaunchSucceeds;
 }
@@ -65,6 +67,7 @@ int main() {
     setupCatalogs();
     MediaPlaybackWorkflow workflow;
     KiddosControl::HardwareControlChannel controls;
+    KiddosInput::SelectHoldMonitor selectHold;
 
     check(workflow.moveMovieSelection(3, -2) == 1,
           "movie Up movement changes selection by two positions once");
@@ -108,26 +111,26 @@ int main() {
           "TV validation accepts later pages and rejects out-of-range entries");
 
     movieLaunches = 0;
-    check(workflow.launchMovie(0, controls) && movieLaunches == 1,
+    check(workflow.launchMovie(0, controls, selectHold) && movieLaunches == 1,
           "valid movie selection launches through existing launcher");
-    check(workflow.launchMovie(4, controls) && movieLaunches == 2,
+    check(workflow.launchMovie(4, controls, selectHold) && movieLaunches == 2,
           "movie launch accepts a valid item on a later page");
-    check(!workflow.launchMovie(5, controls) && movieLaunches == 2,
+    check(!workflow.launchMovie(5, controls, selectHold) && movieLaunches == 2,
           "invalid movie selection does not launch");
 
     showLaunches = 0;
-    check(workflow.launchTVShow(3, controls) && showLaunches == 1,
+    check(workflow.launchTVShow(3, controls, selectHold) && showLaunches == 1,
           "valid TV selection launches through existing launcher");
-    check(workflow.launchTVShow(4, controls) && showLaunches == 2,
+    check(workflow.launchTVShow(4, controls, selectHold) && showLaunches == 2,
           "TV launch accepts a valid item on a later page");
-    check(!workflow.launchTVShow(5, controls) && showLaunches == 2,
+    check(!workflow.launchTVShow(5, controls, selectHold) && showLaunches == 2,
           "TV selection outside the collection does not launch");
 
     movieLaunchSucceeds = false;
     showLaunchSucceeds = false;
-    check(!workflow.launchMovie(0, controls),
+    check(!workflow.launchMovie(0, controls, selectHold),
           "movie launcher failure is reported");
-    check(!workflow.launchTVShow(0, controls),
+    check(!workflow.launchTVShow(0, controls, selectHold),
           "TV launcher failure is reported");
 
     movieItems.clear();

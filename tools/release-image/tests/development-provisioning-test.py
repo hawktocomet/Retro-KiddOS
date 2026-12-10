@@ -94,14 +94,16 @@ class DevelopmentProvisioningTests(unittest.TestCase):
             list(MODULE.REQUIRED_GAMES_RUNTIME_FILES),
         )
         self.assertEqual(len(manifest["files"]), 9)
-        self.assertEqual(len(manifest["configuration_files"]), 2)
+        self.assertEqual(len(manifest["configuration_files"]), 3)
         self.assertTrue((output / "README.txt").is_file())
-        self.assertEqual(len((output / "SHA256SUMS").read_text().splitlines()), 11)
+        self.assertEqual(len((output / "SHA256SUMS").read_text().splitlines()), 12)
         slots = (output / "development-STORAGE/.config/kiddos/slots.conf").read_text()
         self.assertEqual(slots, MODULE.render_slots())
         self.assertIn('"tvshows/Pokemon Master Journeys/Season 01"', slots)
         experience = (output / "development-STORAGE/.config/kiddos/experience.conf").read_text()
         self.assertEqual(experience, "KIDDOS_EXPERIENCE_V5\nD 0\nD 0\nD 0\nD 0\n0\n")
+        timezone = (output / "development-STORAGE/.config/kiddos/home-timezone.conf").read_text()
+        self.assertEqual(timezone, "America/New_York\n")
         self.assertEqual(MODULE.sha256(self.image), manifest["release"]["image_sha256"])
         self.assertEqual(MODULE.sha256(self.template), manifest["release"]["games_template_sha256"])
 

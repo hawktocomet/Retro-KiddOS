@@ -11,7 +11,7 @@ void drawHome(UI& ui, int selected) {
         ui.palette.background.b, 255);
     SDL_RenderClear(r);
 
-    drawKiddosHeader(ui);
+    drawSharedHeader(ui, KiddosUI::HeaderContext::Home);
     // Fixed home-screen slots: Game, Movie, Music, TV Show.
     SDL_Texture* art[4] = {
         ui.homeArtwork[0], ui.homeArtwork[1],

@@ -94,6 +94,23 @@ NavigationCommand NavigationController::handleAction(KiddosInput::Action action)
     return NavigationCommand::None;
 }
 
+void NavigationController::returnHomeFromSelectHold() {
+    auto& screen = context_.navigation.currentRef();
+    if (context_.musicPlayback.playing() || context_.musicPlayback.paused())
+        context_.musicPlayback.stopAndRemember(context_.ui);
+    if (screen == Screen::PinEntry && context_.pin.isChanging())
+        cancelPinChange();
+    if (screen == Screen::ParentContentOrder)
+        (void)context_.parentCenter.cancelOrderMove();
+    if (screen == Screen::WifiPassword) {
+        std::fill(context_.ui.wifi.password.begin(),
+                  context_.ui.wifi.password.end(), '\0');
+        context_.ui.wifi.password.clear();
+        context_.ui.wifi.passwordCursor = 0;
+    }
+    context_.navigation.show(Screen::Home);
+}
+
 void NavigationController::handleBack() {
     Screen& screen = context_.navigation.currentRef();
     UI& ui = context_.ui;
@@ -131,7 +148,8 @@ void NavigationController::handleBack() {
     } else if (screen == Screen::ParentAudio) {
         screen = Screen::ParentCenter;
     } else if (screen == Screen::ParentSystemVisualStyles) {
-        screen = Screen::ParentLibrary;
+        if (!context_.parentCenter.backGameDisplayLevel())
+            screen = Screen::ParentLibrary;
     } else if (screen == Screen::ParentAppearance ||
                screen == Screen::ParentDeviceInfo) {
         screen = Screen::ParentCenter;
@@ -144,11 +162,17 @@ void NavigationController::handleBack() {
     } else if (screen == Screen::GameInfo) {
         screen = Screen::SelectedGame;
     } else if (screen == Screen::NowPlaying) {
-        // B is intentionally inert here. The Home rocker and legacy exit
-        // chord are the deliberate music exit controls.
+        context_.musicPlayback.stopAndRemember(ui);
+        screen = Screen::Home;
     } else if (screen == Screen::SelectedGame) {
         screen = Screen::Games;
     } else if (screen == Screen::MusicPlaylist) {
+        if (context_.musicPlayback.playing() ||
+            context_.musicPlayback.paused()) {
+            context_.musicPlayback.stopAndRemember(ui);
+            screen = Screen::Home;
+            return;
+        }
         const auto destination = musicBackDestination(
             screen, ui.mediaBrowser->musicTrackListFromNowPlaying);
         if (destination == MusicBackDestination::NowPlaying) {
@@ -156,6 +180,8 @@ void NavigationController::handleBack() {
             screen = Screen::NowPlaying;
         } else if (destination == MusicBackDestination::MusicCollection) {
             screen = Screen::Music;
+        } else if (destination == MusicBackDestination::Home) {
+            screen = Screen::Home;
         }
     } else if (screen == Screen::TVShows ||
                screen == Screen::Movies ||
@@ -325,6 +351,15 @@ NavigationCommand NavigationController::handleConfirm() {
         } else {
             beginPinChange();
         }
+    } else if (screen == Screen::ParentSystemVisualStyles) {
+        const bool changed = context_.parentCenter.gameDisplayEditing()
+            ? context_.parentCenter.adjustGameDisplaySetting(1)
+            : context_.parentCenter.selectGameDisplayPlatform();
+        ui.hardwareNotice = changed
+            ? (context_.parentCenter.gameDisplayEditing()
+                ? "GAME DISPLAY PROFILE SAVED" : "PLATFORM SETTINGS OPEN")
+            : "GAME DISPLAY PROFILE UNAVAILABLE";
+        ui.hardwareNoticeUntil = SDL_GetTicks() + 1500;
     } else if (screen == Screen::ParentSlots) {
         context_.parentCenter.openLibrary();
         screen = Screen::ParentLibrary;
@@ -361,7 +396,8 @@ NavigationCommand NavigationController::handleConfirm() {
                 }
                 ui.hardwareNoticeUntil = SDL_GetTicks() + 1700;
             } else if (selection == 4) {
-                screen = Screen::ParentSystemVisualStyles;
+                if (context_.parentCenter.openGameDisplaySettings())
+                    screen = Screen::ParentSystemVisualStyles;
             }
         }
     } else if (screen == Screen::ParentItemList) {
@@ -484,6 +520,11 @@ void NavigationController::handleUp() {
         context_.parentCenter.moveGameProgressSelection(-1);
     } else if (screen == Screen::ParentGameAssistance) {
         context_.parentCenter.moveAssistanceSelection(-1);
+    } else if (screen == Screen::ParentSystemVisualStyles) {
+        if (context_.parentCenter.gameDisplayEditing())
+            context_.parentCenter.moveGameDisplaySelection(-1);
+        else
+            context_.parentCenter.moveGameDisplayPlatform(-1);
     } else if (screen == Screen::ParentAudio) {
         context_.parentCenter.setDeviceSettingSelection(
             context_.parentCenter.deviceSettingSelection() - 1);
@@ -530,6 +571,11 @@ void NavigationController::handleDown() {
         context_.parentCenter.moveGameProgressSelection(1);
     } else if (screen == Screen::ParentGameAssistance) {
         context_.parentCenter.moveAssistanceSelection(1);
+    } else if (screen == Screen::ParentSystemVisualStyles) {
+        if (context_.parentCenter.gameDisplayEditing())
+            context_.parentCenter.moveGameDisplaySelection(1);
+        else
+            context_.parentCenter.moveGameDisplayPlatform(1);
     } else if (screen == Screen::ParentAudio) {
         context_.parentCenter.setDeviceSettingSelection(
             context_.parentCenter.deviceSettingSelection() + 1);
@@ -567,6 +613,12 @@ void NavigationController::handleLeft() {
             context_.parentCenter.adjustBrightnessMaximum(-1);
     } else if (screen == Screen::ParentGameAssistance) {
         context_.parentCenter.cycleAssistanceFilter(-1);
+    } else if (screen == Screen::ParentSystemVisualStyles &&
+               context_.parentCenter.gameDisplayEditing()) {
+        if (!context_.parentCenter.adjustGameDisplaySetting(-1)) {
+            ui.hardwareNotice = "GAME DISPLAY PROFILE COULD NOT BE SAVED";
+            ui.hardwareNoticeUntil = SDL_GetTicks() + 1700;
+        }
     } else if (screen == Screen::WifiPassword) {
         moveWifiKeyboard(ui, -1, 0);
     } else if (screen == Screen::PinEntry) {
@@ -595,6 +647,12 @@ void NavigationController::handleRight() {
             context_.parentCenter.adjustBrightnessMaximum(1);
     } else if (screen == Screen::ParentGameAssistance) {
         context_.parentCenter.cycleAssistanceFilter(1);
+    } else if (screen == Screen::ParentSystemVisualStyles &&
+               context_.parentCenter.gameDisplayEditing()) {
+        if (!context_.parentCenter.adjustGameDisplaySetting(1)) {
+            ui.hardwareNotice = "GAME DISPLAY PROFILE COULD NOT BE SAVED";
+            ui.hardwareNoticeUntil = SDL_GetTicks() + 1700;
+        }
     } else if (screen == Screen::WifiPassword) {
         moveWifiKeyboard(ui, 1, 0);
     } else if (screen == Screen::PinEntry) {

@@ -23,6 +23,17 @@ int main() {
     }
     const auto invalid = artworkGridTileRect(4);
     assert(invalid.width == 0 && invalid.height == 0);
+    const auto portrait = KiddosUI::artworkContainRect(a, 600, 900);
+    assert(portrait.width == 200 && portrait.height == 300);
+    assert(portrait.x == a.x + 69 && portrait.y == a.y);
+    const auto square = KiddosUI::artworkContainRect(a, 500, 500);
+    assert(square.width == 300 && square.height == 300);
+    assert(square.x == a.x + 19 && square.y == a.y);
+    const auto landscape = KiddosUI::artworkContainRect(a, 900, 600);
+    assert(landscape.width == 338 && landscape.height == 225);
+    assert(landscape.x == a.x && landscape.y == a.y + 37);
+    const auto invalidArtwork = KiddosUI::artworkContainRect(a, 0, 900);
+    assert(invalidArtwork.width == 0 && invalidArtwork.height == 0);
     const auto badge = KiddosUI::artworkCategoryBadgeRect(a);
     const auto icon = KiddosUI::artworkCategoryIconRect(a);
     assert(badge.x == 274 && badge.y == 312 &&

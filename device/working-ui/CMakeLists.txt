@@ -22,6 +22,7 @@ set(KIDDOS_SOURCES
     app/ParentCenter.cpp
     app/PinScreenController.cpp
     ui/ArtworkGrid.cpp
+    ui/SharedHeader.cpp
     ui/UI.cpp
     screens/GameLibraryScreen.cpp
     screens/HomeScreen.cpp
@@ -48,6 +49,7 @@ set(KIDDOS_SOURCES
     services/GameProgressStore.cpp
     services/GameAssistanceStore.cpp
     services/GameVisualStyleStore.cpp
+    services/GameDisplayProfileStore.cpp
     services/GameLaunchProfile.cpp
     services/BatteryService.cpp
     services/DeviceInfoService.cpp

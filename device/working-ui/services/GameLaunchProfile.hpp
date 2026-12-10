@@ -3,6 +3,7 @@
 #pragma once
 
 #include "GameAssistanceStore.hpp"
+#include "GameDisplayProfileStore.hpp"
 #include "GameProgressStore.hpp"
 
 #include <string>
@@ -14,6 +15,9 @@ namespace KiddosGames {
 std::string buildRuntimeProfileConfig(
     const std::string& baseProfile,
     const ProgressLaunch& progress,
-    const AssistanceLaunch& assistance);
+    const AssistanceLaunch& assistance,
+    const GameDisplayProfile* displayProfile = nullptr,
+    const std::string& coreOptionsPath = {},
+    const std::string& overlayConfigPath = {});
 
 } // namespace KiddosGames

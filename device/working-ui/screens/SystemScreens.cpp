@@ -31,7 +31,7 @@ static void drawSystemRoundedRect(SDL_Renderer* r, const SDL_Rect& rect,
 void drawSystemMenu(UI& ui, int selected) {
     SDL_Renderer* r = ui.renderer;
     drawSimplePanel(ui);
-    drawKiddosHeader(ui);
+    drawSharedHeader(ui, KiddosUI::HeaderContext::Navigation);
     drawText(r, ui.menuHeading, 360, 175);
 
     for (int i = 0; i < 2; ++i) {
@@ -55,7 +55,7 @@ void drawSystemMenu(UI& ui, int selected) {
 void drawShutdownConfirm(UI& ui) {
     SDL_Renderer* r = ui.renderer;
     drawSimplePanel(ui);
-    drawKiddosHeader(ui);
+    drawSharedHeader(ui, KiddosUI::HeaderContext::Confirm);
     drawText(r, ui.confirmHeading, 360, 205);
     drawText(r, ui.confirmBody, 360, 295);
 
@@ -79,7 +79,7 @@ void drawShutdownConfirm(UI& ui) {
 void drawPinEntry(UI& ui, const char* digits, int position, bool error) {
     SDL_Renderer* r = ui.renderer;
     drawSimplePanel(ui);
-    drawKiddosHeader(ui);
+    drawSharedHeader(ui, KiddosUI::HeaderContext::PinEntry);
     drawText(r, ui.pinPrompt, 360, 205);
 
     for (int i = 0; i < 4; ++i) {

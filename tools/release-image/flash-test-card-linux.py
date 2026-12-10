@@ -14,9 +14,10 @@ import subprocess
 CARD_BYTES = 7_948_206_080
 IMAGE_BYTES = CARD_BYTES
 BLOCK = 4 * 1024 * 1024
+UDEV_SET_PROPERTIES = {"DEVLINKS", "TAGS", "CURRENT_TAGS"}
 COLUMNS = (
     "NAME,TYPE,SIZE,TRAN,SERIAL,MODEL,RO,RM,LOG-SEC,MOUNTPOINTS,"
-    "FSTYPE,PTTYPE,PARTTYPE,START,SECTORS"
+    "FSTYPE,PTTYPE,PARTTYPE,START"
 )
 CANDIDATE_PARTITIONS = (
     (32768, 4194304, "0xc", "vfat"),
@@ -41,13 +42,30 @@ def reader_kind(by_id: Path) -> str:
     raise ValueError("Use a stable usb- or mmc- /dev/disk/by-id target")
 
 
+def canonicalize_udev_properties(properties):
+    properties = dict(properties)
+    # udevadm may emit set-valued properties in a different order on
+    # successive reads. Keep their meaning while making identity snapshots
+    # deterministic; additions/removals still compare as real changes.
+    for key in UDEV_SET_PROPERTIES:
+        if key in properties:
+            properties[key] = " ".join(sorted(set(properties[key].split())))
+    return properties
+
+
 def candidate_layout(parts) -> bool:
     if len(parts) != len(CANDIDATE_PARTITIONS):
         return False
     for part, expected in zip(parts, CANDIDATE_PARTITIONS):
         start, sectors, part_type, filesystem = expected
-        if (part.get("type") != "part" or part.get("start") != start or
-                part.get("sectors") != sectors or
+        try:
+            logical_sector = int(part["log-sec"])
+            size_bytes = int(part["size"])
+        except (KeyError, TypeError, ValueError):
+            return False
+        if (logical_sector != 512 or size_bytes % logical_sector != 0 or
+                part.get("type") != "part" or part.get("start") != start or
+                size_bytes // logical_sector != sectors or
                 (part.get("parttype") or "").lower() != part_type or
                 (part.get("fstype") or "").lower() != filesystem or
                 part.get("children")):
@@ -55,7 +73,85 @@ def candidate_layout(parts) -> bool:
     return True
 
 
-def select_card(devices, serial, path, kind, *, after_write=False):
+def reader_metadata(path, *, property_reader=None):
+    """Read transport identity from sysfs and udev, independent of lsblk flags."""
+    class_path = Path("/sys/class/block") / path.name
+    block_path = class_path.resolve(strict=True)
+    device_path = (class_path / "device").resolve(strict=True)
+
+    def read_attr(base, name):
+        try:
+            return (base / name).read_text().strip()
+        except (FileNotFoundError, OSError):
+            return ""
+
+    if property_reader is None:
+        output = subprocess.check_output(
+            ["udevadm", "info", "--query=property", "--name", str(path)],
+            text=True,
+        )
+        properties = dict(
+            line.split("=", 1) for line in output.splitlines() if "=" in line
+        )
+    else:
+        properties = property_reader(path)
+    properties = canonicalize_udev_properties(properties)
+    return {
+        "sysfs_block_path": str(block_path),
+        "sysfs_device_path": str(device_path),
+        "sysfs_type": read_attr(device_path, "type"),
+        "sysfs_removable": read_attr(class_path, "removable"),
+        "sysfs_device_removable": read_attr(device_path, "removable"),
+        "sysfs_serial": read_attr(device_path, "serial"),
+        "sysfs_name": read_attr(device_path, "name"),
+        "udev": properties,
+    }
+
+
+def validate_reader(kind, by_id, path, serial, disk, metadata):
+    properties = metadata["udev"]
+    if kind == "mmc":
+        device_parts = Path(metadata["sysfs_device_path"]).parts
+        if (not by_id.name.startswith("mmc-") or
+                metadata["sysfs_type"] not in {"SD", "MMC"} or
+                "mmc_host" not in device_parts or
+                metadata["sysfs_device_removable"] != "removable" or
+                not metadata["sysfs_name"] or
+                metadata["sysfs_serial"] != serial or
+                by_id.name != f"mmc-{metadata['sysfs_name']}_{serial}" or
+                properties.get("MMC_TYPE") != metadata["sysfs_type"] or
+                properties.get("ID_SERIAL") != serial or
+                properties.get("ID_NAME") != metadata["sysfs_name"] or
+                properties.get("ID_DRIVE_FLASH_SD") != "1" or
+                properties.get("ID_DRIVE_MEDIA_FLASH_SD") != "1" or
+                disk.get("rm") is not False or
+                (disk.get("model") or "").strip()):
+            raise ValueError("Native MMC sysfs, udev, or stable ID does not match")
+    elif kind == "usb":
+        block_parts = Path(metadata["sysfs_block_path"]).parts
+        usb_ancestor = any(re.fullmatch(r"usb\d+", part) for part in block_parts)
+        udev_serials = {properties.get("ID_SERIAL", ""),
+                        properties.get("ID_SERIAL_SHORT", "")}
+        if (not by_id.name.startswith("usb-") or not usb_ancestor or
+                metadata["sysfs_removable"] != "1" or
+                properties.get("ID_BUS") != "usb" or serial not in udev_serials or
+                disk.get("rm") is not True or
+                (disk.get("model") or "").strip() != "SD/MMC"):
+            raise ValueError("USB reader sysfs, udev, or removable flags do not match")
+    else:
+        raise ValueError("Unsupported test-card reader transport")
+
+
+def verify_by_id_link(by_id, path):
+    if (by_id.parent != Path("/dev/disk/by-id") or
+            not by_id.is_symlink() or by_id.resolve(strict=True) != path):
+        raise ValueError("Stable target must resolve under /dev/disk/by-id to the selected device")
+
+
+def select_card(devices, serial, path, kind, *, by_id=None, metadata=None,
+                after_write=False):
+    if by_id is None or metadata is None:
+        raise ValueError("Reader sysfs/udev metadata and stable by-id path are required")
     matches = [disk for disk in devices if
                disk["type"] == "disk" and
                (disk.get("tran") or "").lower() == kind and
@@ -64,11 +160,12 @@ def select_card(devices, serial, path, kind, *, after_write=False):
     if len(matches) != 1 or Path(matches[0]["name"]) != path:
         raise ValueError("Test card identity is unavailable or ambiguous")
     disk = matches[0]
-    if (not serial.strip() or (disk.get("ro") or False) or
-            not disk.get("rm") or disk.get("log-sec") != 512 or
-            disk.get("pttype") != "dos" or
-            (disk.get("model") or "").strip() != "SD/MMC"):
-        raise ValueError("Card safety flags, reader type, or model do not match")
+    if (not serial.strip() or disk.get("ro") is not False or
+            disk.get("log-sec") != 512 or disk.get("pttype") != "dos"):
+        raise ValueError("Card read-only, sector-size, or partition-table flags do not match")
+    if by_id.parent != Path("/dev/disk/by-id"):
+        raise ValueError("Stable target must be under /dev/disk/by-id")
+    validate_reader(kind, by_id, path, serial, disk, metadata)
     parts = disk.get("children", [])
     if after_write:
         layout_ok = candidate_layout(parts)
@@ -88,12 +185,107 @@ def select_card(devices, serial, path, kind, *, after_write=False):
     return disk
 
 
-def inspect(serial, path, kind, *, after_write=False):
+def inspect(serial, path, kind, by_id, *, after_write=False):
+    verify_by_id_link(by_id, path)
     raw = subprocess.check_output([
         "lsblk", "--json", "--bytes", "--paths", "--output", COLUMNS
     ], text=True)
-    return select_card(json.loads(raw)["blockdevices"], serial, path, kind,
+    metadata = reader_metadata(path)
+    disk = select_card(json.loads(raw)["blockdevices"], serial, path, kind,
+                       by_id=by_id, metadata=metadata,
                        after_write=after_write)
+    return disk, metadata
+
+
+def verify_image(image, expected):
+    with image.open("rb") as source:
+        info = os.fstat(source.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size != IMAGE_BYTES:
+            raise ValueError("Use the full-size, geometry-matched factory image")
+        if file_digest(source, "sha256").hexdigest() != expected:
+            raise ValueError("Factory image checksum does not match the build manifest")
+
+
+def value_differences(expected, observed, field):
+    """Return path-specific expected/observed diagnostics for unequal values."""
+    if isinstance(expected, dict) and isinstance(observed, dict):
+        differences = []
+        for key in sorted(set(expected) | set(observed)):
+            child = f"{field}.{key}"
+            if key not in expected:
+                differences.append(f"{child}: expected=<missing>; observed={observed[key]!r}")
+            elif key not in observed:
+                differences.append(f"{child}: expected={expected[key]!r}; observed=<missing>")
+            else:
+                differences.extend(value_differences(expected[key], observed[key], child))
+        return differences
+    if isinstance(expected, list) and isinstance(observed, list):
+        differences = []
+        if len(expected) != len(observed):
+            differences.append(
+                f"{field}.length: expected={len(expected)!r}; observed={len(observed)!r}")
+        for index, (expected_item, observed_item) in enumerate(zip(expected, observed)):
+            differences.extend(value_differences(
+                expected_item, observed_item, f"{field}[{index}]"))
+        return differences
+    if expected != observed:
+        return [f"{field}: expected={expected!r}; observed={observed!r}"]
+    return []
+
+
+def device_state_differences(identity, descriptor_identity, by_id_path,
+                             observed_by_id_path, capacity, sector_size, device,
+                             current, metadata, current_metadata):
+    differences = []
+    checks = (
+        ("block device identity (st_rdev)", identity, descriptor_identity),
+        ("stable by-id resolved path", str(by_id_path), str(observed_by_id_path)),
+        ("device capacity bytes", CARD_BYTES, capacity),
+        ("logical sector size bytes (lsblk)", device.get("log-sec"), sector_size),
+        ("logical sector size bytes (required)", 512, sector_size),
+    )
+    for field, expected, observed in checks:
+        differences.extend(value_differences(expected, observed, field))
+    differences.extend(value_differences(device, current, "lsblk"))
+    differences.extend(value_differences(metadata, current_metadata,
+                                         "sysfs/udev"))
+    return differences
+
+
+def preflight(image, expected, by_id, serial):
+    """Perform every pre-write identity/geometry check without opening writable."""
+    if (by_id.parent != Path("/dev/disk/by-id") or
+            not by_id.is_symlink() or not serial.strip()):
+        raise ValueError("Provide the verified /dev/disk/by-id link and card serial")
+    verify_image(image, expected)
+    kind = reader_kind(by_id)
+    path = by_id.resolve(strict=True)
+    if not stat.S_ISBLK(path.stat().st_mode):
+        raise ValueError("The selected target is not a block device")
+    device, metadata = inspect(serial, path, kind, by_id)
+    identity = path.stat().st_rdev
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        capacity = struct.unpack(
+            "=Q", fcntl.ioctl(descriptor, 0x80081272, bytes(8))
+        )[0]
+        sector_size = struct.unpack(
+            "=I", fcntl.ioctl(descriptor, 0x1268, bytes(4))
+        )[0]
+        current, current_metadata = inspect(serial, path, kind, by_id)
+        differences = device_state_differences(
+            identity, os.fstat(descriptor).st_rdev, path,
+            by_id.resolve(strict=True), capacity, sector_size, device,
+            current, metadata, current_metadata,
+        )
+        if differences:
+            raise ValueError("Card identity or layout changed during preflight:\n  - " +
+                             "\n  - ".join(differences))
+    finally:
+        os.close(descriptor)
+    print(f"PREFLIGHT_OK: {kind} test card {path}; image SHA-256 {expected}; "
+          "all checks passed; no writes performed")
+    return 0
 
 
 def safe_removal_status(kind, by_id, device_path, *, runner=subprocess.run):
@@ -131,7 +323,7 @@ def flash(image, expected, by_id, serial):
         if file_digest(source, "sha256").hexdigest() != expected:
             raise ValueError("Factory image checksum does not match the build manifest")
         source.seek(0)
-        device = inspect(serial, path, kind)
+        device, metadata = inspect(serial, path, kind, by_id)
         identity = path.stat().st_rdev
         descriptor = os.open(path, os.O_RDWR | os.O_EXCL | os.O_NOFOLLOW |
                              os.O_CLOEXEC)
@@ -142,11 +334,15 @@ def flash(image, expected, by_id, serial):
             sector_size = struct.unpack(
                 "=I", fcntl.ioctl(descriptor, 0x1268, bytes(4))
             )[0]
-            current = inspect(serial, path, kind)
-            if (identity != os.fstat(descriptor).st_rdev or
-                    by_id.resolve(strict=True) != path or capacity != CARD_BYTES or
-                    sector_size != 512 or current != device):
-                raise ValueError("Card identity or layout changed before write")
+            current, current_metadata = inspect(serial, path, kind, by_id)
+            differences = device_state_differences(
+                identity, os.fstat(descriptor).st_rdev, path,
+                by_id.resolve(strict=True), capacity, sector_size, device,
+                current, metadata, current_metadata,
+            )
+            if differences:
+                raise ValueError("Card identity or layout changed before write:\n  - " +
+                                 "\n  - ".join(differences))
 
             print(f"Writing {IMAGE_BYTES} bytes to the verified {kind} test card",
                   flush=True)
@@ -190,14 +386,23 @@ def flash(image, expected, by_id, serial):
         finally:
             os.close(descriptor)
 
-    if by_id.resolve(strict=True) != path or path.stat().st_rdev != identity:
-        raise ValueError("Card identity changed after read-back; leave it connected")
-    final = inspect(serial, path, kind, after_write=True)
-    if final.get("size") != CARD_BYTES:
-        raise VerificationFailure("Verified card capacity changed after writing")
+    post_write_identity_differences = []
+    post_write_identity_differences.extend(value_differences(
+        str(path), str(by_id.resolve(strict=True)), "stable by-id resolved path"))
+    post_write_identity_differences.extend(value_differences(
+        identity, path.stat().st_rdev, "block device identity (st_rdev)"))
+    if post_write_identity_differences:
+        raise ValueError("Card identity changed after read-back; leave it connected:\n  - " +
+                         "\n  - ".join(post_write_identity_differences))
+    final, _ = inspect(serial, path, kind, by_id, after_write=True)
+    capacity_differences = value_differences(
+        CARD_BYTES, final.get("size"), "verified card capacity bytes")
+    if capacity_differences:
+        raise VerificationFailure("Verified card capacity changed after writing:\n  - " +
+                                  "\n  - ".join(capacity_differences))
     subprocess.run(["udevadm", "settle", "--timeout=10"], check=False)
     # Recheck after udev has published the written partition table.
-    inspect(serial, path, kind, after_write=True)
+    inspect(serial, path, kind, by_id, after_write=True)
     outcome, detail = safe_removal_status(kind, by_id, path)
     if outcome == "COMPLETE":
         print(f"VERIFIED_SAFE_REMOVAL_COMPLETE: SHA-256 {expected}; {detail}")
@@ -208,6 +413,8 @@ def flash(image, expected, by_id, serial):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--preflight", action="store_true",
+                        help="validate the image and selected card read-only; do not write")
     parser.add_argument("image", type=Path)
     parser.add_argument("sha256")
     parser.add_argument("target_by_id", type=Path)
@@ -216,14 +423,16 @@ def main():
     if not re.fullmatch(r"[0-9a-fA-F]{64}", args.sha256):
         parser.error("Supply the image SHA-256 from the build manifest")
     try:
-        result = flash(args.image, args.sha256.lower(), args.target_by_id,
-                       args.verified_card_serial)
+        operation = preflight if args.preflight else flash
+        result = operation(args.image, args.sha256.lower(), args.target_by_id,
+                           args.verified_card_serial)
     except WriteFailure as error:
         parser.exit(1, f"WRITE_FAILURE: {error}\n")
     except VerificationFailure as error:
         parser.exit(1, f"VERIFICATION_FAILURE: {error}\n")
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
-        parser.exit(1, f"PROVISIONING_NOT_STARTED_OR_INCOMPLETE: {error}\n")
+        label = "PREFLIGHT_FAILED" if args.preflight else "PROVISIONING_NOT_STARTED_OR_INCOMPLETE"
+        parser.exit(1, f"{label}: {error}\n")
     return result
 
 

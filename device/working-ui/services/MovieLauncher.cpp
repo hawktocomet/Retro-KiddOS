@@ -118,7 +118,8 @@ int openGamepadEventDevice() {
 } // namespace
 
 bool launchMovie(const Movie& movie,
-                 KiddosControl::HardwareControlChannel& controls) {
+                 KiddosControl::HardwareControlChannel& controls,
+                 KiddosInput::SelectHoldMonitor& selectHold) {
     if (movie.path.empty() || access(movie.path.c_str(), R_OK) != 0) {
         std::fprintf(stderr, "KiddOS: movie is missing or unreadable: %s\n",
                      movie.path.c_str());
@@ -171,16 +172,28 @@ bool launchMovie(const Movie& movie,
         return false;
     }
 
-    bool selectDown = false;
-    bool startDown = false;
-    bool chordLatched = false;
     bool requestedExit = false;
     MediaPlaybackControls playbackControls;
     auto exitDeadline = std::chrono::steady_clock::time_point::max();
-    int chordCount = 0;
-    auto firstChord = std::chrono::steady_clock::time_point{};
     int status = 0;
+    const auto requestExit = [&]() {
+        if (requestedExit) return;
+        requestedExit = true;
+        playbackControls.clearHeldSeek();
+        std::printf("KiddOS: leaving movie for Home\n");
+        if (!mpvCommand(ipcPath, R"({"command":["quit"]})"))
+            (void)kill(pid, SIGINT);
+        exitDeadline = std::chrono::steady_clock::now() +
+                       std::chrono::seconds(10);
+    };
     for (;;) {
+        const auto holdNow = KiddosInput::SelectHoldPolicy::Clock::now();
+        if (selectHold.pollHomeRequest(holdNow)) requestExit();
+        videoOverlay.setSelectHoldProgress(
+            selectHold.selectDown() && !selectHold.triggered(),
+            selectHold.progressPercent(holdNow),
+            MpvVideoOverlay::Clock::now());
+
         const pid_t waited = waitpid(pid, &status, WNOHANG);
         if (waited == pid)
             break;
@@ -197,17 +210,7 @@ bool launchMovie(const Movie& movie,
 
         KiddosControl::Event controlEvent;
         while (controls.receive(controlEvent)) {
-            if (controlEvent.kind == KiddosControl::EventKind::Home &&
-                !requestedExit) {
-                requestedExit = true;
-                std::printf("KiddOS: Home gesture requested movie exit\n");
-                if (!mpvCommand(ipcPath, R"({"command":["quit"]})"))
-                    (void)kill(pid, SIGINT);
-                exitDeadline = std::chrono::steady_clock::now() +
-                               std::chrono::seconds(10);
-            } else {
-                showHardwareNotice(ipcPath, controlEvent);
-            }
+            showHardwareNotice(ipcPath, controlEvent);
         }
         if (requestedExit && std::chrono::steady_clock::now() >= exitDeadline) {
             (void)kill(pid, SIGTERM);
@@ -233,6 +236,10 @@ bool launchMovie(const Movie& movie,
                 const auto action = playbackControls.handleEvent(
                     event, MediaPlaybackControls::Clock::now());
                 const auto now = MpvVideoOverlay::Clock::now();
+                if (action == MediaPlaybackAction::ExitPlayback) {
+                    requestExit();
+                    break;
+                }
                 if (const char* command =
                         mpvCommandForMediaPlaybackAction(action)) {
                     videoOverlay.activity(now, playbackControls.hasHeldSeek());
@@ -249,38 +256,6 @@ bool launchMovie(const Movie& movie,
                     videoOverlay.activity(now, playbackControls.hasHeldSeek());
                 if (presentationButton.handleEvent(event))
                     videoOverlay.cyclePresentation(now);
-
-                if (event.code == BTN_TRIGGER_HAPPY1)
-                    selectDown = event.value != 0;
-                else if (event.code == BTN_TRIGGER_HAPPY2)
-                    startDown = event.value != 0;
-                else
-                    continue;
-
-                if (!selectDown && !startDown)
-                    chordLatched = false;
-
-                if (selectDown && startDown && !chordLatched) {
-                    chordLatched = true;
-                    const auto now = std::chrono::steady_clock::now();
-                    if (chordCount == 0 ||
-                        now - firstChord > std::chrono::milliseconds(1500)) {
-                        chordCount = 1;
-                        firstChord = now;
-                        std::printf("KiddOS: Start+Select detected; press again to exit movie\n");
-                        std::fflush(stdout);
-                    } else {
-                        requestedExit = true;
-                        playbackControls.clearHeldSeek();
-                        std::printf("KiddOS: confirmed double Start+Select; stopping movie\n");
-                        std::fflush(stdout);
-                        if (!mpvCommand(ipcPath, R"({"command":["quit"]})"))
-                            (void)kill(pid, SIGINT);
-                        exitDeadline = std::chrono::steady_clock::now() +
-                                       std::chrono::seconds(10);
-                        break;
-                    }
-                }
             }
         }
         if (const char* command = mpvCommandForMediaPlaybackAction(
@@ -300,7 +275,7 @@ bool launchMovie(const Movie& movie,
     (void)unlink(ipcPath.c_str());
 
     if (requestedExit) {
-        std::printf("KiddOS: movie closed by Start+Select; returning to library\n");
+        std::printf("KiddOS: movie closed; returning to Home\n");
         std::fflush(stdout);
         return true;
     }

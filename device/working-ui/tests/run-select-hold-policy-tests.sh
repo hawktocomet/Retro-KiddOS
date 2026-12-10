@@ -8,7 +8,8 @@ BUILD_DIR="$(mktemp -d)"
 trap 'rm -rf "$BUILD_DIR"' EXIT
 
 "${CXX:-g++}" -std=c++17 -Wall -Wextra -Werror \
-    "$SCRIPT_DIR/double_chord_policy_test.cpp" \
-    -o "$BUILD_DIR/double-chord-policy-test"
+    "$SCRIPT_DIR/select_hold_policy_test.cpp" \
+    -o "$BUILD_DIR/select-hold-policy-test"
 
-"$BUILD_DIR/double-chord-policy-test"
+"$BUILD_DIR/select-hold-policy-test"
+printf 'PASS: universal Select hold policy tests\n'

@@ -17,16 +17,30 @@ std::string trim(std::string value) {
     return value.substr(first, last - first + 1);
 }
 
-bool isManagedKey(const std::string& line) {
-    static constexpr std::array<std::string_view, 8> keys = {
+bool isManagedKey(const std::string& line, bool manageCoreOptionMode) {
+    static constexpr std::array<std::string_view, 31> keys = {
         "savestate_auto_load", "savestate_auto_save",
         "savestate_auto_index", "savestate_directory",
         "sort_savestates_enable", "block_sram_overwrite",
-        "cheat_database_path", "apply_cheats_after_load"
+        "cheat_database_path", "apply_cheats_after_load",
+        "stdin_cmd_enable", "input_exit_emulator",
+        "input_exit_emulator_axis", "input_exit_emulator_btn",
+        "input_exit_emulator_mbtn", "core_options_path",
+        "input_overlay_enable", "input_overlay",
+        "input_overlay_auto_scale", "input_overlay_opacity",
+        "input_overlay_scale", "input_overlay_hide_in_menu",
+        "input_overlay_show_inputs", "video_shader_enable",
+        "video_scale_integer", "video_force_aspect",
+        "video_aspect_ratio_auto", "video_aspect_ratio",
+        "aspect_ratio_index", "custom_viewport_x", "custom_viewport_y",
+        "custom_viewport_width", "custom_viewport_height"
     };
     const auto equal = line.find('=');
     if (equal == std::string::npos) return false;
     const auto key = trim(line.substr(0, equal));
+    if (manageCoreOptionMode &&
+        (key == "global_core_options" || key == "game_specific_options"))
+        return true;
     for (const auto candidate : keys)
         if (key == candidate) return true;
     return false;
@@ -47,12 +61,18 @@ std::string escapeConfig(const std::string& value) {
 std::string buildRuntimeProfileConfig(
     const std::string& baseProfile,
     const ProgressLaunch& progress,
-    const AssistanceLaunch& assistance) {
+    const AssistanceLaunch& assistance,
+    const GameDisplayProfile* displayProfile,
+    const std::string& coreOptionsPath,
+    const std::string& overlayConfigPath) {
+    const GameDisplayProfile display = displayProfile
+        ? *displayProfile : GameDisplayProfile{};
     std::istringstream input(baseProfile);
     std::ostringstream output;
     std::string line;
     while (std::getline(input, line)) {
-        if (!isManagedKey(line)) output << line << '\n';
+        if (!isManagedKey(line, !coreOptionsPath.empty()))
+            output << line << '\n';
     }
 
     output << "savestate_auto_load = \""
@@ -65,6 +85,51 @@ std::string buildRuntimeProfileConfig(
            << (progress.sortSavestates ? "true" : "false") << "\"\n"
            << "savestate_auto_index = \"false\"\n"
            << "block_sram_overwrite = \"true\"\n";
+    output << "stdin_cmd_enable = \"true\"\n";
+    output << "input_exit_emulator = \"nul\"\n"
+           << "input_exit_emulator_axis = \"nul\"\n"
+           << "input_exit_emulator_btn = \"nul\"\n"
+           << "input_exit_emulator_mbtn = \"nul\"\n";
+
+    const bool aspectCorrected = display.bezelEnabled ||
+        display.screenSize != GameScreenSize::FillSquare;
+    const bool integerScale =
+        display.screenSize == GameScreenSize::IntegerScaling;
+    const bool fillSquare = !display.bezelEnabled &&
+        display.screenSize == GameScreenSize::FillSquare;
+    output << "core_options_path = \""
+           << escapeConfig(coreOptionsPath) << "\"\n"
+           << "input_overlay_enable = \""
+           << (display.bezelEnabled ? "true" : "false") << "\"\n"
+           << "input_overlay = \""
+           << escapeConfig(overlayConfigPath) << "\"\n"
+           << "input_overlay_auto_scale = \"true\"\n"
+           << "input_overlay_opacity = \"1.0\"\n"
+           << "input_overlay_scale = \"1.0\"\n"
+           << "input_overlay_hide_in_menu = \"true\"\n"
+           << "input_overlay_show_inputs = \"false\"\n"
+           << "video_shader_enable = \""
+           << (display.effect == GameScreenEffect::Clean ? "false" : "true")
+           << "\"\n"
+           << "video_scale_integer = \""
+           << (integerScale ? "true" : "false") << "\"\n"
+           << "video_force_aspect = \""
+           << (aspectCorrected ? "true" : "false") << "\"\n"
+           << "video_aspect_ratio_auto = \""
+           << (aspectCorrected ? "true" : "false") << "\"\n"
+           << "video_aspect_ratio = \""
+           << (fillSquare ? "1.000000" : "-1.000000") << "\"\n"
+           << "aspect_ratio_index = \""
+           << (fillSquare ? "23" : "0") << "\"\n"
+           << "custom_viewport_x = \"0\"\n"
+           << "custom_viewport_y = \"0\"\n"
+           << "custom_viewport_width = \""
+           << (fillSquare ? "720" : "0") << "\"\n"
+           << "custom_viewport_height = \""
+           << (fillSquare ? "720" : "0") << "\"\n";
+    if (!coreOptionsPath.empty())
+        output << "global_core_options = \"true\"\n"
+               << "game_specific_options = \"false\"\n";
 
     if (assistance.compatible) {
         output << "cheat_database_path = \""

@@ -135,7 +135,7 @@ void drawMusic(UI& ui) {
     const auto& playlists = KiddosServices::musicPlaylists();
     const int pageStart = ui.mediaBrowser->music.scrollOffset;
     const int slide = artworkPageOffset(ui);
-    drawHomeCollectionHeader(ui);
+    drawSharedHeader(ui, KiddosUI::HeaderContext::Music);
     KiddosUI::drawArtworkGrid(r, ui.musicImages, nullptr, pageStart,
         static_cast<int>(playlists.size()),
         ui.mediaBrowser->music.selectedRow, ui.homeSelectionFrame, slide,
@@ -169,18 +169,13 @@ void drawMusicPlaylist(UI& ui) {
         ui.musicTrackCachePlaylist != playlistIndex)
         refreshMusicTrackList(ui, playlistIndex, cacheStart, playing);
 
-    drawKiddosHeader(ui, false);
+    const bool playbackActive = KiddosServices::musicPlaying() ||
+        KiddosServices::musicPaused();
+    drawSharedHeader(ui, playbackActive
+        ? KiddosUI::HeaderContext::NowPlaying
+        : KiddosUI::HeaderContext::MusicPlaylist);
     drawTextAt(r, ui.headingFont, "TRACK SELECTION", 42, 104,
                ui.palette.text);
-    const SDL_Rect backBadge{601, 58, 34, 28};
-    KiddosUI::drawArtworkRoundedFill(r, backBadge, ui.palette.panel, 14);
-    drawText(r, ui.musicButtonGlyphs[5], 618,
-             58 + (28 - ui.musicButtonGlyphs[5].h) / 2);
-    SDL_SetRenderDrawColor(r, ui.palette.muted.r, ui.palette.muted.g,
-                           ui.palette.muted.b, 255);
-    SDL_RenderDrawLine(r, 642, 72, 663, 72);
-    SDL_RenderDrawLine(r, 642, 72, 649, 65);
-    SDL_RenderDrawLine(r, 642, 72, 649, 79);
 
     KiddosUI::MusicTrackListRow rows[KiddosUI::MusicTrackListLayout::cacheRows]{};
     for (int slot = 0; slot < KiddosUI::MusicTrackListLayout::cacheRows; ++slot) {
@@ -191,8 +186,9 @@ void drawMusicPlaylist(UI& ui) {
     KiddosUI::drawMusicTrackListRows(r, rows, cacheStart,
         static_cast<int>(tracks.size()),
         ui.mediaBrowser->musicTracks.selectedRow, playing, scroll, ui.palette);
-    drawTextAt(r, ui.footerFont,
-        "UP/DOWN MOVE     A PLAY     B BACK", 203, 666,
+    drawTextAt(r, ui.footerFont, playbackActive
+        ? "UP/DOWN MOVE     A PLAY"
+        : "UP/DOWN MOVE     A PLAY     B BACK", 203, 666,
         ui.palette.muted);
     drawHardwareNotice(ui);
     SDL_RenderPresent(r);
@@ -202,13 +198,13 @@ void drawMusicPlaylist(UI& ui) {
 void drawNowPlaying(UI& ui) {
     SDL_Renderer* r = ui.renderer;
     drawSimplePanel(ui);
-    drawKiddosHeader(ui, false);
-    drawText(r, ui.musicNowPlayingSection, 360, 70);
+    drawSharedHeader(ui, KiddosUI::HeaderContext::NowPlaying);
+    drawText(r, ui.musicNowPlayingSection, 360, 97);
 
     const SDL_Color accent = ui.palette.accent;
-    const SDL_Rect artworkShadow{149, 99, 422, 422};
-    const SDL_Rect artworkFrame{143, 91, 434, 434};
-    const SDL_Rect artworkRect{151, 99, 418, 418};
+    const SDL_Rect artworkShadow{167, 132, 386, 386};
+    const SDL_Rect artworkFrame{161, 124, 398, 398};
+    const SDL_Rect artworkRect{169, 132, 382, 382};
     KiddosUI::drawArtworkRoundedFill(r, artworkShadow, ui.palette.panel, 30);
     KiddosUI::drawArtworkRoundedFill(r, artworkFrame, accent, 30);
     const KiddosUI::ArtworkTileRect roundedArtwork{

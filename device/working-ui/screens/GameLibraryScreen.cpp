@@ -18,7 +18,7 @@ void drawUI(UI& ui, int selected) {
     const int pageStart = ui.mediaBrowser
         ? ui.mediaBrowser->games.scrollOffset : 0;
     const int slide = artworkPageOffset(ui);
-    drawHomeCollectionHeader(ui);
+    drawSharedHeader(ui, KiddosUI::HeaderContext::Games);
     KiddosUI::drawArtworkGrid(r, ui.images, nullptr, pageStart,
         static_cast<int>(games.size()), selected, ui.homeSelectionFrame,
         slide, ui.palette.panel,
@@ -126,9 +126,8 @@ void refreshGameArtwork(UI& ui) {
 void drawSelectedGame(UI& ui, int selected, int action) {
     SDL_Renderer* r = ui.renderer;
     drawSimplePanel(ui);
-    drawText(r, ui.heading, 360, 78);
+    drawSharedHeader(ui, KiddosUI::HeaderContext::Navigation);
     drawText(r, ui.selectedTitle, 360, 133);
-    drawBattery(ui);
 
     if (ui.images[selected]) {
         int iw = 0, ih = 0;
@@ -177,11 +176,12 @@ void drawSelectedGame(UI& ui, int selected, int action) {
 void drawGameInfo(UI& ui) {
     SDL_Renderer* r = ui.renderer;
     drawSimplePanel(ui);
-    drawText(r, ui.heading, 360, 92);
+    drawSharedHeader(ui, KiddosUI::HeaderContext::GameInfo);
+    drawTextAt(r, ui.headingFont, "GAME INFORMATION", 258, 112,
+               ui.palette.text);
     drawText(r, ui.selectedTitle, 360, 235);
     drawText(r, ui.selectedPlatform, 360, 295);
     drawText(r, ui.infoBody, 360, 390);
-    drawBattery(ui);
     drawText(r, ui.menuFooter, 360, 625);
     drawHardwareNotice(ui);
     SDL_RenderPresent(r);

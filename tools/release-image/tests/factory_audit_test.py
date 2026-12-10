@@ -93,18 +93,30 @@ class FactoryAuditTests(unittest.TestCase):
 
     def test_flash_identity_blocks_duplicate_wrong_and_mounted_disks(self):
         target = Path("/dev/sdz")
+        by_id = Path("/dev/disk/by-id/usb-SD_MMC_verified-0:0")
+        metadata = {
+            "sysfs_block_path": "/sys/devices/pci0000:00/usb1/1-2/block/sdz",
+            "sysfs_device_path": "/sys/devices/pci0000:00/usb1/1-2/host0/target0:0:0/0:0:0:0",
+            "sysfs_type": "", "sysfs_removable": "1",
+            "sysfs_device_removable": "1", "sysfs_serial": "verified",
+            "sysfs_name": "SD/MMC",
+            "udev": {"ID_BUS": "usb", "ID_SERIAL_SHORT": "verified"},
+        }
         disk = {"name": str(target), "type": "disk", "tran": "usb", "size": flash.CARD_BYTES,
                 "serial": "verified", "ro": False, "rm": True, "log-sec": 512,
                 "pttype": "dos", "model": "SD/MMC", "mountpoints": [None],
                 "children": [{"type": "part", "fstype": "vfat", "parttype": "0xc", "mountpoints": [None]}]}
-        self.assertEqual(flash.select_card([disk], "verified", target, "usb"), disk)
+        self.assertEqual(flash.select_card([disk], "verified", target, "usb",
+                                           by_id=by_id, metadata=metadata), disk)
         for records, serial in (([disk, disk], "verified"), ([disk], "wrong")):
             with self.assertRaisesRegex(ValueError, "unavailable or ambiguous"):
-                flash.select_card(records, serial, target, "usb")
+                flash.select_card(records, serial, target, "usb", by_id=by_id,
+                                  metadata=metadata)
         mounted = deepcopy(disk)
         mounted["children"][0]["mountpoints"] = ["/media/disposable"]
         with self.assertRaisesRegex(ValueError, "mounted or in use"):
-            flash.select_card([mounted], "verified", target, "usb")
+            flash.select_card([mounted], "verified", target, "usb",
+                              by_id=by_id, metadata=metadata)
 
 
 if __name__ == "__main__":

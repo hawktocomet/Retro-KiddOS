@@ -4,6 +4,7 @@
 #pragma once
 
 namespace KiddosControl { class HardwareControlChannel; }
+namespace KiddosInput { class SelectHoldMonitor; }
 
 namespace KiddosServices {
 
@@ -16,9 +17,11 @@ public:
     bool hasTVShow(int selectedIndex) const;
 
     bool launchMovie(int selectedIndex,
-                     KiddosControl::HardwareControlChannel& controls) const;
+                     KiddosControl::HardwareControlChannel& controls,
+                     KiddosInput::SelectHoldMonitor& selectHold) const;
     bool launchTVShow(int selectedIndex,
-                      KiddosControl::HardwareControlChannel& controls) const;
+                      KiddosControl::HardwareControlChannel& controls,
+                      KiddosInput::SelectHoldMonitor& selectHold) const;
 };
 
 } // namespace KiddosServices

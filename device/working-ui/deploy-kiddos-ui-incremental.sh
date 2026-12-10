@@ -168,13 +168,14 @@ deploy_kiddos_incremental() (
     sh -n "${local_paths[early_script]}"
 
     local -a asset_names asset_sources
-    asset_names=(games.png movies.png music.png tv-shows.png retro-kiddos-emblem.png settings.png lock.png arrows-move.png circle-letter-a.png LICENSE lucide-icons-LICENSE.txt)
+    asset_names=(games.png movies.png music.png tv-shows.png retro-kiddos-emblem.png kiddos-home-badge.png settings.png lock.png arrows-move.png circle-letter-a.png LICENSE lucide-icons-LICENSE.txt)
     asset_sources=(
         "$script_dir/assets/cc0-icons/games.png"
         "$script_dir/assets/cc0-icons/movies.png"
         "$script_dir/assets/cc0-icons/music.png"
         "$script_dir/assets/cc0-icons/tv-shows.png"
         "$script_dir/assets/branding/retro-kiddos-emblem.png"
+        "$script_dir/assets/branding/kiddos-home-badge.png"
         "$script_dir/assets/tabler-icons/settings.png"
         "$script_dir/assets/tabler-icons/lock.png"
         "$script_dir/assets/tabler-icons/arrows-move.png"
@@ -240,6 +241,7 @@ check_file asset_movies_png /storage/roms/.kiddos-ui-assets/movies.png
 check_file asset_music_png /storage/roms/.kiddos-ui-assets/music.png
 check_file asset_tv-shows_png /storage/roms/.kiddos-ui-assets/tv-shows.png
 check_file asset_retro-kiddos-emblem_png /storage/roms/.kiddos-ui-assets/retro-kiddos-emblem.png
+check_file asset_kiddos-home-badge_png /storage/roms/.kiddos-ui-assets/kiddos-home-badge.png
 check_file asset_settings_png /storage/roms/.kiddos-ui-assets/settings.png
 check_file asset_lock_png /storage/roms/.kiddos-ui-assets/lock.png
 check_file asset_arrows-move_png /storage/roms/.kiddos-ui-assets/arrows-move.png

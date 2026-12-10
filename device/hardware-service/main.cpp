@@ -9,7 +9,7 @@
 #include "BrightnessLimitStore.hpp"
 #include "MusicPocketDisplayPolicy.hpp"
 #include "MusicScreenTimeoutPolicy.hpp"
-#include "../shared/HomeGesturePolicy.hpp"
+#include "../shared/MuteDebouncePolicy.hpp"
 #include "../shared/HardwareControlProtocol.hpp"
 #include "../shared/MusicPocketPolicy.hpp"
 #include "VolumeController.hpp"
@@ -429,7 +429,6 @@ int main(int argc, char** argv) {
         return 1;
 
     kiddos::MusicScreenTimeoutPolicy timeout;
-    KiddosControl::HomeGesturePolicy homeGesture;
     KiddosControl::MuteDebouncePolicy muteDebounce;
     int joystickFd = -1;
     auto nextJoystickAttempt = Clock::now();
@@ -534,12 +533,10 @@ int main(int argc, char** argv) {
         timeout.actionSucceeded(action);
         if (action == Action::TurnScreenOff) {
             pocketPolicy.setPocketed(true);
-            homeGesture.reset();
             (void)KiddosControl::sendUiMessage("POCKET 1");
             pocketDiag("POCKET_STATE from=0 to=1 "
                        "cause=music-inactivity-timeout result=success");
         } else if (action == Action::TurnScreenOn) {
-            homeGesture.reset();
             pocketPolicy.setPocketed(false);
             (void)KiddosControl::sendUiMessage("POCKET 0");
             pocketDiag("POCKET_STATE to=0 "
@@ -575,7 +572,6 @@ int main(int argc, char** argv) {
         }
         (void)timeout.physicalActivity(Clock::now());
         pocketPolicy.setPocketed(true);
-        homeGesture.reset();
         restorePending = false;
         pocketDiag("POCKET_STATE from=0 to=1 "
                    "cause=accepted-short-power-press result=success");
@@ -599,7 +595,6 @@ int main(int argc, char** argv) {
                        "cause=\"%s\"", reason);
             return false;
         }
-        homeGesture.reset();
         pocketPolicy.setPocketed(false);
         restorePending = false;
         (void)KiddosControl::sendUiMessage("POCKET 0");
@@ -711,7 +706,6 @@ int main(int argc, char** argv) {
                 pocketPolicy.beginMusicSession();
                 if (timeout.screenOff()) {
                     pocketPolicy.setPocketed(true);
-                    homeGesture.reset();
                 }
                 powerKeyUnavailableLogged = false;
                 pocketDiag("MUSIC_SESSION_START cause=music-heartbeat "
@@ -945,31 +939,14 @@ int main(int argc, char** argv) {
 
                     const auto eventTime = Clock::now();
                     const bool pocketed = pocketPolicy.pocketed();
-                    const bool isHomeGestureInput =
-                        event.code == KiddosControl::HomeGesturePolicy::
-                                          kBrightnessInward ||
-                        event.code == KiddosControl::HomeGesturePolicy::
-                                          kBrightnessUp ||
-                        event.code == KiddosControl::HomeGesturePolicy::
-                                          kBrightnessDown;
-                    const bool suppressBrightness = pocketed
-                        ? event.code == KiddosControl::HomeGesturePolicy::
-                                            kBrightnessUp ||
-                          event.code == KiddosControl::HomeGesturePolicy::
-                                            kBrightnessDown
-                        : homeGesture.observe(event.code, event.value,
-                                              eventTime);
-                    if (pocketed) {
-                        homeGesture.reset();
-                        if (event.code == KiddosControl::HomeGesturePolicy::
-                                              kBrightnessInward)
-                            pocketDiag("HOME_GESTURE_IGNORED cause=pocketed");
-                    }
-                    if (isHomeGestureInput ||
-                        event.code == 313) {
+                    const bool isBrightnessInput =
+                        event.code == 708 || event.code == 709;
+                    const bool suppressBrightness =
+                        pocketed && isBrightnessInput;
+                    if (isBrightnessInput || event.code == 313) {
                         pocketDiag("GAMEPAD_INPUT event_ts=%lld.%06ld "
                                    "received_mono_ms=%lld code=%u value=%d "
-                                   "home_gesture_suppressed=%d "
+                                   "brightness_suppressed=%d "
                                    "pocketed=%d",
                                    static_cast<long long>(event.time.tv_sec),
                                    static_cast<long>(event.time.tv_usec),
@@ -982,13 +959,11 @@ int main(int argc, char** argv) {
                                    pocketPolicy.pocketed());
                     }
 
-                    if (!suppressBrightness &&
-                        event.code == KiddosControl::HomeGesturePolicy::
-                                          kBrightnessUp && event.value == 1) {
+                    if (!suppressBrightness && event.code == 708 &&
+                        event.value == 1) {
                         physicalActivity(16, "brightness-rocker-up");
                     } else if (!suppressBrightness &&
-                               event.code == KiddosControl::HomeGesturePolicy::
-                                                 kBrightnessDown &&
+                               event.code == 709 &&
                                event.value == 1) {
                         physicalActivity(17, "brightness-rocker-down");
                     } else if (event.code == 313 && event.value == 1) {
@@ -1089,16 +1064,6 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr,
                     "Power action deferred until display restoration succeeds\n");
             }
-        }
-
-        if (pocketPolicy.pocketed()) {
-            homeGesture.reset();
-        } else if (homeGesture.poll(Clock::now())) {
-            pocketDiag("INPUT_HANDLER handler=home-rocker-hold "
-                       "action=send-home-message pocketed=%d",
-                       pocketPolicy.pocketed());
-            std::puts("Brightness inward hold: Home requested");
-            (void)KiddosControl::sendUiMessage("HOME");
         }
 
         applyAction(timeout.update(Clock::now()), "music-screen-timeout");

@@ -528,3 +528,265 @@ identified outdated Start+Select exit instructions that should reference the
 dedicated Home button where applicable. Do not broaden or redesign navigation
 hints as part of the Home-header iteration. No factory image, candidate-v4 or
 SD-card write was performed.
+
+## Follow-up: approved Home header — December 9, 2026
+
+The Home screen now uses the supplied transparent KiddOS badge at its original
+3:1 aspect ratio. The clock remains centered and displays 12-hour time with
+AM/PM. Existing Tabler move/select icons and KiddOS typography identify the
+controller hints; Wi-Fi state and battery percentage occupy fixed-width
+positions. Header colors come from the active theme palette across all eight
+themes. The existing 2×2 content grid, artwork, tile appearance and navigation
+were left intact. The boot logo is unchanged.
+
+The owner selected US/Eastern for the household clock. Home reads the
+validated `America/New_York` setting from
+`/storage/.config/kiddos/home-timezone.conf`; this gives KiddOS the correct
+local clock while leaving Blue's system timezone and network settings
+unchanged. The clock layout test confirms a 22:13 UTC instant displays as
+5:13 PM Eastern. The production-renderer preview sets Wi-Fi Off and still
+renders the clock. Wi-Fi was not toggled on Blue, preserving the authorized SSH
+connection.
+
+The approved optimized badge is packaged as
+`/storage/roms/.kiddos-ui-assets/kiddos-home-badge.png`. Factory source now
+includes this mandatory runtime asset and seeds the Home timezone setting in
+STORAGE. Development provisioning includes the same common UI asset and
+timezone seed. No release or development image was built, and no SD card was
+written.
+
+Eight 720×720 previews were rendered from the production `drawHome()` and
+`ArtworkGrid.cpp` implementations, using the approved badge, production
+Tabler icons, Cabin font and all four existing development content samples.
+Each preview uses Wi-Fi Off. Files and SHA-256 manifest are outside the
+repository at
+`~/Projects/Retro-Pixel-Pocket/Build-Workspace/build/home-header-previews/`:
+`home-Blue.png`, `home-Purple.png`, `home-Green.png`, `home-Pink.png`,
+`home-Red.png`, `home-Orange.png`, `home-Teal.png` and `home-Graphite.png`.
+
+All 31 existing `device/working-ui/tests/run-*.sh` suites passed. The new
+Home clock test, targeted deployment contract, badge/timezone packaging test,
+four development provisioning tests and factory provisioning test passed;
+`git diff --check` passed. The UI rebuilt for AArch64 with `-Wall -Wextra
+-Werror`; output is 935,552 bytes, SHA-256
+`9eab54cb992e6f911ab97b2c21a6e20e94db33b3bc4bd7520b3fb261c6cf73ce`.
+
+The targeted deployment updated only the Home executable, approved badge and
+Home timezone file. Blue's installed checksums match their source. KiddOS Home,
+hardware, ConnMan, SSH and journal-storage services are active; there are no
+failed systemd units, both storage filesystems are mounted, and no MPV process
+is left running. The app remained in normal Home. The preserved UI rollback
+executable is
+`/storage/roms/.kiddos/kiddos-ui.pre-home-header-20261209-173612-52748`.
+Before deployment the badge and timezone file were absent, and those absent
+states are the rollback values. Restore the prior known-working overlay build
+with:
+
+```sh
+ssh kiddos-blue 'set -eu; systemctl stop kiddos-home.service; cp -p /storage/roms/.kiddos/kiddos-ui.pre-home-header-20261209-173612-52748 /storage/roms/.kiddos/kiddos-ui; rm -f /storage/roms/.kiddos-ui-assets/kiddos-home-badge.png /storage/.config/kiddos/home-timezone.conf; sync; systemctl start kiddos-home.service; sleep 3; systemctl is-active kiddos-home.service; sha256sum /storage/roms/.kiddos/kiddos-ui'
+```
+
+Confirm the restored executable SHA-256 is
+`8863d4691b224aec15e43efa1015020a4f7c74dbb84a7ec8df998c1d0e9d3686`. No
+private credential was stored in the repository or deployment artifacts.
+
+The Home header is at the physical acceptance gate. Blue is available at
+normal Home for the owner to evaluate the approved branding and alignment,
+readability across themes, actual clock and status values, the clock with
+Wi-Fi disabled, and preservation of the existing grid. No owner acceptance has
+yet been recorded for the Home header. These source changes are uncommitted
+pending physical feedback. Host free space remains 41 GiB, above the required
+15 GiB floor. The original household SD cards, release worktree and existing
+factory artifacts remain untouched.
+
+## Priority follow-up: persistent development runtime updates — December 9, 2026
+
+The owner rebooted Blue during physical review. The immutable candidate-v3
+runtime-integrity service restored the original UI executable
+(`e88c5b7ea09c1e0d5510163e3fc68738ec13aaaefa010ec133bdc7dc4cacddd5`); the
+boot journal reported one recovered file. The behavior matched its factory
+manifest. The prior Home-header deployment had written `/storage/roms` directly,
+so its executable could not survive the next integrity pass. SYSTEM remained
+read-only and was not modified.
+
+The factory source now supports `authorized-runtime-updates-v1`. The immutable
+SYSTEM inventory remains the recovery baseline. A private, root-owned mode-0600
+manifest at `/storage/.config/kiddos/runtime-overrides.json` authorizes a fully
+staged generation under `/storage/roms/.kiddos-runtime-updates`. Update scope is
+limited to `.kiddos/kiddos-ui` and regular artwork/font files directly inside
+`.kiddos-ui-assets`; hardware, Wi-Fi, emulator and progress runtimes remain
+factory-owned. Boot verifies the entire generation before using any override.
+Corrupt or incomplete updates fall back to the factory payload, which repairs
+the live file through a flushed same-directory temporary file and atomic rename.
+Promotion and rollback use atomic manifest replacement and directory fsync. An
+interrupted pre-promotion generation remains inactive; after promotion, the
+complete package is already available to boot recovery. The integrity service
+is enabled and KiddOS Home remains ordered behind it.
+
+The Blue deployment helper now feature-checks the installed verifier before
+staging anything, then snapshots the current executable, badge, timezone and
+active manifest. It stages both runtime files, validates their hashes, promotes
+the manifest, and can restore the prior manifest and configuration if runtime
+health checks fail. No credentials are stored in the helper. It was not run
+against the old Blue image because its immutable verifier lacks the protocol.
+
+The one-time intermediate-development image was built at
+`~/Projects/Retro-Pixel-Pocket/Build-Workspace/build/intermediate-development-20261209-runtime-persistence-home-header/`.
+It is a content-free 7,948,206,080-byte raw image, SHA-256
+`384c55d17f6befeef493039268b6fdbb8c2a6965065afb7859cfaf696317243b`;
+compressed SHA-256 is
+`dddcac9e459b8bc758bbd19d7f1d9c835441e5dd6ce0b91a844553c44b7e25ad`.
+The image includes the current video overlay, redesigned Home header, optimized
+badge, US/Eastern clock setting, existing RetroArch display defaults, direct
+mounted-device journal UUID verification, and persistent update-aware integrity
+service. Factory validation reports 24 runtime files and no entertainment
+content in GAMES. The immutable SYSTEM and content-free GAMES template passed
+full filesystem checks and raw-image/compressed-image hash round-trip.
+
+The reproducibility inputs are in that output directory:
+`source-snapshot.tar.gz` (SHA-256
+`c3e6b9819a8245da359977f37eec7927c96e09aaf926d90dea0405d4b64e17de`) and
+`inputs/accepted-kiddos-ui` (SHA-256
+`1f997f334dadd29fbb744c13f92d27b3f9fe44aaa7769c2e6507ca380afea2ca`). The
+manifest pins the stock kernel, DTB and Wi-Fi module inputs. Existing factory
+images and recovery artifacts were not overwritten.
+
+Private development content and its three STORAGE configuration seeds are
+separate at
+`~/Projects/Retro-Pixel-Pocket/Build-Workspace/build/development-provisioning-20261209-persistence-home-header/`.
+The package contains nine approved samples (Bubble Bobble plus artwork, Totoro,
+the Yoshi playlist and Pokémon TV sample), assigns the four Home slots, and
+does not duplicate the image or GAMES template. Its manifest pins the exact
+content-free image and runtime inventory. No test media, artwork or credentials
+were added to Git or the image. The package checksum list passed.
+
+### Owner provisioning: disposable 8 GB test card only
+
+No SD card has been written. Verify the image artifacts first, then identify
+the disposable card by its stable whole-device by-id path and serial. Do not
+select any household production card.
+
+```sh
+IMAGE_DIR="$HOME/Projects/Retro-Pixel-Pocket/Build-Workspace/build/intermediate-development-20261209-runtime-persistence-home-header"
+PACKAGE_DIR="$HOME/Projects/Retro-Pixel-Pocket/Build-Workspace/build/development-provisioning-20261209-persistence-home-header"
+cd "$IMAGE_DIR"
+sha256sum -c SHA256SUMS
+cd "$PACKAGE_DIR"
+sha256sum -c SHA256SUMS
+lsblk --json --bytes --paths --output NAME,TYPE,SIZE,TRAN,SERIAL,MODEL,RO,RM,LOG-SEC,MOUNTPOINTS,FSTYPE,PTTYPE,PARTTYPE,START
+```
+
+The Linux host's util-linux 2.42.4 does not expose an `lsblk` `SECTORS`
+column. The guarded utility derives partition sector counts from byte sizes
+and each partition's logical sector size. For this disposable native MMC card,
+first run the read-only preflight against its verified identity:
+
+```sh
+CARD_BY_ID=/dev/disk/by-id/mmc-SU08G_0x237f9ad1
+CARD_SERIAL=0x237f9ad1
+sudo python3 "$HOME/Projects/Retro-Pixel-Pocket/KiddOS-Factory/tools/release-image/flash-test-card-linux.py" --preflight \
+  "$IMAGE_DIR/kiddos-intermediate-development-2026-12-09.img" \
+  384c55d17f6befeef493039268b6fdbb8c2a6965065afb7859cfaf696317243b \
+  "$CARD_BY_ID" "$CARD_SERIAL"
+```
+
+The preflight checks the full image digest, live sysfs and udev transport
+identity, card capacity and sector size, stable by-id resolution, mounts, and
+partition layout. udev's set-valued `DEVLINKS` and tag properties are sorted
+before comparison because their output ordering may vary between reads. Any
+remaining preflight mismatch reports each field with expected and observed
+values. Logical-sector validation compares the ioctl result independently to
+both the `lsblk` scalar and the required 512-byte sector size. It opens the card
+read-only and performs no writes. To write the disposable card after reviewing
+the preflight result, run:
+
+```sh
+sudo python3 "$HOME/Projects/Retro-Pixel-Pocket/KiddOS-Factory/tools/release-image/flash-test-card-linux.py" \
+  "$IMAGE_DIR/kiddos-intermediate-development-2026-12-09.img" \
+  384c55d17f6befeef493039268b6fdbb8c2a6965065afb7859cfaf696317243b \
+  "$CARD_BY_ID" "$CARD_SERIAL"
+```
+
+On the native SD reader, exit status 2 with
+`VERIFIED_SAFE_REMOVAL_REQUIRED` means the complete write and read-back passed;
+the reader does not support UDisks power-off, so follow its printed owner
+intervention and remove only the identified disposable card. Reinsert it to
+copy the private sample package before booting. Mount partitions 2 and 3 using
+the same by-id prefix:
+
+```sh
+STORAGE_PART="${CARD_BY_ID}-part2"
+GAMES_PART="${CARD_BY_ID}-part3"
+udisksctl mount --block-device "$STORAGE_PART"
+udisksctl mount --block-device "$GAMES_PART"
+STORAGE_MOUNT="$(findmnt -rn -S "$(readlink -f "$STORAGE_PART")" -o TARGET)"
+GAMES_MOUNT="$(findmnt -rn -S "$(readlink -f "$GAMES_PART")" -o TARGET)"
+test "$(findmnt -n -o FSTYPE -T "$STORAGE_MOUNT")" = ext4
+test "$(findmnt -n -o FSTYPE -T "$GAMES_MOUNT")" = exfat
+cp -r "$PACKAGE_DIR/development-GAMES/." "$GAMES_MOUNT/"
+install -m 600 "$PACKAGE_DIR/development-STORAGE/.config/kiddos/slots.conf" "$STORAGE_MOUNT/.config/kiddos/slots.conf"
+install -m 600 "$PACKAGE_DIR/development-STORAGE/.config/kiddos/experience.conf" "$STORAGE_MOUNT/.config/kiddos/experience.conf"
+install -m 600 "$PACKAGE_DIR/development-STORAGE/.config/kiddos/home-timezone.conf" "$STORAGE_MOUNT/.config/kiddos/home-timezone.conf"
+sync
+udisksctl unmount --block-device "$GAMES_PART"
+udisksctl unmount --block-device "$STORAGE_PART"
+```
+
+### Runtime persistence acceptance on Blue — 2026-12-09
+
+The owner flashed and read-back-verified the disposable image, installed the
+nine private media files and three configuration seeds, booted Blue, and
+connected it to Wi-Fi. The original household SD cards were not touched.
+
+Initial checks passed: KiddOS Home, runtime integrity, hardware, ConnMan, SSH,
+and journal-storage services were active; no failed units were reported.
+STORAGE and GAMES were mounted read-write, Wi-Fi was online, and the integrity
+verifier reported 24 factory runtime files with zero recovery. All nine media
+hashes matched the development manifest. The slots and timezone seeds matched
+their manifest hashes. KiddOS merged the installed featured items into
+`experience.conf` on startup; its current contents select Bubble Bobble,
+Totoro, Yoshi's Island, and the Pokémon season in Direct mode. That live
+configuration was preserved.
+
+The first deployment attempt stopped before manifest activation because its
+timezone source and atomic destination were accidentally the same path. The
+active UI, badge, timezone, and absent update manifest remained unchanged. The
+deployment helper now uses distinct `.stage-<id>` and `.new-<id>` paths; the
+deployment contract test passes. The failed attempt left an inactive,
+unreferenced generation and staging artifacts on GAMES.
+
+The corrected deployment activated generation
+`20261209-210148-61761`. UI SHA-256 is
+`1f997f334dadd29fbb744c13f92d27b3f9fe44aaa7769c2e6507ca380afea2ca`; badge
+SHA-256 is
+`8592c47c049f7ba593c031e3fe6e55faf3d0071381382c7d7ad8880a7f1ac33e`.
+Pre-deployment UI, badge, and timezone snapshots remain on STORAGE/GAMES and
+their hashes were verified. The prior update-manifest state was `ABSENT`.
+
+Blue rebooted successfully (boot ID
+`7715903b-ec5f-4965-9fde-00d92054b766`). Boot integrity verified 24 factory
+files, recognized both authorized update files, and recovered zero files.
+The live and generation UI/badge hashes remained correct, Home stayed active,
+all six services were active, Wi-Fi reconnected, and both storage filesystems
+remained mounted.
+
+With the update active, the badge was deliberately corrupted; the integrity
+service repaired it and logged `authorized updates 2; recovered 1`. The
+manifest was then rolled back to `ABSENT`; the factory verifier reported zero
+updates. A second deliberate badge corruption was repaired from the factory
+payload and logged `authorized updates 0; recovered 1`. The final active
+manifest is absent, the latest accepted UI and badge hashes are restored, and
+the verifier reports 24 factory files with zero recovery. Home, integrity,
+hardware, ConnMan, SSH, and journal-storage remain active; Wi-Fi is online and
+STORAGE/GAMES are mounted. The disposable card is left in KiddOS Home for the
+owner's physical interface acceptance. No further UI work or factory build
+was started.
+
+All 45 factory and handheld regression suites passed, along with the update
+transaction test and the corrected deployment contract. The cross-compiled ARM64 UI is
+935,552 bytes with SHA-256
+`1f997f334dadd29fbb744c13f92d27b3f9fe44aaa7769c2e6507ca380afea2ca`. The
+image's source snapshot records the exact current application, factory and
+branding sources. Host free space is 37 GiB, above the required 15 GiB floor.
+No candidate-v4, public release image, original SD card or shared-header
+expansion was produced.

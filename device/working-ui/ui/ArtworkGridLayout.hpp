@@ -43,6 +43,28 @@ constexpr ArtworkTileRect artworkGridTileRect(int cell) {
     }
 }
 
+constexpr ArtworkTileRect artworkContainRect(const ArtworkTileRect& tile,
+                                             int sourceWidth,
+                                             int sourceHeight) {
+    if (tile.width <= 0 || tile.height <= 0 ||
+        sourceWidth <= 0 || sourceHeight <= 0)
+        return {tile.x, tile.y, 0, 0};
+    const bool constrainedByWidth =
+        static_cast<long long>(tile.width) * sourceHeight <=
+        static_cast<long long>(tile.height) * sourceWidth;
+    const int width = constrainedByWidth
+        ? tile.width
+        : static_cast<int>(static_cast<long long>(sourceWidth) *
+                           tile.height / sourceHeight);
+    const int height = constrainedByWidth
+        ? static_cast<int>(static_cast<long long>(sourceHeight) *
+                           tile.width / sourceWidth)
+        : tile.height;
+    return {tile.x + (tile.width - width) / 2,
+            tile.y + (tile.height - height) / 2,
+            width, height};
+}
+
 // Shared Home tile badge geometry. Keep collection icons at the same
 // bottom-right inset and size as Direct Play Home tiles.
 constexpr ArtworkTileRect artworkCategoryBadgeRect(

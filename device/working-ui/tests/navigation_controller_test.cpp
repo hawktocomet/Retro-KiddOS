@@ -3,7 +3,6 @@
 
 #include "../app/NavigationController.hpp"
 #include "../app/MusicBackPolicy.hpp"
-#include "../input/MusicStartGate.hpp"
 
 #include <cstdlib>
 #include <iostream>
@@ -28,8 +27,8 @@ int main() {
     using KiddosApp::MusicBackDestination;
 
     check(KiddosApp::musicBackDestination(Screen::NowPlaying, false) ==
-              MusicBackDestination::Stay,
-          "B leaves Now Playing unchanged");
+              MusicBackDestination::Home,
+          "B exits Now Playing to Home");
     check(KiddosApp::musicBackDestination(Screen::MusicPlaylist, true) ==
               MusicBackDestination::NowPlaying,
           "B in Track Selection returns to Now Playing");
@@ -65,22 +64,6 @@ int main() {
     for (Screen screen : ineligible)
         check(!NavigationController::startMenuEligible(screen),
               "Start menu is blocked from a modal/parent screen");
-
-    KiddosInput::MusicStartGate musicStartGate;
-    const auto pressTime = KiddosInput::MusicStartGate::Clock::now();
-    musicStartGate.request(pressTime);
-    check(!musicStartGate.consumeIfReady(pressTime +
-              KiddosInput::MusicStartGate::kChordGrace -
-              std::chrono::milliseconds(1)),
-          "music Start waits briefly for a Start+Select chord");
-    check(musicStartGate.consumeIfReady(pressTime +
-              KiddosInput::MusicStartGate::kChordGrace),
-          "music Start opens track selection after the chord grace period");
-    musicStartGate.request(pressTime);
-    musicStartGate.cancel();
-    check(!musicStartGate.consumeIfReady(pressTime +
-              KiddosInput::MusicStartGate::kChordGrace),
-          "Start+Select chord cancels track selection");
 
     check(NavigationController::confirmationCommand(
               Screen::Movies, true) == NavigationCommand::LaunchMovie,

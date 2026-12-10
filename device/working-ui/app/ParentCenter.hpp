@@ -7,6 +7,7 @@
 #include "../services/GameProgressStore.hpp"
 #include "../services/GameAssistanceStore.hpp"
 #include "../services/GameVisualStyleStore.hpp"
+#include "../services/GameDisplayProfileStore.hpp"
 
 #include <cstddef>
 #include <filesystem>
@@ -45,6 +46,18 @@ public:
     bool toggleEasyMode();
     bool easyMode() const;
     std::vector<std::string> systemVisualStyleRows() const;
+    bool openGameDisplaySettings();
+    void moveGameDisplayPlatform(int delta);
+    bool selectGameDisplayPlatform();
+    void moveGameDisplaySelection(int delta);
+    bool adjustGameDisplaySetting(int direction);
+    bool gameDisplayEditing() const;
+    int gameDisplayPlatformSelection() const;
+    int gameDisplaySettingSelection() const;
+    const KiddosGames::GameDisplayProfile& gameDisplayProfile() const;
+    const KiddosGames::GameDisplayPlatform* selectedGameDisplayPlatform() const;
+    std::size_t gameDisplayPlatformCount() const;
+    bool backGameDisplayLevel();
 
     bool openDirectItemPicker();
     bool openGameList();
@@ -130,6 +143,7 @@ private:
     KiddosGames::ProgressStore progressStore_;
     KiddosGames::GameAssistanceStore assistanceStore_;
     KiddosGames::GameVisualStyleStore visualStyleStore_;
+    KiddosGames::GameDisplayProfileStore gameDisplayProfileStore_;
     std::filesystem::path progressGamePath_;
     std::filesystem::path progressGameCore_;
     std::string progressGameName_;
@@ -149,6 +163,10 @@ private:
     bool brightnessSettingsReady_ = true;
     int deviceSettingSelection_ = 0;
     int themeIndex_ = 0;
+    int gameDisplayPlatformSelection_ = 0;
+    int gameDisplaySettingSelection_ = 0;
+    bool gameDisplayEditing_ = false;
+    KiddosGames::GameDisplayProfile gameDisplayProfile_{};
 
     bool persistSlots();
     bool persistExperience();

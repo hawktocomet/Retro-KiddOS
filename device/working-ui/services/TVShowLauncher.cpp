@@ -36,11 +36,8 @@ namespace {
 constexpr const char* STATE_DIR = "/storage/.config/kiddos/tv-state";
 constexpr const char* WATCH_DIR = "/storage/.config/kiddos/tv-watch-later";
 constexpr const char* INPUT_NAME = "GO-Super Gamepad";
-constexpr int SELECT_CODE = BTN_TRIGGER_HAPPY1;
-constexpr int START_CODE = BTN_TRIGGER_HAPPY2;
 constexpr int LEFT_SHOULDER = BTN_TL;
 constexpr int RIGHT_SHOULDER = BTN_TR;
-constexpr auto CHORD_WINDOW = std::chrono::milliseconds(1500);
 
 std::string safeId(const std::string& value) {
     static const char hex[] = "0123456789abcdef";
@@ -245,7 +242,8 @@ VideoOverlayMetadata tvOverlayMetadata(const TVShow& show, int episodeIndex) {
 } // namespace
 
 bool launchTVShow(const TVShow& show,
-                  KiddosControl::HardwareControlChannel& controls) {
+                  KiddosControl::HardwareControlChannel& controls,
+                  KiddosInput::SelectHoldMonitor& selectHold) {
     if (show.episodes.empty()) {
         std::fprintf(stderr, "KiddOS: refusing to launch empty TV show: %s\n",
                      show.title.c_str());
@@ -355,17 +353,19 @@ bool launchTVShow(const TVShow& show,
         usleep(50000);
     }
 
-    bool startDown = false;
-    bool selectDown = false;
-    bool chordLatched = false;
-    bool haveFirstChord = false;
-    auto firstChord = std::chrono::steady_clock::time_point{};
     int lastKnownPosition = startIndex;
     bool quitting = false;
     int activePlaylistPosition = startIndex;
     MediaPlaybackControls playbackControls;
 
     while (!quitting) {
+        const auto holdNow = KiddosInput::SelectHoldPolicy::Clock::now();
+        if (selectHold.pollHomeRequest(holdNow)) quitting = true;
+        videoOverlay.setSelectHoldProgress(
+            selectHold.selectDown() && !selectHold.triggered(),
+            selectHold.progressPercent(holdNow),
+            MpvVideoOverlay::Clock::now());
+        if (quitting) break;
         if (reapChild()) break;
 
         const auto now = MpvVideoOverlay::Clock::now();
@@ -380,11 +380,6 @@ bool launchTVShow(const TVShow& show,
 
         KiddosControl::Event controlEvent;
         while (controls.receive(controlEvent)) {
-            if (controlEvent.kind == KiddosControl::EventKind::Home) {
-                quitting = true;
-                std::puts("KiddOS: Home gesture requested TV exit");
-                break;
-            }
             std::string label;
             if (controlEvent.kind == KiddosControl::EventKind::Audio)
                 label = controlEvent.muted ? "MUTED" :
@@ -411,6 +406,11 @@ bool launchTVShow(const TVShow& show,
                 const auto action = playbackControls.handleEvent(
                     event, MediaPlaybackControls::Clock::now());
                 const auto inputNow = MpvVideoOverlay::Clock::now();
+                if (action == MediaPlaybackAction::ExitPlayback) {
+                    quitting = true;
+                    playbackControls.clearHeldSeek();
+                    break;
+                }
                 if (action != MediaPlaybackAction::None)
                     videoOverlay.activity(inputNow, playbackControls.hasHeldSeek());
                 if (ipcReady) {
@@ -432,9 +432,6 @@ bool launchTVShow(const TVShow& show,
                 if (presentationButton.handleEvent(event))
                     videoOverlay.cyclePresentation(inputNow);
 
-                if (event.code == START_CODE) startDown = pressed;
-                if (event.code == SELECT_CODE) selectDown = pressed;
-
                 if (event.code == LEFT_SHOULDER && pressed && ipcReady) {
                     playbackControls.clearHeldSeek();
                     videoOverlay.activity(inputNow, false);
@@ -445,19 +442,7 @@ bool launchTVShow(const TVShow& show,
                     ipcSend(socketPath, R"({"command":["playlist-next"]})");
                 }
 
-                const bool chordDown = startDown && selectDown;
-                if (chordDown && !chordLatched) {
-                    const auto now = std::chrono::steady_clock::now();
-                    if (haveFirstChord && now - firstChord <= CHORD_WINDOW) {
-                        // Let the common shutdown path request MPV quit once.
-                        quitting = true;
-                        playbackControls.clearHeldSeek();
-                    } else {
-                        firstChord = now;
-                        haveFirstChord = true;
-                    }
-                }
-                chordLatched = chordDown;
+                if (quitting) break;
             }
         }
 

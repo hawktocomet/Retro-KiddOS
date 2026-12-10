@@ -5,9 +5,12 @@
 
 #include "../models/Models.hpp"
 #include "../input/HardwareControlChannel.hpp"
+#include "../input/SelectHoldMonitor.hpp"
 
 namespace KiddosServices {
 
-bool launchGame(const Game& game, KiddosControl::HardwareControlChannel& controls);
+bool launchGame(const Game& game,
+                KiddosControl::HardwareControlChannel& controls,
+                KiddosInput::SelectHoldMonitor& selectHold);
 
 } // namespace KiddosServices

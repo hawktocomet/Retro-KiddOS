@@ -9,9 +9,8 @@
 #include "NavigationController.hpp"
 #include "CatalogRefreshController.hpp"
 
-#include "../input/GamepadChordMonitor.hpp"
 #include "../input/HardwareControlChannel.hpp"
-#include "../input/MusicStartGate.hpp"
+#include "../input/SelectHoldMonitor.hpp"
 #include "../navigation/CollectionGrid.hpp"
 #include "../services/HardwareServiceClient.hpp"
 #include "../services/DeviceInfoService.hpp"
@@ -95,7 +94,8 @@ int Application::run() {
     KiddosApp::MusicBrowserController musicBrowserController;
     bool& running = running_;
 
-    KiddosInput::GamepadChordMonitor gamepadChordMonitor;
+    KiddosInput::SelectHoldMonitor selectHoldMonitor;
+    bool suppressInputUntilReleased = false;
     KiddosServices::HardwareServiceClient hardwareService;
     KiddosControl::HardwareControlChannel hardwareControls;
     if (!hardwareControls.open())
@@ -183,37 +183,36 @@ int Application::run() {
                 destination == WifiSettings || destination == WifiPassword ||
                 destination == ConfirmForgetWifi;
         };
-        KiddosInput::MusicStartGate musicStartGate;
         auto lastMusicHeartbeat = std::chrono::steady_clock::now();
         auto lastMusicProgressUpdate = std::chrono::steady_clock::now();
 
         while (running && !launch && !launchMovie && !launchTVShow) {
+            const auto holdNow = KiddosInput::SelectHoldPolicy::Clock::now();
+            const bool selectHomeRequested =
+                selectHoldMonitor.pollHomeRequest(holdNow);
+            if (selectHomeRequested) {
+                navigationController.returnHomeFromSelectHold();
+                suppressInputUntilReleased = true;
+                SDL_FlushEvent(SDL_JOYBUTTONDOWN);
+                SDL_FlushEvent(SDL_JOYBUTTONUP);
+                SDL_FlushEvent(SDL_JOYHATMOTION);
+                ui.hardwareNotice = "HOME";
+                ui.hardwareNoticeUntil = SDL_GetTicks() + 850;
+            } else if (selectHoldMonitor.selectDown() &&
+                       !suppressInputUntilReleased) {
+                ui.hardwareNotice = KiddosInput::selectHoldProgressMessage(
+                    selectHoldMonitor.progressPercent(holdNow));
+                ui.hardwareNoticeUntil = SDL_GetTicks() + 120;
+            } else if (ui.hardwareNotice.rfind("HOLD SELECT FOR HOME", 0) == 0) {
+                ui.hardwareNotice.clear();
+            }
+            if (suppressInputUntilReleased &&
+                !selectHoldMonitor.anyButtonDown())
+                suppressInputUntilReleased = false;
+
             KiddosControl::Event controlEvent;
             while (hardwareControls.receive(controlEvent)) {
-                if (controlEvent.kind == KiddosControl::EventKind::Home) {
-                    const bool protectedScreen =
-                        screen == PinEntry || screen == ParentCenter ||
-                        screen == ParentSlots || screen == ParentLibrary ||
-                        screen == ParentItemList || screen == ParentContentOrder ||
-                        screen == ParentSystemVisualStyles ||
-                        screen == ParentAudio || screen == ParentGameProgress ||
-                        screen == ParentGameAssistance ||
-                        screen == ConfirmGameProgressReset ||
-                        screen == ParentAppearance || screen == ParentDeviceInfo ||
-                        screen == WifiSettings || screen == WifiPassword ||
-                        screen == ConfirmForgetWifi || screen == ConfirmShutdown;
-                    if (protectedScreen) {
-                        ui.hardwareNotice = "USE B TO LEAVE PARENT SETTINGS";
-                        ui.hardwareNoticeUntil = SDL_GetTicks() + 1600;
-                    } else {
-                        if (screen == NowPlaying || screen == MusicPlaylist)
-                            musicPlaybackController.stopAndRemember(ui);
-                        screen = Home;
-                        ui.hardwareNotice = "HOME";
-                        ui.hardwareNoticeUntil = SDL_GetTicks() + 1000;
-                    }
-                } else if (controlEvent.kind ==
-                           KiddosControl::EventKind::Brightness) {
+                if (controlEvent.kind == KiddosControl::EventKind::Brightness) {
                     ui.hardwareNotice = "BRIGHTNESS " +
                         std::to_string(controlEvent.value) + "%";
                     ui.hardwareNoticeUntil = SDL_GetTicks() + 1300;
@@ -231,11 +230,8 @@ int Application::run() {
                         musicPocketed && controlEvent.value == 0;
                     musicPocketed = controlEvent.value != 0;
                     if (enteringPocket || leavingPocket) {
-                        gamepadChordMonitor.setPocketLocked(musicPocketed);
-                        musicStartGate.cancel();
-                        // Discard controls queued before either lock edge;
-                        // the chord monitor drains its separate evdev input.
                         SDL_FlushEvent(SDL_JOYBUTTONDOWN);
+                        SDL_FlushEvent(SDL_JOYBUTTONUP);
                         SDL_FlushEvent(SDL_JOYHATMOTION);
                     }
                 }
@@ -249,6 +245,9 @@ int Application::run() {
                 }
 
                 if (event.type == SDL_JOYBUTTONDOWN) {
+                    if (selectHoldMonitor.selectDown() ||
+                        suppressInputUntilReleased)
+                        continue;
                     const bool onMusicScreen =
                         screen == NowPlaying || screen == MusicPlaylist;
                     if (musicPocketed &&
@@ -258,16 +257,12 @@ int Application::run() {
                                                   event.jbutton.button)))
                         continue;
                     const bool wasParentSession = isParentSessionScreen(screen);
+                    const bool wasMusicPlayback =
+                        screen == NowPlaying || screen == MusicPlaylist;
                     if (wasParentSession)
                         parentLastActivity = SDL_GetTicks();
                     const KiddosInput::Action inputAction =
                         KiddosInput::fromJoystickButton(event.jbutton.button);
-                    if (inputAction == KiddosInput::Action::Start &&
-                        screen == NowPlaying) {
-                        musicStartGate.request(
-                            KiddosInput::MusicStartGate::Clock::now());
-                        continue;
-                    }
                     switch (navigationController.handleAction(inputAction)) {
                         case KiddosApp::NavigationCommand::LaunchGame:
                             launch = true;
@@ -284,11 +279,21 @@ int Application::run() {
                         case KiddosApp::NavigationCommand::None:
                             break;
                     }
+                    if (wasMusicPlayback &&
+                        inputAction == KiddosInput::Action::Back &&
+                        screen == Home) {
+                        suppressInputUntilReleased = true;
+                        SDL_FlushEvent(SDL_JOYBUTTONDOWN);
+                        SDL_FlushEvent(SDL_JOYHATMOTION);
+                    }
                     if (!wasParentSession && isParentSessionScreen(screen))
                         parentLastActivity = SDL_GetTicks();
                 }
 
                 if (event.type == SDL_JOYHATMOTION) {
+                    if (selectHoldMonitor.selectDown() ||
+                        suppressInputUntilReleased)
+                        continue;
                     if (!KiddosControl::MusicPocketPolicy::
                             allowsHatMotion(musicPocketed))
                         continue;
@@ -326,24 +331,6 @@ int Application::run() {
                 screen = Home;
                 ui.hardwareNotice = "PARENT CENTER LOCKED AFTER INACTIVITY";
                 ui.hardwareNoticeUntil = SDL_GetTicks() + 2200;
-            }
-
-            // Pocket lock blocks the exit chord; unlocking drains pending
-            // events and requires a fresh post-unlock chord.
-            const bool musicChordExit = gamepadChordMonitor.pollDoubleChord(
-                running && !musicPocketed &&
-                    (screen == NowPlaying || screen == MusicPlaylist));
-            const bool musicChordActivated =
-                gamepadChordMonitor.consumeChordActivation();
-            if (musicChordExit) {
-                musicStartGate.cancel();
-                musicPlaybackController.stopAndRemember(ui);
-                screen = Home;
-            } else if (musicChordActivated || screen != NowPlaying) {
-                musicStartGate.cancel();
-            } else if (musicStartGate.consumeIfReady(
-                           KiddosInput::MusicStartGate::Clock::now())) {
-                navigationController.handleAction(KiddosInput::Action::Start);
             }
 
             // Apply presentation updates after a successful catalog reload.
@@ -481,21 +468,36 @@ int Application::run() {
             selected < static_cast<int>(KiddosServices::games().size()) &&
             KiddosServices::games()[static_cast<std::size_t>(selected)].available) {
             if (!KiddosServices::launchGame(
-                    KiddosServices::games()[selected], hardwareControls))
+                    KiddosServices::games()[selected], hardwareControls,
+                    selectHoldMonitor))
                 SDL_Delay(1500);
             screen = Home;
+            suppressInputUntilReleased = true;
+            SDL_FlushEvent(SDL_JOYBUTTONDOWN);
+            SDL_FlushEvent(SDL_JOYBUTTONUP);
+            SDL_FlushEvent(SDL_JOYHATMOTION);
         }
         if (running && launchTVShow) {
             if (!mediaPlaybackWorkflow.launchTVShow(
-                    mediaBrowser_.tvShows.selectedRow, hardwareControls))
+                    mediaBrowser_.tvShows.selectedRow, hardwareControls,
+                    selectHoldMonitor))
                 SDL_Delay(1500);
             screen = Home;
+            suppressInputUntilReleased = true;
+            SDL_FlushEvent(SDL_JOYBUTTONDOWN);
+            SDL_FlushEvent(SDL_JOYBUTTONUP);
+            SDL_FlushEvent(SDL_JOYHATMOTION);
         }
         if (running && launchMovie) {
             if (!mediaPlaybackWorkflow.launchMovie(
-                    mediaBrowser_.movies.selectedRow, hardwareControls))
+                    mediaBrowser_.movies.selectedRow, hardwareControls,
+                    selectHoldMonitor))
                 SDL_Delay(1500);
             screen = Home;
+            suppressInputUntilReleased = true;
+            SDL_FlushEvent(SDL_JOYBUTTONDOWN);
+            SDL_FlushEvent(SDL_JOYBUTTONUP);
+            SDL_FlushEvent(SDL_JOYHATMOTION);
         }
     }
 

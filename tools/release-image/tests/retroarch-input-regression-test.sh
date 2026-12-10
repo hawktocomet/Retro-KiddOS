@@ -16,6 +16,10 @@ for profile in gb.cfg gbc.cfg; do
     grep -Fxq 'input_remapping_directory = "/storage/.config/kiddos/retroarch/remaps"' "$path"
     grep -Fxq 'input_menu_toggle = "nul"' "$path"
     grep -Fxq 'input_menu_toggle_gamepad_combo = "0"' "$path"
+    for key in input_exit_emulator input_exit_emulator_axis \
+        input_exit_emulator_btn input_exit_emulator_mbtn; do
+        grep -Fxq "$key = \"nul\"" "$path"
+    done
     grep -Fxq 'input_toggle_fast_forward_btn = "nul"' "$path"
     grep -Fxq 'cheat_database_path = "/storage/.config/kiddos/disabled-cheats"' "$path"
     grep -Fxq 'audio_device = "kiddos_guard"' "$path"
@@ -23,6 +27,11 @@ for profile in gb.cfg gbc.cfg; do
     grep -Fxq 'custom_viewport_width = "720"' "$path"
     grep -Fxq 'custom_viewport_height = "720"' "$path"
 done
+
+! grep -R -Fq 'Start+Select' "$ROOT/device/working-ui/services"
+! grep -R -Fq 'START+SEL' "$ROOT/device/working-ui/services"
+! grep -R -Fq 'input_exit_emulator_btn = "13"' \
+    "$ROOT/device/working-ui/retroarch-profiles"
 
 grep -Fq '"GO-Super Gamepad.cfg"' "$BUILDER"
 grep -Fq '"GO-Super Gamepad_SDL.cfg"' "$BUILDER"

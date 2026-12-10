@@ -21,6 +21,7 @@ echo "PASS: checksum planning, full mode, and 24 KB chunk sizing"
 
 grep -Fq 'ControlMaster=auto' "$deploy_helper" || fail "SSH multiplexing is missing"
 grep -Fq 'check_file asset_games_png' "$deploy_helper" || fail "individual asset checksums are missing"
+grep -Fq 'check_file asset_kiddos-home-badge_png' "$deploy_helper" || fail "Home branding badge is not checksummed"
 grep -Fq 'check_file asset_lucide-icons-LICENSE_txt' "$deploy_helper" || fail "Lucide ISC license is not checksummed"
 grep -Fq 'Files skipped by SHA-256:' "$deploy_helper" || fail "skip count is not reported"
 grep -Fq 'Total duration:' "$deploy_helper" || fail "deployment duration is not reported"
@@ -55,6 +56,7 @@ early_unit_hash="$(sha256sum "$source_dir/../../firmware/boot/kiddos-early.servi
         "asset_music_png:$source_dir/assets/cc0-icons/music.png" \
         "asset_tv-shows_png:$source_dir/assets/cc0-icons/tv-shows.png" \
         "asset_retro-kiddos-emblem_png:$source_dir/assets/branding/retro-kiddos-emblem.png" \
+        "asset_kiddos-home-badge_png:$source_dir/assets/branding/kiddos-home-badge.png" \
         "asset_settings_png:$source_dir/assets/tabler-icons/settings.png" \
         "asset_lock_png:$source_dir/assets/tabler-icons/lock.png" \
         "asset_arrows-move_png:$source_dir/assets/tabler-icons/arrows-move.png" \
@@ -104,7 +106,7 @@ output="$(PATH="$tmp/mockbin:$PATH" \
 printf '%s\n' "$output"
 grep -Fq 'No changes detected; KiddOS services were not restarted.' <<< "$output" || fail "no-op plan did not exit cleanly"
 grep -Fq 'Transferred payload bytes: 0' <<< "$output" || fail "no-op plan reported a transfer"
-grep -Fq 'Files skipped by SHA-256: 29' <<< "$output" || fail "no-op plan did not skip all managed files"
+grep -Fq 'Files skipped by SHA-256: 30' <<< "$output" || fail "no-op plan did not skip all managed files"
 [[ ! -e "$tmp/scp.log" ]] || fail "no-op plan unexpectedly used SCP"
 [[ ! -e "$tmp/systemctl.log" ]] || fail "no-op plan unexpectedly restarted a service"
 [[ "$(wc -l < "$tmp/ssh.log")" == 1 ]] || fail "checksum snapshot should use one SSH operation"
@@ -123,7 +125,7 @@ output="$(PATH="$tmp/mockbin:$PATH" \
     bash "$deploy_helper" incremental)"
 printf '%s\n' "$output"
 grep -Fq 'Gambatte remap: preserving device copy (device-specific-remap); not transferring.' <<< "$output" || fail "preservation mode did not report the device remap"
-grep -Fq 'Files skipped by SHA-256: 28' <<< "$output" || fail "preservation mode did not exclude the device remap from source comparison"
+grep -Fq 'Files skipped by SHA-256: 29' <<< "$output" || fail "preservation mode did not exclude the device remap from source comparison"
 [[ ! -e "$tmp/scp.log" ]] || fail "preservation-mode no-op unexpectedly transferred files"
 [[ "$(wc -l < "$tmp/ssh.log")" == 1 ]] || fail "preservation-mode no-op should use only the initial checksum snapshot"
 echo "PASS: device-specific Gambatte remap remains untouched in preservation mode"

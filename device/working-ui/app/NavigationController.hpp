@@ -54,6 +54,7 @@ public:
 
     NavigationCommand handleAction(KiddosInput::Action action);
     void handleHat(std::uint8_t value);
+    void returnHomeFromSelectHold();
 
     static constexpr NavigationCommand confirmationCommand(
         KiddosNavigation::Screen screen,

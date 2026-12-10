@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import stat
 import tempfile
+import tarfile
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "tools/release-image/build-owned-boot.py"
@@ -32,6 +33,7 @@ def storage_default_test() -> None:
         (config / "experience.conf").write_text(
             "KIDDOS_EXPERIENCE_V5\nD 0\nD 0\nD 0\nD 0\n0\n"
         )
+        (config / "home-timezone.conf").write_text("America/New_York\n")
         (config / "audio.conf").write_text("version=1\n")
         (config / "brightness-limit.conf").write_text("version=1\n")
         progress_states = config / "game-progress/states"
@@ -60,6 +62,7 @@ def storage_default_test() -> None:
             shutil.copyfile(ROOT / "device/working-ui/retroarch-profiles" / name,
                             profiles / name)
         (config / "wifi-enabled.conf").chmod(0o600)
+        (config / "home-timezone.conf").chmod(0o600)
         cache = storage / ".cache"
         (cache / "ssh").mkdir(parents=True)
         (cache / "kernel-overlays").mkdir()
@@ -229,6 +232,33 @@ def boot_config_test() -> None:
         raise AssertionError("boot config disabled filesystem integrity checks")
 
 
+def development_source_snapshot_test() -> None:
+    with tempfile.TemporaryDirectory(prefix="kiddos-source-snapshot-") as temporary:
+        root = Path(temporary)
+        tree_hash, archive_hash = BUILDER.write_source_snapshot(root)
+        snapshot = root / "source-snapshot.tar.gz"
+        require(len(tree_hash) == 64 and len(archive_hash) == 64,
+                "development source snapshot hashes are malformed")
+        require(BUILDER.sha256(snapshot) == archive_hash,
+                "development source snapshot archive checksum changed")
+        with tarfile.open(snapshot, "r:gz") as archive:
+            names = set(archive.getnames())
+        require("tools/release-image/system/kiddos-runtime-integrity.py" in names,
+                "development source snapshot omitted the persistent integrity verifier")
+        require("device/working-ui/assets/branding/kiddos-home-badge.png" in names,
+                "development source snapshot omitted the approved Home badge")
+        require("device/working-ui/assets/bezels/kiddos-minimal-bezel.png" in names,
+                "development source snapshot omitted the original gameplay bezel")
+        require("device/working-ui/ui/HomeHeaderLayout.hpp" in names,
+                "development source snapshot omitted the current Home layout")
+        require("device/working-ui/ui/SharedHeader.cpp" in names and
+                "device/working-ui/ui/SharedHeader.hpp" in names,
+                "development source snapshot omitted the shared header")
+        require(not any("Totoro.mp4" in name or "Pokemon" in name
+                        for name in names),
+                "private test media leaked into the development OS source snapshot")
+
+
 def mpv_video_overlay_capability_test() -> None:
     with tempfile.TemporaryDirectory(prefix="kiddos-mpv-capabilities-") as temporary:
         rootfs = Path(temporary)
@@ -271,6 +301,7 @@ def test() -> None:
     retroarch_progress_default_test()
     games_template_test()
     boot_config_test()
+    development_source_snapshot_test()
     mpv_video_overlay_capability_test()
 
     source = SCRIPT.read_text(encoding="utf-8")
@@ -288,6 +319,9 @@ def test() -> None:
             "stock-dependent storage installer remains in the active builder")
     require("STOCK_SYSTEM_PLACEHOLDER" not in source,
             "factory image builder is incomplete")
+    require("--development-intermediate" in source and
+            "source-snapshot.tar.gz" in source,
+            "explicit development-image mode does not preserve its source inputs")
     require('rootfs / "usr/cache/shadow"' in source,
             "obsolete stock user-cache source remains in the final SYSTEM")
 

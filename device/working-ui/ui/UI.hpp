@@ -11,6 +11,7 @@
 
 #include "../screens/ScreenState.hpp"
 #include "ThemePalette.hpp"
+#include "SharedHeader.hpp"
 #include "../screens/MusicTrackListLayout.hpp"
 
 struct Text {
@@ -27,7 +28,9 @@ struct UI {
     SDL_Texture* images[4] = {};
     SDL_Texture* homeArtwork[4] = {};
     SDL_Texture* homeIcons[4] = {};
-    SDL_Texture* brandingEmblem = nullptr;
+    SDL_Texture* homeBrandingBadge = nullptr;
+    SDL_Texture* gameDisplayBezelPreview = nullptr;
+    SDL_Surface* homeBrandingBadgeSource = nullptr;
     SDL_Texture* homeSelectionFrame = nullptr;
     SDL_Texture* controllerMoveIcon = nullptr;
     SDL_Texture* controllerSelectIcon = nullptr;
@@ -36,10 +39,15 @@ struct UI {
     SDL_Texture* tvImages[4] = {};
     SDL_Texture* musicImages[4] = {};
     Text movieLabels[4], tvLabels[4], musicLabels[4];
-    Text collectionHeader;
-    std::string collectionHeaderValue;
-    Text collectionBackHint;
-    std::string collectionBackHintValue;
+    Text headerClockText, headerClockPeriod;
+    Text headerHintLabels[2], headerHintSecondLines[2], headerHintButtons[2];
+    Text headerWifiStateText, headerBatteryPercentText;
+    std::string headerClockValue, headerClockPeriodValue;
+    std::string headerWifiStateValue, headerBatteryPercentValue;
+    std::string headerHintValues[2];
+    int sharedHeaderTheme = -1;
+    int sharedHeaderContext = -1;
+    int headerBatteryColorState = -2;
     std::uint32_t artworkTransitionStarted = 0;
     int artworkTransitionDirection = 0;
     bool homeChooseMode[4] = {};
@@ -86,7 +94,7 @@ struct UI {
     TTF_Font* parentLibraryFont = nullptr;
     TTF_Font* footerFont = nullptr;
 
-    Text heading, subtitle, footer, selectedFooter;
+    Text subtitle, footer, selectedFooter;
     Text selectedTitle, selectedPlatform, actionLabels[2], infoBody;
     Text menuHeading, menuItems[2], menuFooter;
     Text confirmHeading, confirmBody, confirmFooter;
@@ -94,7 +102,6 @@ struct UI {
     Text parentHeading, parentFooter;
     Text wifiHeading, wifiPowerLabel, wifiConnectionLabel;
     Text wifiActionLabel, wifiFooter;
-    Text batteryLabel;
 
     KiddosScreens::MediaBrowserState* mediaBrowser = nullptr;
     KiddosScreens::WifiState wifi;
@@ -110,14 +117,9 @@ void destroyText(Text& text);
 void drawText(SDL_Renderer* renderer, const Text& text, int centerX, int y);
 void drawTextAt(SDL_Renderer* renderer, TTF_Font* font,
                   const std::string& value, int x, int y, SDL_Color color);
-void drawBattery(UI& ui);
 void drawHardwareNotice(UI& ui);
-void drawKiddosHeader(UI& ui, bool showNavigationHints = true);
-void drawCollectionHeader(UI& ui, const char* category,
-                          int firstIndex, int itemCount,
-                          const char* backHint = "B HOME",
-                          bool showNavigationHints = true);
-void drawHomeCollectionHeader(UI& ui);
+void drawSharedHeader(UI& ui, KiddosUI::HeaderContext context);
+void refreshSharedHeaderTheme(UI& ui);
 void beginArtworkPageTransition(UI& ui, int direction);
 int artworkPageOffset(const UI& ui);
 void drawSimplePanel(UI& ui);

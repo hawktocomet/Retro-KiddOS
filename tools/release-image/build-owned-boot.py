@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import fcntl
 import gzip
 import hashlib
@@ -15,6 +16,7 @@ import stat
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import uuid
@@ -60,6 +62,7 @@ BOOT_LABEL = "RETROPIXEL"
 GAMES_LABEL = "GAMES"
 GAMES_GUID = "2d5d765b-f0b0-4b5d-8e49-2dd77c6d5e5f"
 GAME_PROGRESS_STATE_DIR = "/storage/.config/kiddos/game-progress/states"
+INTERMEDIATE_DEVELOPMENT_IMAGE_NAME = "kiddos-intermediate-development-2026-12-09.img"
 DISK_ID = 0xC2D0771B
 
 EXPECTED = {
@@ -172,25 +175,31 @@ def require_tools() -> None:
             raise ValueError(f"{tool} 4.7.5 is required")
 
 
-def validate_inputs() -> None:
+def validate_inputs(*, development_intermediate: bool = False) -> None:
     require_hash(STOCK, "stock")
     require_hash(AIRCRACK, "aircrack")
     require_hash(DTB, "dtb")
-    require_hash(UI, "ui")
+    if development_intermediate:
+        if UI.is_symlink() or not UI.is_file() or not UI.stat().st_mode & stat.S_IXUSR:
+            raise ValueError(f"intermediate-development UI must be an executable file: {UI}")
+        EXPECTED["ui"] = sha256(UI)
+    else:
+        require_hash(UI, "ui")
     require_hash(HARDWARE, "hardware")
-    device_tree = run(
-        ["git", "-C", ROOT, "rev-parse", "HEAD:device"], capture=True
-    ).strip()
-    if device_tree != EXPECTED_DEVICE_TREE:
-        raise ValueError(
-            "handheld application source tree differs from the pinned stabilization build"
+    if not development_intermediate:
+        device_tree = run(
+            ["git", "-C", ROOT, "rev-parse", "HEAD:device"], capture=True
+        ).strip()
+        if device_tree != EXPECTED_DEVICE_TREE:
+            raise ValueError(
+                "handheld application source tree differs from the pinned stabilization build"
+            )
+        result = subprocess.run(
+            ["git", "-C", str(ROOT), "diff", "--quiet", "HEAD", "--", "device"],
+            check=False,
         )
-    result = subprocess.run(
-        ["git", "-C", str(ROOT), "diff", "--quiet", "HEAD", "--", "device"],
-        check=False,
-    )
-    if result.returncode != 0:
-        raise ValueError("handheld application has uncommitted source changes")
+        if result.returncode != 0:
+            raise ValueError("handheld application has uncommitted source changes")
     if run(["modinfo", "-F", "vermagic", AIRCRACK], capture=True).strip() != \
             f"{KERNEL_RELEASE} SMP mod_unload aarch64":
         raise ValueError("Aircrack module vermagic is incompatible with the stock kernel")
@@ -399,10 +408,21 @@ def validate_effective_gb_presentation(storage: Path) -> None:
     launcher = (ROOT / "device/working-ui/services/GameLauncher.cpp").read_text(
         encoding="utf-8"
     )
-    if ('"--config", CONFIG' not in launcher or
-            '"--appendconfig", runtimeProfile.c_str()' not in launcher or
-            '"--set-shader", HANDHELD_SHADER' not in launcher):
-        raise ValueError("GB/GBC launch no longer applies its effective config and LCD preset")
+    launch_arguments = (
+        ROOT / "device/working-ui/services/RetroArchLaunchArguments.hpp"
+    ).read_text(encoding="utf-8")
+    launch_test = (
+        ROOT / "device/working-ui/tests/game_launch_profile_test.cpp"
+    ).read_text(encoding="utf-8")
+    if ("execv(RETROARCH, launchArgv.data())" not in launcher or
+            'GameDisplayProfileStore::shaderPath(display.effect)' not in launcher or
+            '"--config", configPath' not in launch_arguments or
+            '"--appendconfig", runtimeProfilePath' not in launch_arguments or
+            "if (!shaderPath.empty())" not in launch_arguments or
+            'arguments.emplace_back("--set-shader")' not in launch_arguments or
+            "expectedCleanArguments" not in launch_test or
+            "expectedShaderArguments" not in launch_test):
+        raise ValueError("game launch no longer applies its effective config and selected shader preset")
 
 
 def create_games_tree(rootfs: Path, storage: Path, games: Path,
@@ -443,6 +463,8 @@ def create_games_tree(rootfs: Path, storage: Path, games: Path,
         asset_root / "cc0-icons/music.png",
         asset_root / "cc0-icons/tv-shows.png",
         asset_root / "branding/retro-kiddos-emblem.png",
+        asset_root / "branding/kiddos-home-badge.png",
+        asset_root / "bezels/kiddos-minimal-bezel.png",
         asset_root / "tabler-icons/settings.png",
         asset_root / "tabler-icons/lock.png",
         asset_root / "tabler-icons/arrows-move.png",
@@ -496,6 +518,8 @@ def create_games_tree(rootfs: Path, storage: Path, games: Path,
         ("alsa-output.conf", ROOT / "device/working-ui/alsa-output.conf"),
     ):
         install(source, config / name, 0o644)
+    install(ROOT / "device/working-ui/defaults/home-timezone.conf",
+            config / "home-timezone.conf", 0o600)
     (config / "wifi-enabled.conf").write_text("wifi-enabled=0\n", encoding="ascii")
     (config / "slots.conf").write_text(
         "KIDDOS_SLOTS_V1\n" + '""\n' * 16, encoding="utf-8"
@@ -510,7 +534,7 @@ def create_games_tree(rootfs: Path, storage: Path, games: Path,
         "version=1\nmaximum=100\n", encoding="ascii"
     )
     for name in ("wifi-enabled.conf", "slots.conf", "experience.conf", "audio.conf",
-                 "brightness-limit.conf"):
+                 "brightness-limit.conf", "home-timezone.conf"):
         (config / name).chmod(0o600)
     config.chmod(0o700)
 
@@ -1505,7 +1529,8 @@ def verify_storage_defaults(storage: Path) -> None:
     required = (
         ".config/kiddos/wifi-enabled.conf", ".config/kiddos/slots.conf",
         ".config/kiddos/experience.conf", ".config/kiddos/audio.conf",
-        ".config/kiddos/brightness-limit.conf", ".cache/shadow",
+        ".config/kiddos/brightness-limit.conf",
+        ".config/kiddos/home-timezone.conf", ".cache/shadow",
         ".cache/ssh", ".cache/kernel-overlays", ".config/rpp-wireless-persist/desired",
         ".config/kiddos/game-progress/states", ".kiddos-diagnostics",
     )
@@ -1519,6 +1544,11 @@ def verify_storage_defaults(storage: Path) -> None:
     if (storage / ".config/kiddos/experience.conf").read_text() != \
             "KIDDOS_EXPERIENCE_V5\nD 0\nD 0\nD 0\nD 0\n0\n":
         raise ValueError("factory experience defaults differ from the product data contract")
+    if (storage / ".config/kiddos/home-timezone.conf").read_text() != \
+            "America/New_York\n":
+        raise ValueError("factory Home timezone is not America/New_York")
+    if not (storage / ".config/kiddos/home-timezone.conf").stat().st_mode & stat.S_IRUSR:
+        raise ValueError("factory Home timezone is not readable by root")
     retroarch = storage / ".config/retroarch/retroarch.cfg"
     if not retroarch.is_file():
         raise ValueError("factory RetroArch configuration is missing from STORAGE")
@@ -1559,7 +1589,9 @@ def verify_runtime_inventory(games: Path, inventory: dict[str, object]) -> None:
             raise ValueError(f"accepted executable hash mismatch: {relative}")
     for relative in (".kiddos-ui-assets/games.png", ".kiddos-ui-assets/music.png",
                      ".kiddos-ui-assets/movies.png", ".kiddos-ui-assets/tv-shows.png",
-                     ".kiddos-ui-assets/retro-kiddos-emblem.png"):
+                     ".kiddos-ui-assets/retro-kiddos-emblem.png",
+                     ".kiddos-ui-assets/kiddos-home-badge.png",
+                     ".kiddos-ui-assets/kiddos-minimal-bezel.png"):
         if not (games / relative).is_file():
             raise ValueError(f"mandatory KiddOS UI asset is missing: {relative}")
     if not (games / ".kiddos/cheat-data/LICENSE").is_file():
@@ -1584,6 +1616,7 @@ def validate_assembled_storage(image: Path, build: Path) -> None:
         "/.config/kiddos/slots.conf": "KIDDOS_SLOTS_V1\n" + '""\n' * 16,
         "/.config/kiddos/experience.conf":
             "KIDDOS_EXPERIENCE_V5\nD 0\nD 0\nD 0\nD 0\n0\n",
+        "/.config/kiddos/home-timezone.conf": "America/New_York\n",
         "/.config/rpp-wireless-persist/desired": "aircrack\n",
     }
     for path, expected in checks.items():
@@ -1741,6 +1774,12 @@ def build_runtime_inventory_test(rootfs: Path, scratch: Path) -> None:
         "KIDDOS_RUNTIME_MANIFEST": str(manifest),
         "KIDDOS_BOOT_DIAGNOSTICS": "/bin/true",
     })
+    features = run(
+        ["python3", SCRIPT_DIR / "system/kiddos-runtime-integrity.py", "--features"],
+        env=env, capture=True,
+    ).strip()
+    if features != "authorized-runtime-updates-v1":
+        raise ValueError("packaged runtime verifier lacks persistent update support")
     run(["python3", SCRIPT_DIR / "system/kiddos-runtime-integrity.py"], env=env)
     entries = json.loads(manifest.read_text(encoding="utf-8"))["files"]
     victim = live / entries[0]["path"]
@@ -1748,13 +1787,18 @@ def build_runtime_inventory_test(rootfs: Path, scratch: Path) -> None:
     run(["python3", SCRIPT_DIR / "system/kiddos-runtime-integrity.py"], env=env)
     if sha256(victim) != entries[0]["sha256"]:
         raise ValueError("runtime repair did not restore the test file")
+    run(["python3", SCRIPT_DIR / "tests/runtime-integrity-updates-test.py"],
+        env=env)
 
 
 def write_manifest(out: Path, image: Path, compressed: Path,
                    games_template: Path,
                    hashes: dict[str, str], inventory: dict[str, object],
                    scratch: Path, source_commit: str | None = None,
-                   validation_commit: str | None = None) -> None:
+                   validation_commit: str | None = None,
+                   development_intermediate: bool = False,
+                   source_tree_hash: str | None = None,
+                   source_snapshot_hash: str | None = None) -> None:
     current_commit = run(["git", "-C", ROOT, "rev-parse", "HEAD"], capture=True).strip()
     source_commit = source_commit or current_commit
     validation_commit = validation_commit or current_commit
@@ -1767,7 +1811,9 @@ def write_manifest(out: Path, image: Path, compressed: Path,
         "boot_logo_bmp": sha256(out / "branding/kiddos-boot-logo-720.bmp"),
     }
     lines = [
-        "product=KiddOS-owned-boot 2026-12-07",
+        ("product=KiddOS-intermediate-development 2026-12-09"
+         if development_intermediate else "product=KiddOS-owned-boot 2026-12-07"),
+        f"image_variant={'intermediate-development' if development_intermediate else 'release'}",
         f"branch={branch}",
         f"commit={source_commit}",
         f"validation_commit={validation_commit}",
@@ -1797,7 +1843,7 @@ def write_manifest(out: Path, image: Path, compressed: Path,
         f"linux_dtb_sha256={hashes['dtb']}",
         f"aircrack_module_sha256={hashes['aircrack']}",
         f"accepted_ui_sha256={hashes['ui']}",
-        f"device_source_tree={EXPECTED_DEVICE_TREE}",
+        f"device_source_tree={'working-tree-snapshot' if development_intermediate else EXPECTED_DEVICE_TREE}",
         f"accepted_hardware_sha256={hashes['hardware']}",
         f"runtime_inventory_files={len(inventory['files'])}",
         "factory_wifi=disabled",
@@ -1821,14 +1867,91 @@ def write_manifest(out: Path, image: Path, compressed: Path,
         "device_bootability=not-tested",
         "physical_acceptance=pending-owner",
     ]
+    if development_intermediate:
+        lines.extend((
+            "private_development_media_in_image=included:false",
+            "development_content_seed=separate-private-provisioning-package",
+            "source_snapshot=source-snapshot.tar.gz",
+            f"source_snapshot_sha256={source_snapshot_hash}",
+            f"working_tree_source_sha256={source_tree_hash}",
+        ))
     lines.extend(f"input_{name}_sha256={digest}" for name, digest in input_hashes.items())
     (out / "manifest.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def build(output_arg: Path) -> None:
+def source_snapshot_entries() -> list[Path]:
+    roots = (ROOT / "device", ROOT / "firmware/branding",
+             ROOT / "tools/release-image")
+    entries: list[Path] = []
+    ignored_directories = {".git", "__pycache__", "build"}
+    for root in roots:
+        if not root.is_dir() or root.is_symlink():
+            raise ValueError(f"source snapshot root is missing or unsafe: {root}")
+        entries.append(root)
+        for current, directories, filenames in os.walk(root, followlinks=False):
+            current_path = Path(current)
+            directories[:] = sorted(
+                name for name in directories if name not in ignored_directories
+            )
+            for name in sorted(directories):
+                entries.append(current_path / name)
+            for name in sorted(filenames):
+                if name.endswith((".pyc", ".pyo")):
+                    continue
+                entries.append(current_path / name)
+    return sorted(set(entries), key=lambda path: path.relative_to(ROOT).as_posix())
+
+
+def source_tree_digest(entries: list[Path] | None = None) -> str:
+    digest = hashlib.sha256()
+    for path in entries or source_snapshot_entries():
+        relative = path.relative_to(ROOT).as_posix()
+        info = path.lstat()
+        digest.update(relative.encode("utf-8") + b"\0")
+        digest.update(f"{stat.S_IMODE(info.st_mode):04o}\0".encode("ascii"))
+        if stat.S_ISLNK(info.st_mode):
+            digest.update(b"link\0" + os.readlink(path).encode("utf-8"))
+        elif stat.S_ISREG(info.st_mode):
+            digest.update(b"file\0")
+            with path.open("rb") as stream:
+                for block in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(block)
+        elif stat.S_ISDIR(info.st_mode):
+            digest.update(b"directory\0")
+        else:
+            raise ValueError(f"unsupported source snapshot file type: {path}")
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def write_source_snapshot(output: Path) -> tuple[str, str]:
+    entries = source_snapshot_entries()
+    tree_hash = source_tree_digest(entries)
+    snapshot = output / "source-snapshot.tar.gz"
+    with snapshot.open("wb") as raw:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=raw,
+                           mtime=SOURCE_DATE_EPOCH) as compressed:
+            with tarfile.open(fileobj=compressed, mode="w") as archive:
+                for path in entries:
+                    relative = path.relative_to(ROOT).as_posix()
+                    info = archive.gettarinfo(str(path), arcname=relative)
+                    info.uid = 0
+                    info.gid = 0
+                    info.uname = ""
+                    info.gname = ""
+                    info.mtime = SOURCE_DATE_EPOCH
+                    if info.isfile():
+                        with path.open("rb") as stream:
+                            archive.addfile(info, stream)
+                    else:
+                        archive.addfile(info)
+    return tree_hash, sha256(snapshot)
+
+
+def build(output_arg: Path, *, development_intermediate: bool = False) -> None:
     geometry_check()
     require_tools()
-    validate_inputs()
+    validate_inputs(development_intermediate=development_intermediate)
     output_arg = output_arg.resolve()
     if output_arg.exists() or output_arg.is_symlink():
         raise ValueError(f"refusing to reuse output directory: {output_arg}")
@@ -1879,7 +2002,10 @@ def build(output_arg: Path) -> None:
                     stock_system = build_dir / "SYSTEM.stock.squashfs"
                     stock_kernel = build_dir / "KERNEL.stock"
                     kernel = build_dir / "KERNEL.kiddos"
-                    image = out / "kiddos-owned-boot-2026-12-07.img"
+                    image = out / (
+                        INTERMEDIATE_DEVELOPMENT_IMAGE_NAME
+                        if development_intermediate else "kiddos-owned-boot-2026-12-07.img"
+                    )
                     compressed_image = Path(str(image) + ".gz")
                     games_template = out / "GAMES.template.exfat"
                     branding = out / "branding"
@@ -2109,13 +2235,39 @@ def build(output_arg: Path) -> None:
                         raise ValueError(f"compressed image failed full decompression verification: {stderr[:400]!r}")
                     hashes["compressed"] = sha256(compressed_image)
                     hashes["games_template"] = sha256(games_template)
+                    source_tree_hash = None
+                    source_snapshot_hash = None
+                    if development_intermediate:
+                        inputs = out / "inputs"
+                        inputs.mkdir()
+                        ui_snapshot = inputs / "accepted-kiddos-ui"
+                        shutil.copyfile(UI, ui_snapshot)
+                        ui_snapshot.chmod(0o755)
+                        if sha256(ui_snapshot) != hashes["ui"]:
+                            raise ValueError("preserved development UI input checksum changed")
+                        source_tree_hash, source_snapshot_hash = write_source_snapshot(out)
+                        hashes["development_ui_input"] = sha256(ui_snapshot)
+                        hashes["source_snapshot"] = source_snapshot_hash
                     write_manifest(out, image, compressed_image, games_template,
-                                   hashes, inventory, scratch)
+                                   hashes, inventory, scratch,
+                                   development_intermediate=development_intermediate,
+                                   source_tree_hash=source_tree_hash,
+                                   source_snapshot_hash=source_snapshot_hash)
                     checksum = out / "SHA256SUMS"
+                    checksum_entries = [
+                        (hashes["image"], image.name),
+                        (hashes["compressed"], compressed_image.name),
+                        (hashes["games_template"], games_template.name),
+                    ]
+                    if development_intermediate:
+                        checksum_entries.extend((
+                            (hashes["development_ui_input"],
+                             "inputs/accepted-kiddos-ui"),
+                            (hashes["source_snapshot"], "source-snapshot.tar.gz"),
+                        ))
                     checksum.write_text(
-                        f"{hashes['image']}  {image.name}\n"
-                        f"{hashes['compressed']}  {compressed_image.name}\n"
-                        f"{hashes['games_template']}  {games_template.name}\n",
+                        "".join(f"{digest}  {name}\n"
+                                for digest, name in checksum_entries),
                         encoding="ascii",
                     )
                     print("Factory image build and full read-back validation completed.")
@@ -2139,11 +2291,18 @@ def build(output_arg: Path) -> None:
 
 
 def main() -> int:
-    if len(sys.argv) != 2:
-        print(f"usage: {Path(sys.argv[0]).name} OUTPUT_DIRECTORY", file=sys.stderr)
-        return 2
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--development-intermediate", action="store_true",
+                        help="build a separate content-free development image from the current worktree")
+    parser.add_argument("--ui-binary", type=Path,
+                        help="AArch64 KiddOS UI executable input for this build")
+    args = parser.parse_args()
+    global UI
+    if args.ui_binary is not None:
+        UI = args.ui_binary.resolve()
     try:
-        build(Path(sys.argv[1]))
+        build(args.output, development_intermediate=args.development_intermediate)
         return 0
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"factory image build failed: {error}", file=sys.stderr)

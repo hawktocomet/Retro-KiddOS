@@ -67,29 +67,23 @@ void drawArtworkTileSurface(SDL_Renderer* renderer,
                             SDL_Color tileColor) {
     if (!renderer || tile.width <= 0 || tile.height <= 0) return;
     const SDL_Rect target = toSDLRect(tile);
-    SDL_SetRenderDrawColor(renderer, tileColor.r,
-        tileColor.g, tileColor.b, tileColor.a);
-    SDL_RenderFillRect(renderer, &target);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    drawArtworkRoundedFill(renderer, target, tileColor, 16);
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
 
     int sourceWidth = 0;
     int sourceHeight = 0;
     if (artwork && SDL_QueryTexture(artwork, nullptr, nullptr,
             &sourceWidth, &sourceHeight) == 0 &&
         sourceWidth > 0 && sourceHeight > 0) {
-        SDL_Rect source{0, 0, sourceWidth, sourceHeight};
-        const float targetRatio =
-            static_cast<float>(tile.width) / tile.height;
-        const float sourceRatio =
-            static_cast<float>(sourceWidth) / sourceHeight;
-        if (sourceRatio > targetRatio) {
-            source.w = static_cast<int>(sourceHeight * targetRatio);
-            source.x = (sourceWidth - source.w) / 2;
-        } else {
-            source.h = static_cast<int>(sourceWidth / targetRatio);
-            source.y = (sourceHeight - source.h) / 2;
-        }
-        SDL_RenderCopy(renderer, artwork, &source, &target);
+        const ArtworkTileRect contained = artworkContainRect(
+            tile, sourceWidth, sourceHeight);
+        const SDL_Rect destination = toSDLRect(contained);
+        SDL_RenderCopy(renderer, artwork, nullptr, &destination);
     }
+    // Preserve the requested complement background outside contained art and
+    // at the tile's rounded corners. This keeps portrait and square covers
+    // undistorted while retaining the established card geometry.
     maskRoundedCorners(renderer, target, 16, cornerColor);
 }
 

@@ -5,7 +5,10 @@
 
 #include "../models/Models.hpp"
 #include "../input/HardwareControlChannel.hpp"
+#include "../input/SelectHoldMonitor.hpp"
 
 namespace KiddosServices {
-bool launchTVShow(const TVShow& show, KiddosControl::HardwareControlChannel& controls);
+bool launchTVShow(const TVShow& show,
+                  KiddosControl::HardwareControlChannel& controls,
+                  KiddosInput::SelectHoldMonitor& selectHold);
 } // namespace KiddosServices

@@ -32,7 +32,7 @@ static void drawWifiRoundedRect(SDL_Renderer* r, const SDL_Rect& rect,
 void drawWifiSettings(UI& ui) {
     SDL_Renderer* r = ui.renderer;
     drawSimplePanel(ui);
-    drawKiddosHeader(ui);
+    drawSharedHeader(ui, KiddosUI::HeaderContext::WifiSettings);
     drawText(r, ui.wifiHeading, 360, 112);
     drawText(r, ui.wifiConnectionLabel, 360, 165);
 
@@ -189,6 +189,7 @@ bool activateWifiKeyboardKey(UI& ui) {
 void drawWifiPassword(UI& ui) {
     SDL_Renderer* r = ui.renderer;
     drawSimplePanel(ui);
+    drawSharedHeader(ui, KiddosUI::HeaderContext::WifiPassword);
 
     auto centered = [&](TTF_Font* font, const std::string& value,
                         int y, SDL_Color color) {
@@ -203,10 +204,10 @@ void drawWifiPassword(UI& ui) {
     const SDL_Color selected = ui.palette.selection;
     const SDL_Color fill = ui.palette.panel;
 
-    centered(ui.headingFont, "WI-FI PASSWORD", 82, white);
+    centered(ui.headingFont, "WI-FI PASSWORD", 98, white);
     std::string masked(ui.wifi.password.size(), '*');
     centered(ui.headingFont,
-             masked.empty() ? "(ENTER PASSWORD)" : masked, 137, white);
+             masked.empty() ? "(ENTER PASSWORD)" : masked, 148, white);
 
     const auto rows = wifiKeyboardRows(ui);
     for (size_t row = 0; row < rows.size(); ++row) {
@@ -247,7 +248,6 @@ void drawWifiPassword(UI& ui) {
     centered(ui.footerFont,
         "D-PAD MOVE   A SELECT   B DELETE/BACK   START CONNECT",
         555, muted);
-    drawBattery(ui);
     drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }
@@ -255,7 +255,7 @@ void drawWifiPassword(UI& ui) {
 void drawWifiForgetConfirm(UI& ui) {
     SDL_Renderer* r = ui.renderer;
     drawSimplePanel(ui);
-    drawKiddosHeader(ui);
+    drawSharedHeader(ui, KiddosUI::HeaderContext::ForgetWifi);
     const int index = ui.wifi.selectedRow - 2;
     const bool valid = index >= 0 &&
         index < static_cast<int>(ui.wifi.networks.size());

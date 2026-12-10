@@ -3,5 +3,7 @@ set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
-OUTPUT="${1:-$ROOT/build/factory-release/20261207-kiddos-owned-boot}"
-exec python3 "$SCRIPT_DIR/build-owned-boot.py" "$OUTPUT"
+if [[ $# -eq 0 ]]; then
+    set -- "$ROOT/build/factory-release/20261207-kiddos-owned-boot"
+fi
+exec python3 "$SCRIPT_DIR/build-owned-boot.py" "$@"

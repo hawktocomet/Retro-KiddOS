@@ -31,6 +31,8 @@ REQUIRED_GAMES_RUNTIME_FILES = (
     ".kiddos-ui-assets/movies.png",
     ".kiddos-ui-assets/music.png",
     ".kiddos-ui-assets/tv-shows.png",
+    ".kiddos-ui-assets/kiddos-home-badge.png",
+    ".kiddos-ui-assets/kiddos-minimal-bezel.png",
 )
 
 SLOT_ITEMS = (
@@ -39,6 +41,7 @@ SLOT_ITEMS = (
     "music/Yoshis Island",
     "tvshows/Pokemon Master Journeys/Season 01",
 )
+HOME_TIMEZONE_SOURCE = REPOSITORY / "device/working-ui/defaults/home-timezone.conf"
 
 
 def sha256(path: Path) -> str:
@@ -200,11 +203,16 @@ def build_package(
             encoding="ascii",
         )
         os.chmod(experience, 0o600)
+        home_timezone = config / "home-timezone.conf"
+        copy_file(HOME_TIMEZONE_SOURCE, home_timezone, "Home timezone configuration")
+        os.chmod(home_timezone, 0o600)
         configuration_files = [
             {"path": "development-STORAGE/.config/kiddos/slots.conf",
              "sha256": sha256(slots)},
             {"path": "development-STORAGE/.config/kiddos/experience.conf",
              "sha256": sha256(experience)},
+            {"path": "development-STORAGE/.config/kiddos/home-timezone.conf",
+             "sha256": sha256(home_timezone)},
         ]
 
         manifest: dict[str, object] = {
@@ -243,10 +251,10 @@ def build_package(
         readme.write_text(
             "KiddOS private development provisioning package\n\n"
             "The OS payload is not duplicated here. Provision a disposable test "
-            "card with the exact release image recorded in development-manifest.json. "
-            "That release supplies the required GAMES runtime files listed in the "
+            "card with the exact content-free base image recorded in development-manifest.json. "
+            "That image supplies the required GAMES runtime files listed in the "
             "manifest. Copy the contents of development-GAMES to the GAMES partition "
-            "root and the two seed files from development-STORAGE/.config/kiddos "
+            "root and the three seed files from development-STORAGE/.config/kiddos "
             "to the matching STORAGE configuration directory.\n\n"
             "This package contains private test ROM and copyrighted sample media. "
             "Keep it in Build-Workspace and out of Git and public release artifacts.\n",
