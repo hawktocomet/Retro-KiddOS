@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "../services/GameAssistanceStore.hpp"
+#include "../services/GameAssistanceCatalogTrust.hpp"
 
 #include <algorithm>
 #include <cassert>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <set>
 #include <string>
 #include <vector>
 #include <unistd.h>
@@ -28,6 +31,8 @@ int main(int argc, char** argv) {
     }
     assert(KiddosGames::GameAssistanceStore::md5File(sample) ==
            "900150983cd24fb0d6963f7d28e17f72");
+    assert(KiddosGames::GameAssistanceStore::sha1File(sample) ==
+           "a9993e364706816aba3e25717850c26c9cd0d89d");
 
     std::vector<KiddosGames::CheatOption> cheats;
     const auto fixtureCht = root / "data" / "Fixture.cht";
@@ -76,6 +81,17 @@ int main(int argc, char** argv) {
             return cheat.description == "Infinite lives";
         });
     assert(infiniteLives != bubbleBobbleCheats.end());
+
+    std::vector<KiddosGames::CheatOption> noPlaceholderCheats;
+    assert(!KiddosGames::GameAssistanceStore::parseCheatText(
+        "cheats = 1\ncheat0_desc = \"Energy modifier\"\n"
+        "cheat0_code = \"0D81:??\"\n", noPlaceholderCheats));
+    assert(KiddosGames::GameAssistanceStore::parseCheatText(
+        "cheats = 2\ncheat0_desc = \"Energy modifier\"\n"
+        "cheat0_code = \"0D81:??\"\ncheat1_desc = \"Infinite lives\"\n"
+        "cheat1_code = \"0100FF\"\n", noPlaceholderCheats));
+    assert(noPlaceholderCheats.size() == 1);
+    assert(noPlaceholderCheats.front().description == "Infinite lives");
 
     const std::vector<std::filesystem::path> bundledCheats = {
         "Nintendo - Game Boy/Bubble Bobble (USA, Europe).cht",
@@ -137,10 +153,16 @@ int main(int argc, char** argv) {
 
     const std::string fixtureMd5 =
         "900150983cd24fb0d6963f7d28e17f72";
+    KiddosGames::CheatCatalogEntry fixtureEntry(
+        "Fixture Game (USA)", "gb", fixtureMd5, "Gambatte",
+        "gambatte_libretro.so", "Fixture.cht");
+    fixtureEntry.romSize = 3;
+    fixtureEntry.romSha1 = "a9993e364706816aba3e25717850c26c9cd0d89d";
+    fixtureEntry.cheatSha256 =
+        "2aa26626b545d15efeb0c4dfc0acf40cf447ae2315cec3d4717265d564df2080";
     KiddosGames::GameAssistanceStore store(
         root / "config", root / "data", root / "roms",
-        {{"Fixture Game (USA)", "gb", fixtureMd5, "Gambatte",
-          "gambatte_libretro.so", "Fixture.cht"}});
+        {fixtureEntry});
     assert(!store.easyMode());
     KiddosGames::AssistanceGame fixture;
     assert(store.gameForRom(sample, fixture));
@@ -228,8 +250,7 @@ int main(int argc, char** argv) {
 
         KiddosGames::GameAssistanceStore restartedStore(
             root / "config", root / "data", root / "roms",
-            {{"Fixture Game (USA)", "gb", fixtureMd5, "Gambatte",
-              "gambatte_libretro.so", "Fixture.cht"}});
+            {fixtureEntry});
         assert(restartedStore.easyMode() == masterOn);
         KiddosGames::AssistanceGame restartedGame;
         assert(restartedStore.gameForRom(sample, restartedGame));
@@ -262,7 +283,101 @@ int main(int argc, char** argv) {
         KiddosGames::AssistanceFilter::Enabled).empty());
     KiddosGames::GameAssistanceStore defaultStore(
         root / "default-config", source, root / "roms");
+    assert(defaultStore.catalogReady());
     assert(defaultStore.cheatsForRom(sameBytesOtherGame).empty());
+
+    const auto bundle = source /
+        KiddosGames::GameAssistanceCatalogTrust::kCatalogDirectory;
+    std::ifstream catalog(bundle / "catalog.tsv");
+    std::ifstream blob(bundle / "cheats.bin", std::ios::binary);
+    assert(catalog && blob);
+    std::string line;
+    assert(std::getline(catalog, line) &&
+           line == "KIDDOS_GAME_ASSISTANCE_CATALOG_V1");
+    while (std::getline(catalog, line) && line.rfind("# columns:", 0) != 0) {}
+    std::size_t parsedCatalogRecords = 0;
+    const std::map<std::string,
+        std::vector<std::pair<std::string, std::string>>> acceptanceCodes = {
+        {"569881bea21cf5fd542ff3dfc40e1626c6748ceb",
+         {{"Infinite lives", "C98-20F-7F6"}}},
+        {"64ccb3b41715080a9aa13970678aa9047fc7a9fd",
+         {{"Unlimited Lives/Misses", "010082C1"}}},
+        {"3aa4d46cbbf152e440942acd5f5d37ddc7b05e1d",
+         {{"Enabler Code", "0000AB64+000A+1000026E+0007"},
+          {"Infinite Money", "82004090+FFFF"}}},
+        {"7a8c79b269c32da77befd455797864136a39e7fb",
+         {{"Infinite lives", "SLKKAOVS"}}},
+        {"462ce5dc82a5411a3698904ea9bab993850a2175",
+         {{"Infinite lives", "DDCE-1D6B"}}},
+        {"7721e302555f16e3242ad4a47ed87a1de1882122",
+         {{"MASTER CODE--MUST BE ENTERED", "AJBT-AA5R"},
+          {"Always have 999 vitality (infinite vitality)", "AM2T-AA4N"}}},
+        {"3e3e625852ac4997d3e3739e59c16e9a74f40f19",
+         {{"Infinite Time", "0D19:01"}}},
+    };
+    std::set<std::string> foundAcceptanceCodes;
+    while (std::getline(catalog, line)) {
+        if (line.empty() || line.front() == '#') continue;
+        std::vector<std::string> fields;
+        std::size_t begin = 0;
+        while (true) {
+            const auto end = line.find('\t', begin);
+            fields.push_back(line.substr(begin,
+                end == std::string::npos ? std::string::npos : end - begin));
+            if (end == std::string::npos) break;
+            begin = end + 1;
+        }
+        assert(fields.size() == 11);
+        const auto offset = static_cast<std::streamoff>(std::stoull(fields[7]));
+        const auto length = static_cast<std::size_t>(std::stoull(fields[8]));
+        assert(length > 0 && length < 8U * 1024U * 1024U);
+        blob.clear();
+        blob.seekg(offset, std::ios::beg);
+        std::string text(length, '\0');
+        blob.read(text.data(), static_cast<std::streamsize>(text.size()));
+        assert(blob && static_cast<std::size_t>(blob.gcount()) == text.size());
+        std::vector<KiddosGames::CheatOption> parsed;
+        assert(KiddosGames::GameAssistanceStore::parseCheatText(text, parsed));
+        assert(fields[0] != "ngp");
+        const auto required = acceptanceCodes.find(fields[3]);
+        if (required != acceptanceCodes.end()) {
+            const bool allFound = std::all_of(
+                required->second.begin(), required->second.end(),
+                [&](const auto& code) {
+                    return std::any_of(parsed.begin(), parsed.end(),
+                        [&](const KiddosGames::CheatOption& option) {
+                            return option.description == code.first &&
+                                   option.code == code.second;
+                        });
+                });
+            if (allFound) foundAcceptanceCodes.insert(fields[3]);
+        }
+        ++parsedCatalogRecords;
+    }
+    assert(parsedCatalogRecords ==
+           KiddosGames::GameAssistanceCatalogTrust::kEntryCount);
+    assert(foundAcceptanceCodes.size() == acceptanceCodes.size());
+
+    const auto changedRevision = root / "roms" / "gb" / "Fixture-revision.gb";
+    {
+        std::ofstream output(changedRevision, std::ios::binary);
+        output << "abd";
+    }
+    assert(store.cheatsForRom(changedRevision).empty());
+
+    const auto corrupted = root / "data" / "Fixture-corrupt.cht";
+    {
+        std::ofstream output(corrupted, std::ios::trunc);
+        output << "cheats = 1\ncheat0_desc = \"Not the catalog data\"\n"
+                  "cheat0_code = \"0100FF\"\n";
+    }
+    auto corruptEntry = fixtureEntry;
+    corruptEntry.cheatFile = "Fixture-corrupt.cht";
+    KiddosGames::GameAssistanceStore corruptStore(
+        root / "corrupt-config", root / "data", root / "roms",
+        {corruptEntry});
+    KiddosGames::AssistanceGame corruptGame;
+    assert(!corruptStore.gameForRom(sample, corruptGame));
 
     std::filesystem::remove_all(root);
     return 0;

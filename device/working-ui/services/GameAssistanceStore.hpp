@@ -4,7 +4,9 @@
 #pragma once
 
 #include <filesystem>
+#include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace KiddosGames {
@@ -24,17 +26,33 @@ struct AssistanceGame {
     std::string platform;
     std::string md5;
     std::string coreLibrary;
+    std::string coreFile;
     bool enabled = true;
     std::vector<CheatOption> cheats;
 };
 
 struct CheatCatalogEntry {
+    CheatCatalogEntry() = default;
+    CheatCatalogEntry(std::string gameTitle, std::string gamePlatform,
+                      std::string romMd5, std::string libraryName,
+                      std::string libraryFile,
+                      std::filesystem::path sourceCheatFile)
+        : title(std::move(gameTitle)), platform(std::move(gamePlatform)),
+          md5(std::move(romMd5)), coreLibrary(std::move(libraryName)),
+          coreFile(std::move(libraryFile)), cheatFile(std::move(sourceCheatFile)) {}
+
     std::string title;
     std::string platform;
     std::string md5;
     std::string coreLibrary;
     std::string coreFile;
     std::filesystem::path cheatFile;
+    std::uint64_t romSize = 0;
+    std::string romSha1;
+    std::uint64_t cheatOffset = 0;
+    std::uint64_t cheatLength = 0;
+    std::string cheatSha256;
+    std::string sourceFile;
 };
 
 struct AssistanceLaunch {
@@ -58,6 +76,7 @@ public:
         std::vector<CheatCatalogEntry> catalog);
 
     bool easyMode() const;
+    bool catalogReady() const;
     bool setEasyMode(bool enabled) const;
     bool toggleEasyMode() const;
     bool setGameEnabled(const std::filesystem::path& rom,
@@ -78,12 +97,17 @@ public:
 
     static bool parseCheatFile(const std::filesystem::path& path,
                                std::vector<CheatOption>& cheats);
+    static bool parseCheatText(const std::string& text,
+                               std::vector<CheatOption>& cheats);
     static std::string md5File(const std::filesystem::path& path);
+    static std::string sha1File(const std::filesystem::path& path);
 
 private:
     std::filesystem::path configRoot_;
     std::filesystem::path cheatDataRoot_;
+    std::filesystem::path bundleRoot_;
     std::filesystem::path romRoot_;
+    bool catalogReady_ = false;
     std::vector<CheatCatalogEntry> catalog_;
 
     std::string identity(const std::filesystem::path& rom) const;

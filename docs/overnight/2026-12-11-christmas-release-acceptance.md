@@ -1,8 +1,9 @@
 # Christmas release physical acceptance plan
 
-**Status:** Game Assistance has been physically accepted on Blue; remaining
-physical release checks below are still outstanding. Automated evidence does
-not substitute for those checks.
+**Status:** The owner accepts Game Assistance as feature-complete for Christmas
+at the current database coverage. Previously accepted behavior remains closed;
+the independent Blue and Purple physical release checks below are outstanding.
+Automated evidence does not substitute for those checks.
 
 ## Physical tests still required
 
@@ -26,13 +27,50 @@ not substitute for those checks.
    and progress. Do not treat Blue's test library or one device's acceptance
    as proof for Purple.
 
-## Accepted Game Assistance checks
+## Remaining delivery preparation
+
+1. The owner selects the final games, movies, TV shows, music/playlists,
+   artwork, assignments, Parent PIN and per-device preferences. Keep Blue and
+   Purple content, credentials, saves and playback progress independent.
+2. Establish a current release-compatible OS/runtime package and a
+   production-safe card-writing workflow. The preserved Christmas image
+   predates accepted runtime work, and the existing guarded writer is
+   test-card-specific; neither is a final-card path yet.
+3. Back up each intended card with verified checksums, confirm capacity, stage
+   its selected content under the SD-card data contract, validate ROM/media
+   catalogs and artwork, and verify the copied files before safe unmounting.
+4. After the owner authorizes card preparation, boot and qualify each device
+   independently using the physical checklist above. Do not treat Blue's
+   development card as Purple qualification.
+
+## Current Game Assistance status
+
+The owner accepts the current pinned catalog coverage for Christmas. The
+integrity-protected catalog is deployed on Blue in generation
+`20261211-130553-181558`; target matching and activation-file preparation pass.
+The audited 50-game library has 25 exact usable matches. Bubble Bobble is now
+included. NGP has no usable upstream codes because available records contain
+only unknown `??` values. FBNeo Arcade remains unsupported because exact
+archive-set/revision matching and its activation path are not validated. These
+are accepted coverage limitations; further database expansion is deferred.
+
+The three-level Master Easy Mode, per-game assistance and individual-cheat
+controls were physically accepted on Blue at generation
+`20261211-074459-168472`. In-game effects for newly exposed database codes have
+not been physically tested. Do not record those effects as passes or represent
+the automated activation-file checks as physical gameplay validation. Current
+coverage and the exact candidate codes are listed in the
+[catalog expansion report](2026-12-11-game-assistance-catalog-expansion.md).
+
+## Earlier Game Assistance physical checks
 
 The owner reports that all seven Game Assistance physical acceptance checks
 passed on Blue with runtime generation `20261211-074459-168472`. This accepts
 the three-level Master Easy Mode, per-game assistance, and individual-cheat
-controls. Bubble Bobble remains outside the installed cheat-data set and was
-not part of this coverage claim; see the [coverage audit](2026-12-10-game-assistance-audit.md).
+controls. At that generation Bubble Bobble was not covered. Its exact data is
+included in the current pinned catalog, but its newly exposed in-game effect
+has not been physically tested. See the
+[catalog report](2026-12-11-game-assistance-catalog-expansion.md).
 
 ## Already accepted; keep closed absent a regression
 
@@ -49,4 +87,6 @@ platform and endurance qualification.
 The target-side Game Assistance probes, software regression tests, ARM64 build,
 hash checks, and passive service/storage health checks are automated evidence.
 They are not physical acceptance. Record only consolidated owner-reported
-results as physical pass/fail.
+results as physical pass/fail. Blue is the only device with this catalog
+generation; Purple still needs its own approved runtime/content preparation
+and qualification.

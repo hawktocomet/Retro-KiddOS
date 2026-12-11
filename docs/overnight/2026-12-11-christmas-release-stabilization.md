@@ -5,6 +5,27 @@ kernel/DTB/GPIO/wireless-driver change, or Purple/Green operation was done.
 The current product direction is two stable, fully populated devices—Blue and
 Purple—with Green reserved as the post-Christmas development console.
 
+## Current release gate update — December 11, 2026
+
+The owner accepts Game Assistance as feature-complete at the current Christmas
+catalog coverage. Blue runs authorized runtime generation
+`20261211-130553-181558`; exact matches and selected-code activation files
+were verified on the target. New in-game cheat effects were not physically
+tested. NGP has no usable upstream code values, and FBNeo Arcade remains
+unsupported pending exact set/revision matching and activation validation.
+Further database expansion is deferred. The current decision and remaining
+physical gates are in the
+[`Christmas acceptance plan`](2026-12-11-christmas-release-acceptance.md) and
+[`catalog report`](2026-12-11-game-assistance-catalog-expansion.md).
+
+Blue is a development/test device, not independently qualified as a final
+Christmas card. Purple has not been modified or qualified. Both devices still
+need owner-selected content and settings, safe preparation from an accepted
+OS/runtime baseline, and independent physical qualification. The original
+Christmas image noted below predates accepted UI/runtime work; final card
+preparation must use a current accepted package and an authorized production
+write workflow.
+
 ## Subsequent physical acceptance — December 11, 2026
 
 The owner reports that all seven Game Assistance physical checks passed on
@@ -19,7 +40,11 @@ integrity-preserving expansion are in
 [`2026-12-10-game-assistance-audit.md`](2026-12-10-game-assistance-audit.md).
 The earlier target-probe notes below are the pre-acceptance snapshot.
 
-## Game Assistance investigation
+## Game Assistance investigation — pre-expansion snapshot
+
+The counts and device state in this section are historical and superseded by
+the current release-gate update above and the
+[catalog expansion report](2026-12-11-game-assistance-catalog-expansion.md).
 
 Blue's 50-game catalog has two exact installed database anchors with matching
 GB/GBC cheat files:
@@ -135,9 +160,11 @@ See the concise owner checklist in
 representative gameplay on every supported platform, vertical Arcade,
 full-length movie and TV endurance, cold boot, audio/preference persistence,
 normal Wi-Fi reconnect, and independent Blue and Purple qualification.
-Game Assistance and the previously accepted interface, media behavior,
-gameplay display, hold-to-exit, art, badges, and bezel appearance stay closed
-unless the owner reports a regression.
+Game Assistance coverage is accepted as described above. Its automated
+matching/activation checks are not physical proof of in-game effects. The
+previously accepted interface, media behavior, gameplay display, hold-to-exit,
+art, badges, and bezel appearance stay closed unless the owner reports a
+regression.
 
 ## Deferred after Christmas
 

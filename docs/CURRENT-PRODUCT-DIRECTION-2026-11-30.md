@@ -49,12 +49,14 @@ launch where assigned, and Choose & Play for valid installed content. Parent
 Center remains PIN-protected. Parents configure the content already on each
 card; the owner chooses the final entertainment content and assignments.
 
-Game Assistance remains strict: exact ROM checksum, supported platform/core,
+Game Assistance remains strict: exact ROM identity, supported platform/core,
 and authentic pinned database data are required. No title-only matching or
 invented cheats. The three-level controls were physically accepted on Blue at
-generation `20261211-074459-168472`; broader cheat-data coverage and the missing
-Bubble Bobble target file are tracked separately in the
-[Game Assistance audit](overnight/2026-12-10-game-assistance-audit.md).
+generation `20261211-074459-168472`. A generated, integrity-pinned offline
+catalog now includes the authentic Bubble Bobble record and exact matches
+across supported console families. Newly covered core effects await physical
+review; FBNeo remains excluded. See the
+[catalog expansion report](overnight/2026-12-11-game-assistance-catalog-expansion.md).
 
 ## Deferred until after Christmas
 

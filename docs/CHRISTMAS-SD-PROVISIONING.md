@@ -100,10 +100,11 @@ existing [SD-card data contract](SD-CARD-DATA-CONTRACT-v1.md) and
   existing tile and fills unused space with the active theme; do not bake
   platform or category badges into source images.
 
-Copy only selected files and required runtime data. Keep `.kiddos/cheat-data/`
-with its database attribution/license when that runtime data is part of the
-approved package. No ROM, media, or artwork belongs in Git or a public release
-image.
+Copy only selected files and required runtime data. Keep the complete
+`.kiddos/cheat-data/` tree, including `catalogs/<catalog-sha256>/`, checksums,
+attribution and license, with the matching KiddOS executable. The executable
+pins and validates the catalog offline. No ROM, media, or artwork belongs in
+Git or a public release image.
 
 Before copying, compare required bytes with the mounted GAMES free space and
 leave margin for future saves and runtime updates. After copying, generate a

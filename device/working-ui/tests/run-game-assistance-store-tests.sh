@@ -13,4 +13,11 @@ if [[ -n "${KIDDOS_BUBBLE_BOBBLE_ROM:-}" ]]; then
 else
     "$OUTPUT" "$PROJECT_DIR/cheat-data"
 fi
+python3 "$PROJECT_DIR/../../tools/game-assistance/test-cheat-catalog-generator.py"
+bundle_relative="$(sed -n 's/.*kCatalogDirectory\[\] = "\([^"]*\)";.*/\1/p' \
+    "$PROJECT_DIR/services/GameAssistanceCatalogTrust.hpp")"
+[[ -n "$bundle_relative" ]] || { echo "Game Assistance catalog trust header is invalid" >&2; exit 1; }
+python3 "$PROJECT_DIR/../../tools/game-assistance/validate-cheat-catalog.py" \
+    "$PROJECT_DIR/cheat-data/$bundle_relative" \
+    --trust-header "$PROJECT_DIR/services/GameAssistanceCatalogTrust.hpp"
 echo "Game assistance store tests passed"

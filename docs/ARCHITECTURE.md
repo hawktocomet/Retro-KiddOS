@@ -224,25 +224,30 @@ uses a separate confirmation screen. RetroArch menus stay disabled during
 gameplay. The Games menu controls master Easy Mode and opens the artwork-based
 game list; per-game settings open from that list. Parents filter the
 exact-match cheat list by Recommended, All, or Enabled using Left/Right and
-toggle choices with A. The global default is Off; turning it off retains each
-game's choices and writes all cheat enable flags as false for that launch.
-During launch, the frontend writes a game-specific RetroArch `.cht` file and
-enables `apply_cheats_after_load` only when Easy Mode and at least one selection
-are both enabled. The standard RetroArch menu and cheat hotkeys remain
-disabled in Kid Mode.
+toggle choices with A. Master Easy Mode, per-game assistance and each cheat
+are independent persistent controls; a code applies only when all three are
+On. During launch, the frontend writes a game-specific RetroArch `.cht` file
+and enables `apply_cheats_after_load` only when the three gates allow a selected
+cheat. The standard RetroArch menu and cheat hotkeys remain disabled in Kid Mode.
 
-Six installed raw GB/GBC ROMs match region-labelled No-Intro entries by MD5
-and have corresponding `.cht` files from the same pinned libretro-database
-revision. The current arcade ZIP and any other unmatched revision receive no
-cheat data. The owner observed no gameplay effect before this correction. The
-confirmed defect was duplicate managed keys in the per-launch RetroArch config:
-the base profile's disabled cheat path and `apply_cheats_after_load = false`
-appeared first, and RetroArch 1.20.0's parser retained the first value in that
-file. Runtime profile generation now removes those managed keys before writing
-one authoritative value for each. Host regressions verify both active and
-inactive config output; Blue gameplay after this fix still needs owner
-validation. This does not claim cheat support for cores other than Gambatte.
-The Parent Center simplification is recorded in [Phase 4 Handoff](PHASE4-HANDOFF.md).
+The reproducible offline catalog is generated from pinned
+`libretro/libretro-database` commit `349eee8f742f3990570f210b2f15da7614acab88`
+and that revision's No-Intro DAT files. Runtime matching requires the
+canonical platform folder, supported raw-ROM extension, exact byte size and
+SHA-1; the catalog also retains exact MD5 and source title/revision for audit.
+Core library/file are validated against `GamePlatform.hpp`. There is no
+title-only, fuzzy, ZIP or cross-platform match. The executable pins the full
+catalog digest and verifies each chosen upstream CHT block before parsing.
+Placeholder-only upstream codes are not offered. Attribution and CC BY-SA 4.0
+license stay with the package. Arcade/FBNeo remains excluded until archive-set
+identity and its separate activation mechanism are verified. See the current
+[catalog expansion report](overnight/2026-12-11-game-assistance-catalog-expansion.md).
+
+The prior RetroArch config precedence defect was fixed by removing duplicate
+managed keys before writing the authoritative cheat path and apply flag.
+Regression coverage checks the effective output, all three gate combinations,
+settings persistence, exact/near-miss identities, revision rejection, core
+mismatch and CHT activation-file generation.
 
 ## Verification boundaries
 

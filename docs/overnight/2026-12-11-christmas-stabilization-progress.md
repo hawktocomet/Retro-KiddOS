@@ -6,20 +6,19 @@ Device scope: Blue only; no SD-card writes, factory image builds, or reboots.
 
 ## Current checkpoint
 
-- The owner physically accepted all seven Game Assistance checks on Blue at
-  runtime generation `20261211-074459-168472`, including the three independent
-  controls. This accepts the implementation and tested effects, not broader
-  database coverage. See
-  [`2026-12-10-game-assistance-audit.md`](2026-12-10-game-assistance-audit.md)
-  for source coverage, the Bubble Bobble omission, and the proposed expansion
-  approach.
-- Bubble Bobble's exact-match `.cht` is in source but absent on Blue. Its
-  database fixture and parser coverage remain; no legacy direct-copy update
-  was added because the current immutable update policy does not authorize
-  `.cht` updates. No file was installed outside the authorized mechanism.
-- Blue's accepted UI is at runtime generation `20261211-074459-168472`, SHA-256
-  `ba9b1d29cb1426791610ea4cc1ac5c08dce8720f053d5c00dbed208ee36a204b`.
-  The owner reports all seven Game Assistance checks passed on this generation.
+- The owner physically accepted all seven Game Assistance hierarchy and
+  behavior checks on generation `20261211-074459-168472`. That acceptance
+  remains valid. The separate pinned-database expansion is deployed to Blue
+  as generation `20261211-130553-181558`; its target audit and pending cheat
+  effect checks are recorded in
+  [`2026-12-11-game-assistance-catalog-expansion.md`](2026-12-11-game-assistance-catalog-expansion.md).
+- The catalog now provides 25/50 exact usable matches in Blue's test library,
+  including Bubble Bobble. Seven exact code selections were verified through
+  target launch preparation and activation-file generation. In-game effects
+  still need owner testing. NGP has no usable upstream code values; FBNeo
+  Arcade remains excluded pending exact set metadata and activation proof.
+- Blue's current UI is at runtime generation `20261211-130553-181558`, SHA-256
+  `e0e6e28b0cdfd91713520a2bb6fd68a555828b612d349c907a52961a4e5fc2ec`.
   No reboot or image build was performed.
 - Passive health: KiddOS Home, hardware service, ConnMan, SSH, and runtime
   integrity services are active; `/storage` and `/storage/roms` are mounted;
@@ -39,8 +38,9 @@ Device scope: Blue only; no SD-card writes, factory image builds, or reboots.
   release-image test scripts, hardware-service tests, and shared audio/control
   tests. Generated 96 actual 720×720 Select-hold overlay frames across eight
   themes.
-- Cross-compiled the current ARM64 KiddOS UI. Its hash matches both Blue and
-  the previous Build-Workspace artifact; no runtime deployment was needed.
+- Cross-compiled the current ARM64 KiddOS UI; its hash matches Blue's deployed
+  executable. The catalog package is pinned and validated against its compiled
+  trust header.
 - Reviewed the accumulated source/art/document changes. ROMs, movies, music,
   TV episodes, credentials, generated screenshots, and build outputs are not
   part of the intended source commit. Host-only gameplay screenshots and
@@ -51,9 +51,9 @@ Device scope: Blue only; no SD-card writes, factory image builds, or reboots.
   the separate documentation commit records the handoff. No push, merge,
   tag, release publication, image build, or Blue reboot was performed.
 
-No unresolved Game Assistance behavior defect remains after the owner's
-physical acceptance. Catalog expansion and the Bubble Bobble target-data
-omission remain separate exact-matching and integrity-policy work.
+No unresolved Game Assistance hierarchy or persistence defect remains after
+the owner's physical acceptance. Catalog expansion coverage and exact in-game
+effects are separate acceptance items.
 
 ## Physical acceptance still pending
 
@@ -78,6 +78,23 @@ generation `20261211-074459-168472`. The accepted implementation, regression
 tests, and acceptance/coverage documentation are committed as
 `a54ab0c244fb0b73ac9f1a14903a4298592dcb95`. That commit and the five
 previously accumulated accepted commits were pushed to the current branch's
-origin remote. The Bubble Bobble source file remains absent on Blue; its
-coverage and integrity-safe integration proposal are recorded in the audit.
-No image was built and no SD card was written.
+origin remote. At that checkpoint Bubble Bobble data was still absent on Blue;
+the following catalog-expansion update supersedes that state. No image was
+built and no SD card was written.
+
+### Pinned cheat catalog expansion
+
+The catalog and matching ARM64 UI were deployed through the authorized
+runtime-update mechanism as generation `20261211-130553-181558`. The catalog
+and cheat blob digests are
+`9c0cd76b83e4e2b786d56c192d5a4a16e3657964a603d2b7dea3383a6589dd58` and
+`114e85369485f18d191dc26d0893daf99481829c688508481d62215f2939a3f3`;
+the executable digest is
+`e0e6e28b0cdfd91713520a2bb6fd68a555828b612d349c907a52961a4e5fc2ec`. All
+226 content, artwork, preference and progress hashes recorded before the
+update still match. Home, runtime integrity, hardware, ConnMan, SSH and both
+storage mounts are healthy; no game or media process is running. Blue is at
+Home. These implementation, catalog, test and documentation changes remain
+within the authorized source-control update; exclude private and generated
+scratch files from the project record. The owner has not accepted the newly
+exposed cheat effects, and they remain unverified.

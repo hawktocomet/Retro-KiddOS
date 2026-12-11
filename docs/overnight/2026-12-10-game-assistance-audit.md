@@ -4,7 +4,9 @@
 **Device:** Blue
 **State:** three-level Game Assistance implementation physically accepted on
 Blue, generation `20261211-074459-168472`; owner reports all seven acceptance
-checks passed. Cheat-data expansion remains an investigation only.
+checks passed. This audit is a pre-expansion snapshot and is superseded for
+current coverage/deployment status by the
+[pinned catalog expansion report](2026-12-11-game-assistance-catalog-expansion.md).
 
 ## Exact GB/GBC acceptance anchors
 

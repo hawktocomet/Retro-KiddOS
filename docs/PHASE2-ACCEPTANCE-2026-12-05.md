@@ -97,7 +97,11 @@ screen; no remote input or screen capture was used.
   An unaltered full episode and a full-length movie have not completed
   endurance validation.
 
-## Remaining Christmas release qualification gates
+## Initial Christmas qualification gates — superseded
+
+This initial gate list is retained as project history. The current two-device
+release checklist is
+[`docs/overnight/2026-12-11-christmas-release-acceptance.md`](overnight/2026-12-11-christmas-release-acceptance.md).
 
 These gates remain open and must not be represented as passed:
 
@@ -190,52 +194,35 @@ separately accepted the video-overlay visuals, Game Boy viewport/hold
 correction, and Fit/Stretch scaling. These component acceptances do not pass
 the final Christmas image or independent Blue/Purple qualification.
 
-The owner has also accepted all seven Game Assistance physical checks on Blue
-for generation `20261211-074459-168472`, including the independent Master Easy
-Mode, per-game assistance, and individual-cheat controls. Broader database
-coverage and the Bubble Bobble target-data omission remain separate work; they
-do not reopen acceptance of the three-level implementation.
+The three-level Game Assistance controls were physically accepted on Blue at
+generation `20261211-074459-168472`. The owner now accepts current pinned
+catalog coverage as feature-complete for Christmas; Bubble Bobble is included
+in Blue's catalog generation `20261211-130553-181558`. Newly exposed in-game
+cheat effects have not been physically tested. NGP has no usable upstream code
+values and FBNeo Arcade remains unsupported. Further database expansion is
+deferred.
 
-The current release gates remain:
+The current release work is limited to completing the two-device Christmas
+delivery:
 
-1. **Full media endurance:** complete a full-length movie and an unaltered full
-   TV episode through the KiddOS playback path.
-2. **Final image construction and boot:** build the release image and complete
-   owner-controlled readback, first boot, resize/provisioning, normal cold boot,
-   and repeat fresh-install checks. The 2026-12-07 release candidate has not
-   been physically flashed; the separately authorized intermediate
-   development image does not substitute for final-image acceptance.
-3. **Provisioning and identity:** verify release-owned storage seeds and unique
-   device identities on the final image and on each household device.
-4. **Wireless and reboot:** complete final-image wireless recovery/reconnect
-   and reboot checks. Runtime-update persistence, recovery, and rollback passed
-   on the intermediate development image. Gameplay Wi-Fi interruptions remain
-   correlated with display power teardown; the permanent kernel-level fix is
-   deferred, with the existing userspace recovery guard retained.
-5. **Audio cold boot:** verify persisted audio safety settings after cold boot
-   on the final image. Runtime volume/mute behavior has prior physical
-   acceptance on Blue.
-6. **Three-device installation:** independently provision and accept Blue,
-   Purple, and Green. Only Blue has been used for development; Purple and Green
-   remain untouched.
-7. **Final integrity and regression:** run storage-integrity and release
-   regression checks against the final packaged artifact.
+- The owner selects final content and per-device Parent settings for Blue and
+  Purple. Their content, credentials, saves, and playback progress remain
+  independent.
+- Establish the current release-compatible OS/runtime package and a
+  production-safe SD-card workflow. The preserved Christmas image predates
+  accepted runtime work, and the guarded writer is test-card-specific.
+- Back up and verify each intended card, check capacity, stage its selected
+  content under the SD-card contract, validate catalogs/artwork, and verify
+  files before safe removal.
+- After authorized card preparation, qualify Blue and Purple independently
+  using the current physical acceptance checklist. This includes platform
+  coverage, vertical Arcade, full-length movie/TV playback, cold boot,
+  preference/audio persistence, and ordinary Wi-Fi reconnect.
 
-Outstanding owner review on the current development runtime is narrower:
-
-- Normal Music/Movie/TV Select-hold exits, B Back versus playback behavior,
-  and context-specific hints across the expanded shared-header screens.
-- Universal Select hold and Start+Select/brightness-slider behavior across
-  menus, Parent Center, and games, without repeating already accepted Game Boy
-  or Pocket Mode checks.
-- Representative gameplay and per-platform Fit/Stretch, bezel orientation,
-  shaders, palettes, controls, and save/resume across supported systems. The
-  50-game library is test content; it is not evidence that every game or core
-  has passed.
-- Game Assistance's accepted three-level behavior is closed. Authentic cheat
-  catalog coverage remains limited to the currently curated exact-match ROM
-  revisions; the Bubble Bobble file exists in source but is absent from Blue's
-  authorized runtime data pending an approved data packaging path.
+The canonical task list and evidence boundary are in the
+[`current Christmas acceptance plan`](overnight/2026-12-11-christmas-release-acceptance.md).
+Automated catalog matching and activation preparation do not establish
+physical in-game cheat effects.
 
 The front-box-art acceptance is recorded in
 [`CONTENT-ARTWORK-STANDARD.md`](CONTENT-ARTWORK-STANDARD.md); the Pocket Mode
@@ -305,8 +292,13 @@ The owner has since physically accepted the Home/shared UI, supplied visual
 assets and box art, RetroArch shortcut corrections, gameplay display settings,
 Select-hold exit, Music/Pocket Mode, Movie, and TV playback. Those accepted
 checks are not reopened by this historical checklist. Remaining physical
-qualification is listed in the current acceptance plan; Game Assistance
-effects have since passed on Blue at generation `20261211-074459-168472`.
-Platform coverage, vertical Arcade, full-length media endurance,
-cold-boot/persistence, wireless reconnect, and independent Blue/Purple
-qualification remain outstanding.
+qualification is listed in the current acceptance plan. The three-level Game
+Assistance behavior was physically accepted on Blue at generation
+`20261211-074459-168472`. The owner accepts current catalog coverage as
+feature-complete for Christmas; Blue's catalog generation is
+`20261211-130553-181558`. Target matching and activation-file preparation pass,
+but newly exposed in-game code effects are not physically verified. NGP has no
+usable upstream code values and FBNeo Arcade remains unsupported. Platform
+coverage, vertical Arcade, full-length media endurance, cold-boot/persistence,
+wireless reconnect, and independent Blue/Purple qualification remain
+outstanding.

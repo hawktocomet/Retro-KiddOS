@@ -56,8 +56,11 @@ gameplay_bezel_state="$work/gameplay-bezel-state.tsv"
 gameplay_bezel_sources="$work/gameplay-bezel-sources.tsv"
 theme_bezel_state="$work/theme-bezel-state.tsv"
 theme_bezel_sources_file="$work/theme-bezel-sources.tsv"
+stage_reuse_file="$work/stage-reuse.txt"
 theme_bezel_relative_paths=()
 theme_bezel_sources=()
+theme_bezel_expected=()
+theme_bezel_before=()
 
 python3 - "$bezel_source_root" "$bezel_manifest" \
     "$theme_bezel_sources_file" <<'PY'
@@ -263,11 +266,39 @@ for index in "${!theme_bezel_relative_paths[@]}"; do
         echo "Invalid device theme bezel baseline for $relative." >&2; exit 1;
     }
     theme_bezel_bytes=$((theme_bezel_bytes + bytes))
+    theme_bezel_expected+=("$expected")
+    theme_bezel_before+=("$before")
     printf '%s %s %s\n' "$relative" "$expected" "$before" \
         >> "$theme_bezel_state"
 done
 gameplay_bezel_bytes=$((gameplay_bezel_bytes + theme_bezel_bytes))
 echo "Theme bezel assets: ${#theme_bezel_relative_paths[@]} (${theme_bezel_bytes} bytes)"
+
+# Existing assets with the exact approved digest are copied on-device into the
+# new staged generation. This retains the complete authorized manifest while
+# avoiding retransmission of unchanged approved artwork over Wi-Fi.
+: > "$stage_reuse_file"
+for pair in \
+    "kiddos-home-badge.png:$badge_expected:$badge_before" \
+    "kiddos-minimal-bezel.png:$bezel_expected:$bezel_before" \
+    "platform-icons.png:$platform_icons_expected:$platform_icons_before"; do
+    relative="${pair%%:*}"
+    remainder="${pair#*:}"
+    expected="${remainder%%:*}"
+    before="${remainder#*:}"
+    [[ "$before" == "$expected" ]] && printf '%s\n' "$relative" \
+        >> "$stage_reuse_file"
+done
+for index in "${!bezel_keys[@]}"; do
+    relative="kiddos-bezel-${bezel_keys[$index]}.png"
+    [[ "${gameplay_bezel_before[$index]}" == "${gameplay_bezel_expected[$index]}" ]] && \
+        printf '%s\n' "$relative" >> "$stage_reuse_file"
+done
+for index in "${!theme_bezel_relative_paths[@]}"; do
+    [[ "${theme_bezel_before[$index]}" == "${theme_bezel_expected[$index]}" ]] && \
+        printf '%s\n' "${theme_bezel_relative_paths[$index]}" \
+            >> "$stage_reuse_file"
+done
 (( available_kb * 1024 >= 2 * (ui_bytes + badge_bytes + bezel_bytes + platform_icons_bytes + gameplay_bezel_bytes) )) || {
     echo "Insufficient GAMES space for staged generation and rollback." >&2; exit 1;
 }
@@ -280,21 +311,51 @@ mkdir -p "$STAGE/.kiddos" "$STAGE/.kiddos-ui-assets" "${CANDIDATE%/*}"
 : > "$CANDIDATE"
 REMOTE_STAGE
 
-ssh "${ssh_options[@]}" "$remote" "umask 077; cat > '$stage_dir/.kiddos/kiddos-ui'" < "$binary"
-ssh "${ssh_options[@]}" "$remote" "umask 077; cat > '$stage_dir/.kiddos-ui-assets/kiddos-home-badge.png'" < "$badge"
-ssh "${ssh_options[@]}" "$remote" "umask 077; cat > '$stage_dir/.kiddos-ui-assets/kiddos-minimal-bezel.png'" < "$bezel"
-ssh "${ssh_options[@]}" "$remote" "umask 077; cat > '$stage_dir/.kiddos-ui-assets/platform-icons.png'" < "$platform_icons"
+ssh_device "umask 077; cat > '$stage_dir/.stage-reuse-list'" < "$stage_reuse_file"
+ssh_device sh -s -- "$stage_dir" /storage/roms/.kiddos-ui-assets <<'REMOTE_REUSE'
+set -eu
+STAGE=$1
+LIVE=$2
+while IFS= read -r relative; do
+    [ -n "$relative" ] || continue
+    case "$relative" in
+        /*|../*|*/../*|*/..|*"/./"*) echo "unsafe staged asset path" >&2; exit 1 ;;
+    esac
+    source="$LIVE/$relative"
+    destination="$STAGE/.kiddos-ui-assets/$relative"
+    [ -f "$source" ] && [ ! -L "$source" ] || {
+        echo "verified reusable asset disappeared: $relative" >&2; exit 1;
+    }
+    mkdir -p "${destination%/*}"
+    cp -p "$source" "$destination"
+done < "$STAGE/.stage-reuse-list"
+rm -f -- "$STAGE/.stage-reuse-list"
+REMOTE_REUSE
+
+gzip -1 -c "$binary" | ssh "${ssh_options[@]}" "$remote" \
+    "gzip -dc > '$stage_dir/.kiddos/kiddos-ui'"
+stage_changed_asset() {
+    local source="$1" relative="$2" expected="$3" before="$4"
+    [[ "$before" == "$expected" ]] && return 0
+    local target="$stage_dir/.kiddos-ui-assets/$relative"
+    if [[ "$relative" == */* ]]; then
+        ssh_device mkdir -p "${target%/*}"
+    fi
+    ssh "${ssh_options[@]}" "$remote" "umask 077; cat > '$target'" < "$source"
+}
+stage_changed_asset "$badge" kiddos-home-badge.png "$badge_expected" "$badge_before"
+stage_changed_asset "$bezel" kiddos-minimal-bezel.png "$bezel_expected" "$bezel_before"
+stage_changed_asset "$platform_icons" platform-icons.png \
+    "$platform_icons_expected" "$platform_icons_before"
 for index in "${!bezel_keys[@]}"; do
     name="kiddos-bezel-${bezel_keys[$index]}.png"
-    ssh "${ssh_options[@]}" "$remote" \
-        "umask 077; cat > '$stage_dir/.kiddos-ui-assets/$name'" \
-        < "${bezel_sources[$index]}"
+    stage_changed_asset "${bezel_sources[$index]}" "$name" \
+        "${gameplay_bezel_expected[$index]}" "${gameplay_bezel_before[$index]}"
 done
 for index in "${!theme_bezel_relative_paths[@]}"; do
     relative="${theme_bezel_relative_paths[$index]}"
-    ssh "${ssh_options[@]}" "$remote" \
-        "umask 077; cat > '$stage_dir/.kiddos-ui-assets/$relative'" \
-        < "${theme_bezel_sources[$index]}"
+    stage_changed_asset "${theme_bezel_sources[$index]}" "$relative" \
+        "${theme_bezel_expected[$index]}" "${theme_bezel_before[$index]}"
 done
 ssh "${ssh_options[@]}" "$remote" \
     "umask 077; cat > '$stage_dir/.gameplay-bezel-state'" \

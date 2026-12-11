@@ -144,18 +144,17 @@ Wi-Fi functionality remains a separate service and still uses the
 - Per-game Resume/Fresh Start settings and targeted state reset are implemented;
   actual save/resume compatibility still needs validation on each supported
   core and is not claimed as physically accepted.
-- Handheld cheat selection is exact-hash matched and is Easy Mode off by
-  default. On Blue's 50-game library, Kirby's Dream Land (GB) and Game & Watch
-  Gallery 3 (GBC) match installed data and expose 5 and 1 Recommended choices
-  through the target-tested Parent Center controller path. Their automatic
-  launch files and auto-apply flags were generated in an isolated target probe.
-  Master Easy Mode is currently Off and neither title has a saved cheat
-  selection, so no cheat is presently active. Bubble Bobble is also an exact
-  match but its `.cht` is missing from Blue due an older deployment list
-  omission; that list is corrected in source, but the current immutable runtime
-  update policy does not authorize `.cht` data updates. Physical cheat effects
-  for the current test-card library remain pending owner retest. See the
-  [Game Assistance audit](overnight/2026-12-10-game-assistance-audit.md).
+- Game Assistance uses a generated offline catalog from a pinned upstream
+  Libretro database and same-commit No-Intro metadata. It matches exact raw ROM
+  platform, size and SHA-1, checks the installed core mapping, and retains
+  independent persistent Master/Game/Cheat controls. The 50-game Blue library
+  has usable exact-match data for 25 games: GB 5/5, GBC 4/5, GBA 2/5, NES 3/5,
+  SNES 5/5, Genesis 5/5, NGP 0/5, NGPC 1/5, Arcade 0/10. NGP's upstream
+  entries contain only `??` placeholder codes and are not offered. FBNeo is
+  excluded pending exact archive-set matching and native activation validation.
+  Physical effects for newly covered cores remain unverified. See the
+  [catalog expansion report](overnight/2026-12-11-game-assistance-catalog-expansion.md)
+  and [prior audit](overnight/2026-12-10-game-assistance-audit.md).
 - Movies, playlists, and TV shows require their category-specific artwork and
   media content.
 - Music playlists and TV seasons are assignable containers; tracks and
