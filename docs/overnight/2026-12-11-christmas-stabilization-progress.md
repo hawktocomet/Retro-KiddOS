@@ -70,3 +70,14 @@ The owner has already accepted the Home/shared interface, badges and bezels,
 box art, RetroArch hotkey corrections, gameplay Fit/Stretch and bezel
 behavior, Select-hold exit, music and Pocket Mode, movies, and TV playback.
 These remain closed unless a new regression is reported.
+
+## Follow-up after Game Assistance acceptance
+
+The owner reported all seven Game Assistance checks passed on Blue at
+generation `20261211-074459-168472`. The accepted implementation, regression
+tests, and acceptance/coverage documentation are committed as
+`a54ab0c244fb0b73ac9f1a14903a4298592dcb95`. That commit and the five
+previously accumulated accepted commits were pushed to the current branch's
+origin remote. The Bubble Bobble source file remains absent on Blue; its
+coverage and integrity-safe integration proposal are recorded in the audit.
+No image was built and no SD card was written.

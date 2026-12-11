@@ -149,8 +149,11 @@ development console after release stabilization.
 
 ## Source-control record
 
-Source baseline commit: `b728b3f15fefdfd5f448ab7d2cc7cadf60a194c0`
-(`Finalize accepted KiddOS runtime and asset baseline`). The source commit's
-ARM64 executable matches Blue's accepted binary SHA-256 above. The separate
-documentation commit is the following HEAD entry. No push, merge, tag, or
-release publication was done.
+At the initial overnight handoff, the source baseline was
+`b728b3f15fefdfd5f448ab7d2cc7cadf60a194c0` and no push, merge, tag, or release
+publication had been done. Subsequent to owner acceptance, the three-level
+Game Assistance implementation, tests, and handoff updates were committed as
+`a54ab0c244fb0b73ac9f1a14903a4298592dcb95`. That commit and the five
+accumulated accepted commits were pushed to the current origin branch. Blue's
+accepted runtime generation and binary hash are recorded above; no image build
+or SD-card write was performed.
