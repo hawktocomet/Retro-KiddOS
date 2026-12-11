@@ -51,8 +51,9 @@ card; the owner chooses the final entertainment content and assignments.
 
 Game Assistance remains strict: exact ROM checksum, supported platform/core,
 and authentic pinned database data are required. No title-only matching or
-invented cheats. Current Blue acceptance anchors and the Bubble Bobble data
-limitation are recorded in the
+invented cheats. The three-level controls were physically accepted on Blue at
+generation `20261211-074459-168472`; broader cheat-data coverage and the missing
+Bubble Bobble target file are tracked separately in the
 [Game Assistance audit](overnight/2026-12-10-game-assistance-audit.md).
 
 ## Deferred until after Christmas
@@ -95,14 +96,12 @@ factory research without extending it during Christmas stabilization.
 
 Only the following physical checks remain outstanding:
 
-1. Test one authentic Game Assistance option on Kirby's Dream Land (GB) and one
-   on Game & Watch Gallery 3 (GBC), with Master Easy Mode enabled for the test.
-2. Exercise representative gameplay on every supported platform, including
+1. Exercise representative gameplay on every supported platform, including
    vertical Arcade orientation.
-3. Complete full-length movie and full TV episode playback endurance checks.
-4. Verify cold boot, audio and preference persistence, and normal wireless
+2. Complete full-length movie and full TV episode playback endurance checks.
+3. Verify cold boot, audio and preference persistence, and normal wireless
    reconnect.
-5. Independently qualify the final Blue and Purple cards with their own
+4. Independently qualify the final Blue and Purple cards with their own
    content, parent settings, saves, and playback progress.
 
 The consolidated procedure and automated/physical evidence boundaries are in

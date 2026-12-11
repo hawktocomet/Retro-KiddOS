@@ -680,6 +680,7 @@ bool ParentCenterController::openGameAssistance() {
     if (progressGamePath_.empty()) return false;
     KiddosGames::AssistanceGame game;
     assistanceAvailable_ = assistanceStore_.gameForRom(progressGamePath_, game);
+    assistanceGameEnabled_ = assistanceAvailable_ ? game.enabled : true;
     assistanceFilter_ = KiddosGames::AssistanceFilter::Recommended;
     assistanceCheats_ = assistanceStore_.cheatsForRom(
         progressGamePath_, assistanceFilter_);
@@ -702,7 +703,7 @@ void ParentCenterController::cycleAssistanceFilter(int direction) {
     assistanceCheats_ = assistanceStore_.cheatsForRom(
         progressGamePath_, assistanceFilter_);
     assistanceSelection_ = std::clamp(assistanceSelection_, 0,
-        std::max(0, static_cast<int>(assistanceCheats_.size()) - 1));
+        static_cast<int>(assistanceCheats_.size()));
     assistanceScroll_ = std::min(assistanceScroll_,
         std::max(0, static_cast<int>(assistanceCheats_.size()) - 6));
 }
@@ -710,24 +711,36 @@ void ParentCenterController::cycleAssistanceFilter(int direction) {
 void ParentCenterController::moveAssistanceSelection(int delta) {
     assistanceSelection_ = std::clamp(
         assistanceSelection_ + delta, 0,
-        std::max(0, static_cast<int>(assistanceCheats_.size()) - 1));
-    if (assistanceSelection_ < assistanceScroll_)
-        assistanceScroll_ = assistanceSelection_;
-    if (assistanceSelection_ >= assistanceScroll_ + 6)
-        assistanceScroll_ = assistanceSelection_ - 5;
+        static_cast<int>(assistanceCheats_.size()));
+    if (assistanceSelection_ == 0) {
+        assistanceScroll_ = 0;
+        return;
+    }
+    const int cheatSelection = assistanceSelection_ - 1;
+    if (cheatSelection < assistanceScroll_)
+        assistanceScroll_ = cheatSelection;
+    if (cheatSelection >= assistanceScroll_ + 6)
+        assistanceScroll_ = cheatSelection - 5;
 }
 
-bool ParentCenterController::toggleSelectedCheat() {
-    if (progressGamePath_.empty() || assistanceSelection_ < 0 ||
-        static_cast<std::size_t>(assistanceSelection_) >= assistanceCheats_.size())
+bool ParentCenterController::toggleSelectedAssistance() {
+    if (progressGamePath_.empty() || !assistanceAvailable_) return false;
+    if (assistanceSelection_ == 0) {
+        if (!assistanceStore_.toggleGameEnabled(progressGamePath_)) return false;
+        assistanceGameEnabled_ = !assistanceGameEnabled_;
+        return true;
+    }
+    const int cheatSelection = assistanceSelection_ - 1;
+    if (cheatSelection < 0 ||
+        static_cast<std::size_t>(cheatSelection) >= assistanceCheats_.size())
         return false;
     const std::string id = assistanceCheats_[
-        static_cast<std::size_t>(assistanceSelection_)].id;
+        static_cast<std::size_t>(cheatSelection)].id;
     if (!assistanceStore_.toggleCheat(progressGamePath_, id)) return false;
     assistanceCheats_ = assistanceStore_.cheatsForRom(
         progressGamePath_, assistanceFilter_);
     assistanceSelection_ = std::clamp(assistanceSelection_, 0,
-        std::max(0, static_cast<int>(assistanceCheats_.size()) - 1));
+        static_cast<int>(assistanceCheats_.size()));
     assistanceScroll_ = std::min(assistanceScroll_,
         std::max(0, static_cast<int>(assistanceCheats_.size()) - 6));
     return true;
@@ -735,6 +748,9 @@ bool ParentCenterController::toggleSelectedCheat() {
 
 bool ParentCenterController::assistanceAvailable() const {
     return assistanceAvailable_;
+}
+bool ParentCenterController::assistanceGameEnabled() const {
+    return assistanceGameEnabled_;
 }
 KiddosGames::AssistanceFilter
 ParentCenterController::assistanceFilter() const { return assistanceFilter_; }

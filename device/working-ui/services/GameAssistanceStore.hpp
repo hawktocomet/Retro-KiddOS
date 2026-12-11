@@ -24,6 +24,7 @@ struct AssistanceGame {
     std::string platform;
     std::string md5;
     std::string coreLibrary;
+    bool enabled = true;
     std::vector<CheatOption> cheats;
 };
 
@@ -59,6 +60,9 @@ public:
     bool easyMode() const;
     bool setEasyMode(bool enabled) const;
     bool toggleEasyMode() const;
+    bool setGameEnabled(const std::filesystem::path& rom,
+                        bool enabled) const;
+    bool toggleGameEnabled(const std::filesystem::path& rom) const;
 
     bool gameForRom(const std::filesystem::path& rom,
                     AssistanceGame& game) const;
@@ -84,10 +88,13 @@ private:
 
     std::string identity(const std::filesystem::path& rom) const;
     std::filesystem::path selectionsPath(const std::string& id) const;
+    std::filesystem::path gameEnabledPath(const std::string& id) const;
     bool loadSelections(const std::filesystem::path& rom,
                         std::vector<std::string>& ids) const;
     bool saveSelections(const std::filesystem::path& rom,
                         const std::vector<std::string>& ids) const;
+    bool loadGameEnabled(const std::filesystem::path& rom,
+                         bool& enabled) const;
 };
 
 } // namespace KiddosGames

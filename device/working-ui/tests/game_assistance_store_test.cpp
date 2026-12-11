@@ -146,6 +146,7 @@ int main(int argc, char** argv) {
     assert(store.gameForRom(sample, fixture));
     assert(fixture.title == "Fixture Game (USA)");
     assert(fixture.cheats.size() == 3);
+    assert(fixture.enabled);
     assert(store.cheatsForRom(sample,
         KiddosGames::AssistanceFilter::Recommended).size() == 2);
     assert(store.cheatsForRom(sample,
@@ -191,6 +192,69 @@ int main(int argc, char** argv) {
     assert(disabledText.find("cheat1_enable = false") != std::string::npos);
     assert(!store.prepareLaunch(sample,
         "/usr/lib/libretro/mgba_libretro.so").compatible);
+
+    // The three persisted gates are independent. Turning one off must leave
+    // the other two settings intact.
+    assert(store.setEasyMode(true));
+    assert(store.setGameEnabled(sample, true));
+    assert(store.setCheatEnabled(sample, enabledId, true));
+    assert(store.setGameEnabled(sample, false));
+    assert(store.easyMode());
+    KiddosGames::AssistanceGame independentState;
+    assert(store.gameForRom(sample, independentState));
+    assert(!independentState.enabled && independentState.cheats[0].enabled);
+    assert(store.setEasyMode(false));
+    assert(!store.easyMode());
+    assert(store.gameForRom(sample, independentState));
+    assert(!independentState.enabled && independentState.cheats[0].enabled);
+    assert(store.setGameEnabled(sample, true));
+    assert(!store.easyMode());
+    assert(store.gameForRom(sample, independentState));
+    assert(independentState.enabled && independentState.cheats[0].enabled);
+    assert(store.setCheatEnabled(sample, enabledId, false));
+    assert(!store.easyMode());
+    assert(store.gameForRom(sample, independentState));
+    assert(independentState.enabled && !independentState.cheats[0].enabled);
+
+    // Exercise every Master/Game/Cheat On/Off combination and reconstruct the
+    // store between saving and launching to model application restart/reboot.
+    for (unsigned combination = 0; combination < 8; ++combination) {
+        const bool masterOn = (combination & 1U) != 0;
+        const bool gameOn = (combination & 2U) != 0;
+        const bool cheatOn = (combination & 4U) != 0;
+        assert(store.setEasyMode(masterOn));
+        assert(store.setGameEnabled(sample, gameOn));
+        assert(store.setCheatEnabled(sample, enabledId, cheatOn));
+
+        KiddosGames::GameAssistanceStore restartedStore(
+            root / "config", root / "data", root / "roms",
+            {{"Fixture Game (USA)", "gb", fixtureMd5, "Gambatte",
+              "gambatte_libretro.so", "Fixture.cht"}});
+        assert(restartedStore.easyMode() == masterOn);
+        KiddosGames::AssistanceGame restartedGame;
+        assert(restartedStore.gameForRom(sample, restartedGame));
+        assert(restartedGame.enabled == gameOn);
+        const auto selectedCheat = std::find_if(
+            restartedGame.cheats.begin(), restartedGame.cheats.end(),
+            [&](const KiddosGames::CheatOption& cheat) {
+                return cheat.id == enabledId;
+            });
+        assert(selectedCheat != restartedGame.cheats.end());
+        assert(selectedCheat->enabled == cheatOn);
+
+        const auto combinedLaunch = restartedStore.prepareLaunch(
+            sample, "/usr/lib/libretro/gambatte_libretro.so");
+        const bool expectedOn = masterOn && gameOn && cheatOn;
+        assert(combinedLaunch.compatible);
+        assert(combinedLaunch.applyAfterLoad == expectedOn);
+        std::ifstream combinedCheats(
+            combinedLaunch.databasePath / "Gambatte" / "Fixture.cht");
+        const std::string combinedText(
+            (std::istreambuf_iterator<char>(combinedCheats)),
+            std::istreambuf_iterator<char>());
+        assert(combinedText.find(std::string("cheat0_enable = ") +
+            (expectedOn ? "true" : "false")) != std::string::npos);
+    }
 
     const auto sameBytesOtherGame = root / "roms" / "gbc" / "Fixture.gb";
     std::filesystem::copy_file(sample, sameBytesOtherGame);

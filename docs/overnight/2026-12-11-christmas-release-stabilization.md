@@ -5,6 +5,20 @@ kernel/DTB/GPIO/wireless-driver change, or Purple/Green operation was done.
 The current product direction is two stable, fully populated devices—Blue and
 Purple—with Green reserved as the post-Christmas development console.
 
+## Subsequent physical acceptance — December 11, 2026
+
+The owner reports that all seven Game Assistance physical checks passed on
+Blue at generation `20261211-074459-168472`. This accepts the three-level
+Master Easy Mode, per-game assistance, and individual-cheat implementation.
+Blue's accepted UI hash is
+`ba9b1d29cb1426791610ea4cc1ac5c08dce8720f053d5c00dbed208ee36a204b`.
+This acceptance does not claim Bubble Bobble data is installed; the source
+contains its authentic exact-match CHT, but the target data omission and
+broader database coverage remain open. The investigation and proposed
+integrity-preserving expansion are in
+[`2026-12-10-game-assistance-audit.md`](2026-12-10-game-assistance-audit.md).
+The earlier target-probe notes below are the pre-acceptance snapshot.
+
 ## Game Assistance investigation
 
 Blue's 50-game catalog has two exact installed database anchors with matching
@@ -118,10 +132,10 @@ writer/card workflow when the owner selects the final content and card plan.
 
 See the concise owner checklist in
 [`2026-12-11-christmas-release-acceptance.md`](2026-12-11-christmas-release-acceptance.md):
-the two Game Assistance effects, representative gameplay on every supported
-platform, vertical Arcade, full-length movie and TV endurance, cold boot,
-audio/preference persistence, normal Wi-Fi reconnect, and independent Blue
-and Purple qualification. Previously accepted interface, media behavior,
+representative gameplay on every supported platform, vertical Arcade,
+full-length movie and TV endurance, cold boot, audio/preference persistence,
+normal Wi-Fi reconnect, and independent Blue and Purple qualification.
+Game Assistance and the previously accepted interface, media behavior,
 gameplay display, hold-to-exit, art, badges, and bezel appearance stay closed
 unless the owner reports a regression.
 

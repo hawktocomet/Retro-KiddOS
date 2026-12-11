@@ -188,7 +188,13 @@ entry/wake behavior, and state-aware hints. The approved 50-game box art and
 supplied platform/bezel visual assets have also been accepted. The owner has
 separately accepted the video-overlay visuals, Game Boy viewport/hold
 correction, and Fit/Stretch scaling. These component acceptances do not pass
-the final Christmas image or three-device qualification.
+the final Christmas image or independent Blue/Purple qualification.
+
+The owner has also accepted all seven Game Assistance physical checks on Blue
+for generation `20261211-074459-168472`, including the independent Master Easy
+Mode, per-game assistance, and individual-cheat controls. Broader database
+coverage and the Bubble Bobble target-data omission remain separate work; they
+do not reopen acceptance of the three-level implementation.
 
 The current release gates remain:
 
@@ -226,10 +232,10 @@ Outstanding owner review on the current development runtime is narrower:
   shaders, palettes, controls, and save/resume across supported systems. The
   50-game library is test content; it is not evidence that every game or core
   has passed.
-- Game Assistance listing/effects. Bubble Bobble's authentic cheat file is
-  not in Blue's authorized runtime data, so its physical check is blocked until
-  the data is packaged through an approved path. Current verified cheat
-  coverage is limited to exact GB/GBC ROM revisions.
+- Game Assistance's accepted three-level behavior is closed. Authentic cheat
+  catalog coverage remains limited to the currently curated exact-match ROM
+  revisions; the Bubble Bobble file exists in source but is absent from Blue's
+  authorized runtime data pending an approved data packaging path.
 
 The front-box-art acceptance is recorded in
 [`CONTENT-ARTWORK-STANDARD.md`](CONTENT-ARTWORK-STANDARD.md); the Pocket Mode
@@ -300,6 +306,7 @@ assets and box art, RetroArch shortcut corrections, gameplay display settings,
 Select-hold exit, Music/Pocket Mode, Movie, and TV playback. Those accepted
 checks are not reopened by this historical checklist. Remaining physical
 qualification is listed in the current acceptance plan; Game Assistance
-effects, platform coverage, vertical Arcade, full-length media endurance,
+effects have since passed on Blue at generation `20261211-074459-168472`.
+Platform coverage, vertical Arcade, full-length media endurance,
 cold-boot/persistence, wireless reconnect, and independent Blue/Purple
 qualification remain outstanding.

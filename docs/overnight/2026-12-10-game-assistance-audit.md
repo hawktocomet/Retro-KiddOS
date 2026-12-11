@@ -2,8 +2,9 @@
 
 **Updated:** December 11, 2026
 **Device:** Blue
-**State:** target discovery and launch-file generation verified; in-game effects
-and the owner's reported empty-screen behavior still need physical retest.
+**State:** three-level Game Assistance implementation physically accepted on
+Blue, generation `20261211-074459-168472`; owner reports all seven acceptance
+checks passed. Cheat-data expansion remains an investigation only.
 
 ## Exact GB/GBC acceptance anchors
 
@@ -60,13 +61,72 @@ Read-only inspection found:
   Easy Mode and a saved selection are both on. Existing profile tests cover
   duplicate-key removal and active/inactive generated configurations.
 
-The owner's report that no choices appeared in any game was **not reproduced**
-by the target-side store or Parent Center controller probes. Those probes do
-not capture the installed screen, and they do not replace the owner's physical
-observation. The next physical test should use the two exact titles above. If
-either still displays “NO VERIFIED CHEATS,” record the selected title and
-screen; that would indicate a mismatch between the running UI path and the
-target-tested controller path.
+The owner later reported that all seven physical acceptance checks for the
+three independent controls passed on Blue at generation
+`20261211-074459-168472`. This accepts the Master Easy Mode, per-game
+assistance, and individual-cheat controls and their interaction. It does not
+mean that Bubble Bobble was installed or physically tested; its runtime CHT
+file remains absent, and broader platform coverage remains unimplemented.
+
+## Current source coverage and expansion proposal
+
+At the product's pinned
+[libretro-database CHT tree](https://github.com/libretro/libretro-database/tree/349eee8f742f3990570f210b2f15da7614acab88/cht),
+upstream has CHT directories for all nine unique database families used by
+KiddOS's ten platform variants.
+Directory file counts are an inventory signal only; a file is not a verified
+KiddOS match until its ROM revision is joined to exact database metadata and
+its core behavior is validated.
+
+| KiddOS platform | Core family | Upstream `.cht` files at pinned revision |
+|---|---|---:|
+| Game Boy | Gambatte | At least 1,000 (directory listing limit) |
+| Game Boy Color | Gambatte | 960 |
+| Game Boy Advance | mGBA | 516 |
+| NES | FCEUmm | 997 |
+| SNES | Snes9x | At least 1,000 (directory listing limit) |
+| Mega Drive / Genesis | Genesis Plus GX | At least 1,000 (directory listing limit) |
+| Neo Geo Pocket | Beetle NeoPop | 5 |
+| Neo Geo Pocket Color | Beetle NeoPop | 29 |
+| Horizontal and vertical Arcade | FinalBurn Neo | 72 |
+
+The product source currently curates seven exact GB/GBC ROM records and seven
+corresponding CHT files. Six CHT files are present on Blue; the Bubble Bobble
+file is the missing seventh. The source and full factory payload packager
+already contain it. The old incremental deployment helper's explicit cheat
+file list omitted Bubble Bobble, while the installed authorized runtime
+manifest permits UI and scoped visual assets but not cheat-data files. No
+direct file copy should bypass that policy.
+
+Recommended integration, pending implementation authorization:
+
+1. Generate a small curated catalog from one pinned libretro-database commit
+   and the No-Intro metadata from that same commit. Add only entries joined by
+   exact raw-ROM MD5 and the existing platform/core registry. Preserve the
+   full source title/revision, CHT path, license, and source commit. Keep
+   filename/title-only, hack, and alternate-revision matches unavailable.
+2. Package only CHT files referenced by exact supported catalog entries,
+   plus their attribution and license. Add a narrowly scoped, path- and
+   SHA-256-constrained cheat-data authorization to the persistent runtime
+   update policy, or supply them in a future approved full payload. Do not
+   add a general writable data directory or use the legacy direct-copy helper.
+3. Add tests for every catalog/data pair, exact and near-miss ROM hashes,
+   platform/core mismatch, malformed CHTs, packaging hashes, and authorized
+   update rejection for unlisted paths. For each newly supported core, verify
+   the generated code file and apply behavior on the target before claiming
+   functional support.
+4. Treat FBNeo as a separate validation track. Upstream has 72 RetroArch CHT
+   files; [Libretro's FBNeo documentation](https://docs.libretro.com/library/fbneo/#cheats)
+   also describes a distinct native cheat package and says its options appear
+   in core options rather than the RetroArch Cheats menu. Do not assume the
+   cartridge ROM-MD5 contract fits zipped arcade
+   sets. First establish an exact set identity and confirm the selected
+   cheat mechanism with the installed core. Both Arcade orientations share
+   this one core/data family.
+
+This proposal adds coverage to the existing Parent Center and three-level
+gate; it does not call for a new interface or change the accepted behavior.
+No expansion data or runtime policy has been implemented in this task.
 
 ## Bubble Bobble packaging omission
 
@@ -85,23 +145,9 @@ requires either a separately authorized content-data update path or the next
 owner-approved image provisioning step. This omission does not block the two
 available physical test anchors.
 
-## Physical test procedure
-
-For each anchor in Parent Mode → Games:
-
-1. Turn Master Easy Mode **On** for this test.
-2. Open the exact title's Game Settings → Configure Game Assistance.
-3. Enable **Infinite lives** for Kirby or **Unlimited Lives/Misses** for Game
-   & Watch Gallery 3. Confirm the selected state persists after leaving and
-   reopening the page.
-4. Launch the same ROM and verify the named effect in gameplay. Exit normally
-   and confirm save/resume remains intact.
-5. Restore Master Easy Mode to its original **Off** preference after testing
-   unless the owner chooses to retain it.
-
 The exact ROM match, available list, core compatibility, generated file,
-selected flag, and auto-apply configuration are automated/target-verified. The
-actual cheat effect in a live game remains pending owner physical acceptance.
+three-way enabled gate, and auto-apply configuration have automated coverage;
+the owner has physically accepted all seven Game Assistance checks on Blue.
 Gambatte's official documentation lists RetroArch Cheats as supported and
 identifies its core library name as `Gambatte`:
 [Libretro Gambatte documentation](https://docs.libretro.com/library/gambatte/).

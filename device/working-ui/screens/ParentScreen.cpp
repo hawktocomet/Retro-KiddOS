@@ -1005,6 +1005,22 @@ void drawParentGameAssistance(
             "    LEFT/RIGHT CHANGE",
         42, 186, ui.palette.muted);
 
+    SDL_Rect gameToggle{32, 207, 656, 40};
+    const bool gameToggleAvailable = parentCenter.assistanceAvailable();
+    const auto gameFill = gameToggleAvailable &&
+            parentCenter.assistanceSelection() == 0
+        ? ui.palette.selection : ui.palette.panel;
+    SDL_SetRenderDrawColor(r, gameFill.r, gameFill.g, gameFill.b, 255);
+    drawParentRoundedRect(r, gameToggle, 10);
+    drawTextAt(r, ui.footerFont,
+        gameToggleAvailable
+            ? std::string("GAME ASSISTANCE: ") +
+                (parentCenter.assistanceGameEnabled() ? "ON" : "OFF")
+            : "GAME ASSISTANCE: UNAVAILABLE",
+        50, 218,
+        gameToggleAvailable && parentCenter.assistanceGameEnabled()
+            ? ui.palette.text : ui.palette.muted);
+
     if (!parentCenter.assistanceAvailable()) {
         drawTextAt(r, ui.labelFont,
             "NO VERIFIED CHEATS FOR THIS ROM REVISION",
@@ -1022,22 +1038,22 @@ void drawParentGameAssistance(
         const int scroll = parentCenter.assistanceScroll();
         const int end = std::min(static_cast<int>(cheats.size()), scroll + 6);
         for (int row = scroll; row < end; ++row) {
-            const int y = 214 + (row - scroll) * 62;
-            SDL_Rect box{32, y, 656, 54};
-            const auto fill = row == parentCenter.assistanceSelection()
+            const int y = 258 + (row - scroll) * 55;
+            SDL_Rect box{32, y, 656, 49};
+            const auto fill = row + 1 == parentCenter.assistanceSelection()
                 ? ui.palette.selection : ui.palette.panel;
             SDL_SetRenderDrawColor(r, fill.r, fill.g, fill.b, 255);
-            drawParentRoundedRect(r, box, 10);
+            drawParentRoundedRect(r, box, 9);
             const auto& cheat = cheats[static_cast<std::size_t>(row)];
             drawTextAt(r, ui.labelFont,
-                cheat.enabled ? "[X]" : "[ ]", 48, y + 15,
+                cheat.enabled ? "[X]" : "[ ]", 48, y + 13,
                 cheat.enabled ? ui.palette.success : ui.palette.muted);
-            drawTextAt(r, ui.footerFont, cheat.description, 108, y + 18,
+            drawTextAt(r, ui.footerFont, cheat.description, 108, y + 16,
                 ui.palette.text);
         }
     }
     drawTextAt(r, ui.footerFont,
-        "UP/DOWN NAVIGATE   A TOGGLE   LEFT/RIGHT FILTER   L/R PAGE   B BACK",
+        "UP/DOWN SELECT   A TOGGLE   LEFT/RIGHT FILTER   L/R PAGE   B BACK",
         28, 660, ui.palette.muted);
     drawHardwareNotice(ui);
     SDL_RenderPresent(r);

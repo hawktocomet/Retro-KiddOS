@@ -450,7 +450,10 @@ NavigationCommand NavigationController::handleConfirm() {
             ui.hardwareNoticeUntil = SDL_GetTicks() + 1800;
         }
     } else if (screen == Screen::ParentGameAssistance) {
-        context_.parentCenter.toggleSelectedCheat();
+        if (!context_.parentCenter.toggleSelectedAssistance()) {
+            ui.hardwareNotice = "GAME ASSISTANCE SETTING FAILED";
+            ui.hardwareNoticeUntil = SDL_GetTicks() + 1700;
+        }
     } else if (screen == Screen::ConfirmGameProgressReset) {
         const auto result = context_.parentCenter.resetSelectedResumePoint();
         if (result == KiddosGames::ResetResumePointResult::Removed) {

@@ -113,8 +113,9 @@ public:
     bool openGameAssistance();
     void cycleAssistanceFilter(int direction);
     void moveAssistanceSelection(int delta);
-    bool toggleSelectedCheat();
+    bool toggleSelectedAssistance();
     bool assistanceAvailable() const;
+    bool assistanceGameEnabled() const;
     KiddosGames::AssistanceFilter assistanceFilter() const;
     const std::vector<KiddosGames::CheatOption>& assistanceCheats() const;
     int assistanceSelection() const;
@@ -163,6 +164,7 @@ private:
     int assistanceSelection_ = 0;
     int assistanceScroll_ = 0;
     bool assistanceAvailable_ = false;
+    bool assistanceGameEnabled_ = true;
     int audioMaximum_ = 40;
     bool audioSettingsReady_ = true;
     int brightnessMaximum_ = 100;

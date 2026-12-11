@@ -211,6 +211,22 @@ bool GameAssistanceStore::toggleEasyMode() const {
     return setEasyMode(!easyMode());
 }
 
+bool GameAssistanceStore::setGameEnabled(
+    const std::filesystem::path& rom, bool enabled) const {
+    const auto id = identity(rom);
+    if (id.empty()) return false;
+    return writeAtomic(gameEnabledPath(id),
+        std::string("KIDDOS_GAME_ASSISTANCE_ENABLED_V1\n") +
+        (enabled ? "ON\n" : "OFF\n"));
+}
+
+bool GameAssistanceStore::toggleGameEnabled(
+    const std::filesystem::path& rom) const {
+    bool enabled = false;
+    if (!loadGameEnabled(rom, enabled)) return false;
+    return setGameEnabled(rom, !enabled);
+}
+
 std::string GameAssistanceStore::md5File(
     const std::filesystem::path& path) {
     int descriptors[2]{};
@@ -314,6 +330,35 @@ std::filesystem::path GameAssistanceStore::selectionsPath(
     return configRoot_ / "games" / (id + ".conf");
 }
 
+std::filesystem::path GameAssistanceStore::gameEnabledPath(
+    const std::string& id) const {
+    return configRoot_ / "games" / (id + ".enabled");
+}
+
+bool GameAssistanceStore::loadGameEnabled(
+    const std::filesystem::path& rom, bool& enabled) const {
+    const auto id = identity(rom);
+    if (id.empty()) return false;
+    const auto path = gameEnabledPath(id);
+    std::ifstream input(path);
+    if (!input) {
+        std::error_code error;
+        if (std::filesystem::exists(path, error) || error) return false;
+        // Existing per-game cheat selections predate the game-level switch.
+        // Default On to retain their previous effective behavior.
+        enabled = true;
+        return true;
+    }
+    std::string header, value, extra;
+    if (!std::getline(input, header) ||
+        header != "KIDDOS_GAME_ASSISTANCE_ENABLED_V1" ||
+        !std::getline(input, value) || (value != "ON" && value != "OFF") ||
+        std::getline(input, extra) || !input.eof())
+        return false;
+    enabled = value == "ON";
+    return true;
+}
+
 bool GameAssistanceStore::gameForRom(
     const std::filesystem::path& rom, AssistanceGame& game) const {
     const std::string digest = md5File(rom);
@@ -329,6 +374,7 @@ bool GameAssistanceStore::gameForRom(
     result.coreLibrary = selected->coreLibrary;
     if (!parseCheatFile(cheatDataRoot_ / selected->cheatFile, result.cheats))
         return false;
+    if (!loadGameEnabled(rom, result.enabled)) return false;
     std::vector<std::string> enabled;
     if (!loadSelections(rom, enabled)) return false;
     const std::set<std::string> enabledSet(enabled.begin(), enabled.end());
@@ -444,6 +490,8 @@ AssistanceLaunch GameAssistanceStore::prepareLaunch(
     std::ostringstream text;
     text << "cheats = " << game.cheats.size() << "\n\n";
     const bool easyModeEnabled = easyMode();
+    const bool gameEnabled = game.enabled;
+    const bool assistanceEnabled = easyModeEnabled && gameEnabled;
     bool selected = false;
     for (std::size_t index = 0; index < game.cheats.size(); ++index) {
         const auto& cheat = game.cheats[index];
@@ -452,13 +500,13 @@ AssistanceLaunch GameAssistanceStore::prepareLaunch(
              << "cheat" << index << "_code = \""
              << escapeConfig(cheat.code) << "\"\n"
              << "cheat" << index << "_enable = "
-             << (cheat.enabled && easyModeEnabled ? "true" : "false")
+             << (cheat.enabled && assistanceEnabled ? "true" : "false")
              << "\n\n";
         selected = selected || cheat.enabled;
     }
     if (!writeAtomic(autoFile, text.str())) return {};
     launch.compatible = true;
-    launch.applyAfterLoad = easyModeEnabled && selected;
+    launch.applyAfterLoad = assistanceEnabled && selected;
     return launch;
 }
 

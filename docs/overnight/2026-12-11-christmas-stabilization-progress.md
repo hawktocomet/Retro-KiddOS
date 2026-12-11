@@ -6,22 +6,21 @@ Device scope: Blue only; no SD-card writes, factory image builds, or reboots.
 
 ## Current checkpoint
 
-- Game Assistance audit completed against Blue's actual 50-game library and
-  installed cheat data. See
-  [`2026-12-10-game-assistance-audit.md`](2026-12-10-game-assistance-audit.md).
-- Exact GB/GBC matches with installed data: Kirby's Dream Land and Game & Watch
-  Gallery 3. Target-side probes confirmed Parent Center availability and
-  per-game auto-load file generation. Easy Mode is currently Off and neither
-  title has a saved cheat selection. In-game effects remain for physical
-  acceptance.
+- The owner physically accepted all seven Game Assistance checks on Blue at
+  runtime generation `20261211-074459-168472`, including the three independent
+  controls. This accepts the implementation and tested effects, not broader
+  database coverage. See
+  [`2026-12-10-game-assistance-audit.md`](2026-12-10-game-assistance-audit.md)
+  for source coverage, the Bubble Bobble omission, and the proposed expansion
+  approach.
 - Bubble Bobble's exact-match `.cht` is in source but absent on Blue. Its
   database fixture and parser coverage remain; no legacy direct-copy update
   was added because the current immutable update policy does not authorize
   `.cht` updates. No file was installed outside the authorized mechanism.
-- Blue's UI remains at the last accepted deployment generation
-  `20261210-222526-150403`, SHA-256
-  `c659792c7f9bc4725e67fdcd16a0a5dff3a6729f95038ef4aab01a5886ebea41`.
-  No implementation deployment or reboot was performed during this audit.
+- Blue's accepted UI is at runtime generation `20261211-074459-168472`, SHA-256
+  `ba9b1d29cb1426791610ea4cc1ac5c08dce8720f053d5c00dbed208ee36a204b`.
+  The owner reports all seven Game Assistance checks passed on this generation.
+  No reboot or image build was performed.
 - Passive health: KiddOS Home, hardware service, ConnMan, SSH, and runtime
   integrity services are active; `/storage` and `/storage/roms` are mounted;
   RetroArch and MPV are stopped. GAMES has about 4.0 GiB free. The persistent
@@ -52,14 +51,12 @@ Device scope: Blue only; no SD-card writes, factory image builds, or reboots.
   the separate documentation commit records the handoff. No push, merge,
   tag, release publication, image build, or Blue reboot was performed.
 
-No new runtime defect was demonstrated by the software audit. The only
-unresolved mismatch is the owner's physical report of empty Game Assistance
-lists; target-side list probes did find two verified entries, so physical
-screen and effect checks remain necessary.
+No unresolved Game Assistance behavior defect remains after the owner's
+physical acceptance. Catalog expansion and the Bubble Bobble target-data
+omission remain separate exact-matching and integrity-policy work.
 
 ## Physical acceptance still pending
 
-- Game Assistance effects on Kirby's Dream Land and Game & Watch Gallery 3.
 - Representative play on all supported platforms, including vertical Arcade.
 - Full-length movie and TV episode playback endurance.
 - Cold boot, audio/preferences persistence, and ordinary Wi-Fi reconnect.
