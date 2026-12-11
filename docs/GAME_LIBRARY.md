@@ -144,11 +144,18 @@ Wi-Fi functionality remains a separate service and still uses the
 - Per-game Resume/Fresh Start settings and targeted state reset are implemented;
   actual save/resume compatibility still needs validation on each supported
   core and is not claimed as physically accepted.
-- Handheld cheat selection is implemented for exact-matched GB/GBC ROMs and is
-  Easy Mode off by default. The duplicate RetroArch config-key defect that
-  suppressed the selected cheat path and auto-apply setting is corrected.
-  Gameplay effect on Blue after the correction remains unverified; generated
-  configuration alone is not acceptance evidence.
+- Handheld cheat selection is exact-hash matched and is Easy Mode off by
+  default. On Blue's 50-game library, Kirby's Dream Land (GB) and Game & Watch
+  Gallery 3 (GBC) match installed data and expose 5 and 1 Recommended choices
+  through the target-tested Parent Center controller path. Their automatic
+  launch files and auto-apply flags were generated in an isolated target probe.
+  Master Easy Mode is currently Off and neither title has a saved cheat
+  selection, so no cheat is presently active. Bubble Bobble is also an exact
+  match but its `.cht` is missing from Blue due an older deployment list
+  omission; that list is corrected in source, but the current immutable runtime
+  update policy does not authorize `.cht` data updates. Physical cheat effects
+  for the current test-card library remain pending owner retest. See the
+  [Game Assistance audit](overnight/2026-12-10-game-assistance-audit.md).
 - Movies, playlists, and TV shows require their category-specific artwork and
   media content.
 - Music playlists and TV seasons are assignable containers; tracks and

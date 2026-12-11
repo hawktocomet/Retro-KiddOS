@@ -14,10 +14,11 @@ game or media item to its existing playback service. Games run through
 RetroArch; movies, TV, and music retain their existing MPV/ALSA paths.
 
 The application returns to KiddOS Home after a game, movie, or TV launch ends.
-Music runs only in Now Playing and is stopped by the Home hold or the deliberate
-legacy exit chord. B is inert in Now Playing; in Track Selection it returns to
-Now Playing without changing the track. The hardware service continues to own
-volume, mute, brightness, and the Home hold.
+A two-second Select hold is the intentional exit from playback, including
+music; it preserves the existing resume data. B remains Back during menu
+navigation and is inert on the music Now Playing screen. From Track Selection,
+B returns to its previous music screen without stopping playback. The hardware
+service continues to own volume, mute, brightness, and Pocket Mode.
 
 ## Main source responsibilities
 
@@ -100,19 +101,15 @@ before unblanking. While pocketed, music timeout and brightness-limit updates
 do not write the backlight brightness attribute, so they cannot undo the
 power-off request. Ordinary inputs do not wake the display: the UI filters
 face/D-pad/START/SELECT while retaining L/R; the hardware service continues to
-handle volume and ignores the inward mute toggle. The Home rocker gesture and
-START+SELECT exit chord are suppressed while pocket locked. Their pending state
-is cleared on lock, and queued chord input is drained on unlock before fresh
-chords are accepted. A short power press wakes and resets the inactivity timer.
+handle volume and ignores the inward mute toggle. A short power press wakes and
+resets the inactivity timer.
 On music exit, UI socket loss, service shutdown, or session-lease expiry, the
 service restores display power and releases the power-key grab. Startup also
 restores the persisted brightness and unblanks the display after an unclean
 service failure. The owner passed all 18 Phase 4.5 checks and the six final
 pocket-lock checks on Blue with the original stock kernel and corrected Linux
 DTB. This includes uninterrupted volume adjustment and pocketed mute
-suppression; both Home-rocker and START+SELECT exits are blocked while pocket
-locked, then work after power-button unlock. The complete accepted baseline is
-frozen in the Phase 4.5 handoff.
+suppression. The complete accepted baseline is frozen in the Phase 4.5 handoff.
 
 Wi-Fi settings stay in the Parent Center. ConnMan retains saved credentials;
 disabling Wi-Fi changes the radio preference only. Release provisioning seeds

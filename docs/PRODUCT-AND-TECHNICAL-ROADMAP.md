@@ -1,8 +1,8 @@
 # Retro KiddOS Product & Technical Roadmap
 
-**Status:** Living design document  
-**Last consolidated:** December 6, 2026
-**Scope:** Historical product decisions discussed November 16–20, 2026, with approved future requirements added December 5, 2026
+**Status:** Historical roadmap; Christmas direction supersedes conflicting gates
+**Last consolidated:** December 11, 2026
+**Scope:** Product decisions and deferred architecture research, not an active implementation queue
 
 **Supersession note (December 5, 2026):** For the Christmas 2026 release, the
 current child experience, supported-system scope, deployment authorization,
@@ -13,14 +13,27 @@ earlier discussion as historical context; its older single-feature Home,
 Sega Master System, multiplayer, and approval details are not current release
 instructions.
 
-## Factory integration checkpoint — December 7, 2026
+## Christmas release direction — December 11, 2026
 
-The Windows Media Manager at 0509c26 is accepted for physical integration.
-The validated factory candidate uses the exact accepted payload, DTB and
-wireless module, and fits the designated 8 GB disposable card. Windows
-administrator elevation is the remaining gate to verified flashing. The
-Christmas path continues through clean first boot, media acceptance,
-three-device provisioning, and backups. [Factory integration handoff](phase5/FACTORY-IMAGE.md)
+The current goal is two stable, fully populated handhelds: Blue and Purple.
+Green becomes the development console after Christmas. Blue is the only
+authorized development device. Follow
+[`CURRENT-PRODUCT-DIRECTION-2026-11-30.md`](CURRENT-PRODUCT-DIRECTION-2026-11-30.md)
+and the consolidated
+[`Christmas stabilization record`](overnight/2026-12-11-christmas-release-stabilization.md)
+for accepted behavior and remaining physical gates.
+
+Media Manager development, independent reproducible factory-image work,
+kernel/DTB/driver modernization, permanent wireless hardware corrections,
+multiplayer, and new platforms are deferred. Historical statements below that
+describe these as the next phase or a Christmas gate no longer authorize work
+or block Christmas qualification. Preserve their research and artifacts.
+
+## Historical factory integration checkpoint — December 7, 2026
+
+This checkpoint records the earlier integration plan only. Media Manager and
+independent factory-image work are deferred until after Christmas. Neither is a
+current release gate. No card was flashed as part of the December 11 work.
 
 ## Phase 4 requirements and Phase 4.25 correction — December 5, 2026
 
@@ -38,11 +51,12 @@ LDO1 regulator ownership correction; the exact artifact, checksum, build
 procedure, compatibility record, and offline rollback are preserved there.
 The latest accepted UI and hardware-service artifacts are installed on Blue.
 
-Phase 5 is the next product workstream. Its Media Manager contract and
-readiness requirements are finalized in
+The former Phase 5 Media Manager contract and readiness requirements are
+retained in
 [PHASE5-MEDIA-MANAGER-HANDOFF.md](PHASE5-MEDIA-MANAGER-HANDOFF.md), but
-implementation has not started and still requires explicit owner authorization.
-No release image has been built, and Purple and Green have not been touched.
+implementation is deferred until after Christmas. It is not a release blocker.
+No image build or card write was authorized by the December 11 task; Purple and
+Green remain untouched.
 
 ### Phase 4 — Parent Center
 

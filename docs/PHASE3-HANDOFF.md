@@ -1,13 +1,22 @@
 # KiddOS Phase 3 acceptance and handoff
 
-**Updated:** December 5, 2026
+**Updated:** December 11, 2026
 **Status:** The owner has physically accepted Choose & Play, Reset Resume Point
 (including clearing an existing checkpoint and creating/restoring a new one),
 and music functionality on Blue. Previous/next icon refinement was deferred at
-Phase 3 and is now implemented in Phase 4.5A; physical review is pending.
-Additional console compatibility, independent
-TV-season acceptance, music pocket mode, legacy checkpoint migration behavior,
-and final release integration/endurance work remain open.
+Phase 3 and is now implemented in Phase 4.5A. The later Music Pocket Mode
+Select-hold correction is physically accepted on Blue at generation
+`20261210-222526-150403`. Additional console compatibility, independent
+TV-season acceptance, legacy checkpoint migration behavior, and final release
+integration/endurance work remain open.
+
+**Current release-direction note — December 11, 2026:** This handoff retains
+historical Phase 3 detail. Its older three-device/final-image gate is
+superseded by the two-device Blue/Purple goal and current physical gate in
+[`CURRENT-PRODUCT-DIRECTION-2026-11-30.md`](CURRENT-PRODUCT-DIRECTION-2026-11-30.md)
+and [`overnight/2026-12-11-christmas-release-acceptance.md`](overnight/2026-12-11-christmas-release-acceptance.md).
+Green becomes the post-Christmas development device; Media Manager and
+independent factory-image work are deferred.
 
 ## Baseline and current revision
 
@@ -325,10 +334,10 @@ checks remain supporting evidence and are not physical acceptance.
 ## Outstanding Phase 3 and release items
 
 **Phase 4.5 update:** the previously deferred previous/next icon refinement is
-implemented in the 4.5 music screen. Music Pocket Mode remains deferred; the
-Blue runtime could not be queried for confirmation of short/long power-key
-events or actual `bl_power` behavior, so the existing normal power handling was
-left untouched. See [PHASE4.5-HANDOFF.md](PHASE4.5-HANDOFF.md).
+implemented in the 4.5 music screen. The earlier Pocket Mode deferral was later
+resolved; the current Select-hold behavior and hints passed all eight owner
+checks on Blue at generation `20261210-222526-150403`. See
+[`2026-12-11-music-pocket-select-hold-correction.md`](overnight/2026-12-11-music-pocket-select-hold-correction.md).
 
 - **Additional console compatibility testing:** test representative
   owner-supplied content across the supported systems, including launch,
@@ -337,8 +346,10 @@ left untouched. See [PHASE4.5-HANDOFF.md](PHASE4.5-HANDOFF.md).
 - **Independent TV-season acceptance:** provide another season and verify its
   independent assignment, artwork, resume, episode order/advance, L/R
   controls, and season-end return.
-- **Music pocket mode:** remains deferred; the earlier investigation did not
-  establish a reliable display-only power path.
+- **Music Pocket Mode:** implemented and physically accepted on Blue for the
+  current Pocket Mode Select-hold correction. All eight owner checks passed on
+  generation `20261210-222526-150403`; final-image and three-device
+  qualification remain open.
 - **Music icon polish:** addressed by Phase 4.5; physical visual review is
   pending.
 - **Legacy checkpoint migration behavior:** legacy automatic checkpoints

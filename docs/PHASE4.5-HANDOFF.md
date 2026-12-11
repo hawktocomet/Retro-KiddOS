@@ -15,6 +15,15 @@ interface refinement).
 **Phase 4.5B starting commit:** `b849924015d408192784786bb9fe27e728f936a3`.
 **Phase 4.5B implementation commit:** `e5292d8ce1db47782470272c242509d525f3d63e`.
 
+**Current Christmas direction — December 11, 2026:** Phase 4.5's accepted
+functionality remains frozen absent a reported regression. Its historical
+three-device/final-image gates are superseded by the current two-device
+Blue/Purple physical acceptance plan in
+[`CURRENT-PRODUCT-DIRECTION-2026-11-30.md`](CURRENT-PRODUCT-DIRECTION-2026-11-30.md)
+and [`overnight/2026-12-11-christmas-release-acceptance.md`](overnight/2026-12-11-christmas-release-acceptance.md).
+Green becomes the post-Christmas development device; Media Manager and
+independent factory-image development are deferred.
+
 Phase 4.25 remains physically accepted: the owner reported that all nine
 acceptance checks passed and that everything works great. The owner physically
 reviewed the original Phase 4.5 music build and confirmed track restart/resume,
@@ -210,8 +219,9 @@ that acceptance is recorded at the top of this handoff.
 
 - Phase 4.5A's vertical list, playback controls, navigation, artwork, and
   shuffle/repeat behavior are physically accepted by the owner.
-- Pocket Mode implementation and automated checks are recorded below; physical
-  power-switch and complete display-off behavior remain pending.
+- The owner later physically accepted all eight Pocket Mode checks on Blue for
+  generation `20261210-222526-150403`; see the current Select-hold acceptance
+  record in [`docs/overnight/2026-12-11-music-pocket-select-hold-correction.md`](overnight/2026-12-11-music-pocket-select-hold-correction.md).
 - No unattended audio playback was performed.
 - No game, movie, TV, native save, resume checkpoint, parent setting, Wi-Fi,
   or controller-remap data was changed.
@@ -220,7 +230,8 @@ that acceptance is recorded at the top of this handoff.
 
 - Phase 4.5A music playback, Track Selection, artwork, shuffle/repeat, and exit
   behavior are accepted. Repeat those only if a new defect appears.
-- Pocket Mode physical acceptance is listed in the Phase 4.5B section below.
+- Pocket Mode's eight current checks are accepted for generation
+  `20261210-222526-150403`; do not repeat them without a reported regression.
 
 ## Phase 4.5A final music interface refinement
 
@@ -469,13 +480,10 @@ appearance and Pocket Mode remain physical checks.
 
 ### Physical acceptance checklist
 
-Previously passed: Pocket Mode activates; music continues; intended controls
-work; unintended controls are ignored. Retest only the failed display-off
-behavior on Blue: during an active music session, briefly tap power once and
-confirm the display/backlight goes fully dark and stays dark for at least 20
-seconds; briefly tap power again and confirm the display returns at the
-current parent-limited brightness. Exit music normally and confirm the display
-is on. No long hold is needed.
+The former display-off check was superseded by the owner's report that all
+eight Pocket Mode checks passed on Blue at generation
+`20261210-222526-150403`. Pocket Mode is accepted for that generation; do not
+repeat the check without evidence of a regression.
 
 Do not hold the power switch during this brief-toggle review: a hold of at least
 1.5 seconds deliberately invokes Blue's currently configured suspend action.

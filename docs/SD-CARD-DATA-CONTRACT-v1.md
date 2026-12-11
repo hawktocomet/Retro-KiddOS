@@ -195,9 +195,9 @@ Reset Resume Point requires explicit confirmation and removes only the selected 
 
 ## 6. Game assistance data
 
-The read-only, versioned cheat source data ships beneath `/storage/roms/.kiddos/cheat-data/`. It contains six libretro `.cht` files matched to installed raw GB/GBC ROM revisions using No-Intro MD5 metadata; attribution and the CC BY-SA 4.0 license are stored beside the data. No ROM bytes are included.
+The read-only, versioned cheat source data ships beneath `/storage/roms/.kiddos/cheat-data/`. The current catalog contains seven libretro `.cht` files matched to exact raw GB/GBC ROM revisions using No-Intro MD5 metadata; attribution and the CC BY-SA 4.0 license are stored beside the data. No ROM bytes are included. A title is offered only when both its exact ROM hash and matching cheat file are present. The seven source files do not imply that every installed game has a match. Keep the catalog, attribution, and license together when provisioning. The supported runtime update manifest currently does not authorize `.cht` data updates; do not copy around runtime-integrity protection.
 
-The global Easy Mode setting is stored in `/storage/.config/kiddos/game-assistance/easy-mode.conf` and defaults Off. Per-game selected cheat IDs are stored under `games/`, keyed by a stable ROM-root-relative identity. Disabling Easy Mode does not clear those selections. On launch, KiddOS builds a core/game-specific RetroArch cheat file beneath `autoload/` and enables auto-apply only for a matching supported ROM when Easy Mode is on and at least one cheat is selected. Unmatched ROM revisions and unsupported cores receive an isolated empty cheat path. A duplicate-key precedence defect in RetroArch 1.20.0's generated runtime profile was corrected; the game effect after the correction awaits Blue owner evaluation. These files do not alter native game saves or progress-state configuration.
+The global Easy Mode setting is stored in `/storage/.config/kiddos/game-assistance/easy-mode.conf` and defaults Off. Per-game selected cheat IDs are stored under `games/`, keyed by a stable ROM-root-relative identity. Disabling Easy Mode does not clear those selections. On launch, KiddOS builds a core/game-specific RetroArch cheat file beneath `autoload/` and enables auto-apply only for a matching supported ROM when Easy Mode is on and at least one cheat is selected. Unmatched ROM revisions and unsupported cores receive an isolated empty cheat path. Current target-side launch-path probes verified exact GB/GBC source anchors and generated configuration, but physical in-game effect acceptance remains pending. These files do not alter native game saves or progress-state configuration.
 
 ## 7. Device configuration contracts
 
@@ -265,6 +265,26 @@ reset. The desktop utility is not part of Phase 4.
 Device identity and unique device naming are Phase 5 provisioning concerns.
 The future Media Manager may provision `theme.conf` by writing a valid
 configuration atomically; absent configuration must continue to mean Blue.
+
+### Per-device settings and playback checkpoints
+
+These settings are stored on the STORAGE partition under
+`/storage/.config/kiddos/` and must be initialized or retained independently
+for each handheld:
+
+- `game-display-profiles.conf` — per-platform Fit/Stretch and bezel settings.
+- `media-display-profiles.conf` — independent Movie and TV Fit/Stretch settings.
+- `game-visual-styles.conf` — per-platform screen-effect and palette settings.
+- `theme.conf`, `audio.conf`, `brightness-limit.conf`, `wifi-enabled.conf`,
+  `slots.conf`, `experience.conf`, and `pin.hash` — device preferences and
+  Parent Center configuration.
+- `game-progress/`, `music-state/`, `movie-watch-later/`,
+  `tv-watch-later/` — game save/resume and playback progress.
+
+Do not copy these paths from Blue to Purple as a bulk configuration seed.
+Establish a separate backup and retain each device's own settings, saved
+progress, credentials, and identity. The Parent PIN hash is device-specific;
+never write a plaintext PIN into a content preparation package.
 
 ### Desktop Media Manager content and device provisioning contract
 

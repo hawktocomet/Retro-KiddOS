@@ -179,6 +179,63 @@ spaced controller badges and a rounded KiddOS music-style progress track. The
 overlay remains an MPV OSD layer and does not resize the video. No playback
 controls or MPV command-line options changed.
 
+## Current acceptance and Christmas gate update — December 11, 2026
+
+The owner has physically accepted all eight Pocket Mode checks on Blue for
+generation `20261210-222526-150403`. This records the pocketed Select-hold
+suppression, cancellation/reset and fresh-press behavior, the retained switch
+entry/wake behavior, and state-aware hints. The approved 50-game box art and
+supplied platform/bezel visual assets have also been accepted. The owner has
+separately accepted the video-overlay visuals, Game Boy viewport/hold
+correction, and Fit/Stretch scaling. These component acceptances do not pass
+the final Christmas image or three-device qualification.
+
+The current release gates remain:
+
+1. **Full media endurance:** complete a full-length movie and an unaltered full
+   TV episode through the KiddOS playback path.
+2. **Final image construction and boot:** build the release image and complete
+   owner-controlled readback, first boot, resize/provisioning, normal cold boot,
+   and repeat fresh-install checks. The 2026-12-07 release candidate has not
+   been physically flashed; the separately authorized intermediate
+   development image does not substitute for final-image acceptance.
+3. **Provisioning and identity:** verify release-owned storage seeds and unique
+   device identities on the final image and on each household device.
+4. **Wireless and reboot:** complete final-image wireless recovery/reconnect
+   and reboot checks. Runtime-update persistence, recovery, and rollback passed
+   on the intermediate development image. Gameplay Wi-Fi interruptions remain
+   correlated with display power teardown; the permanent kernel-level fix is
+   deferred, with the existing userspace recovery guard retained.
+5. **Audio cold boot:** verify persisted audio safety settings after cold boot
+   on the final image. Runtime volume/mute behavior has prior physical
+   acceptance on Blue.
+6. **Three-device installation:** independently provision and accept Blue,
+   Purple, and Green. Only Blue has been used for development; Purple and Green
+   remain untouched.
+7. **Final integrity and regression:** run storage-integrity and release
+   regression checks against the final packaged artifact.
+
+Outstanding owner review on the current development runtime is narrower:
+
+- Normal Music/Movie/TV Select-hold exits, B Back versus playback behavior,
+  and context-specific hints across the expanded shared-header screens.
+- Universal Select hold and Start+Select/brightness-slider behavior across
+  menus, Parent Center, and games, without repeating already accepted Game Boy
+  or Pocket Mode checks.
+- Representative gameplay and per-platform Fit/Stretch, bezel orientation,
+  shaders, palettes, controls, and save/resume across supported systems. The
+  50-game library is test content; it is not evidence that every game or core
+  has passed.
+- Game Assistance listing/effects. Bubble Bobble's authentic cheat file is
+  not in Blue's authorized runtime data, so its physical check is blocked until
+  the data is packaged through an approved path. Current verified cheat
+  coverage is limited to exact GB/GBC ROM revisions.
+
+The front-box-art acceptance is recorded in
+[`CONTENT-ARTWORK-STANDARD.md`](CONTENT-ARTWORK-STANDARD.md); the Pocket Mode
+acceptance and rollback generation are recorded in
+[`overnight/2026-12-11-music-pocket-select-hold-correction.md`](overnight/2026-12-11-music-pocket-select-hold-correction.md).
+
 Sixteen 720×720 previews (movie and TV under all eight themes) were generated
 from `renderVideoOverlayAss()` and the existing private test footage. They are
 in `~/Projects/Retro-Pixel-Pocket/Build-Workspace/build/video-overlay-previews/`
@@ -203,3 +260,46 @@ navigation-hint usability pass is still future work: review outdated
 Start+Select instructions and use the dedicated Home button where applicable.
 No broader hint redesign is included here. No factory image, candidate-v4 or
 SD-card write was performed.
+in `~/Projects/Retro-Pixel-Pocket/Build-Workspace/build/video-overlay-previews/`
+and are not repository or release artifacts. Focused playback/overlay,
+MPV-launch, movie-resume, music-transport, music-workflow, theme-palette and
+architecture regression runners passed. Blue's MPV option compatibility check
+again accepted all 42 generated movie/TV arguments.
+
+The ARM64 executable SHA-256 is
+`8863d4691b224aec15e43efa1015020a4f7c74dbb84a7ec8df998c1d0e9d3686` and the
+same hash is installed on Blue. The pre-deployment executable is retained at
+`/storage/roms/.kiddos/kiddos-ui.pre-stabilization-20261209-155755-47317`,
+SHA-256 `66f27f6af21b25ee73941e1bdbc1a1fe0880c1cd1053e2b345a27618dfb1d7e0`.
+Home, hardware, ConnMan, SSH and journal storage are active; `/storage` and
+`/storage/roms` are mounted, there are no failed systemd units, and no MPV
+process remains. No device configuration or SD card was changed.
+
+The owner has now physically accepted all eight requested visual checks for
+the video overlay. Together with the previously reported nine functional
+passes, the video overlay iteration is accepted. A separate system-wide
+navigation-hint usability pass is still future work: review outdated
+Start+Select instructions and use the dedicated Home button where applicable.
+No broader hint redesign is included here. No factory image, candidate-v4 or
+SD-card write was performed.
+
+## Superseding release status — December 11, 2026
+
+The historical December 5 release-gate list above is superseded by
+[`overnight/2026-12-11-christmas-release-acceptance.md`](overnight/2026-12-11-christmas-release-acceptance.md)
+and the consolidated Christmas stabilization handoff. Christmas delivery is
+now two stable, fully populated handhelds (Blue and Purple); Green becomes the
+post-Christmas development device. Media Manager work, independent factory
+image development, kernel/driver modernization, permanent wireless hardware
+corrections, multiplayer, and additional platforms are deferred. The
+December 11 overnight work did not build an image, write a card, reboot Blue,
+or modify Purple or Green.
+
+The owner has since physically accepted the Home/shared UI, supplied visual
+assets and box art, RetroArch shortcut corrections, gameplay display settings,
+Select-hold exit, Music/Pocket Mode, Movie, and TV playback. Those accepted
+checks are not reopened by this historical checklist. Remaining physical
+qualification is listed in the current acceptance plan; Game Assistance
+effects, platform coverage, vertical Arcade, full-length media endurance,
+cold-boot/persistence, wireless reconnect, and independent Blue/Purple
+qualification remain outstanding.

@@ -1,184 +1,109 @@
-# Retro KiddOS — Current Product Direction
-_Updated: December 5, 2026_
+# Retro KiddOS — Christmas Release Direction
 
-This document is the current source of truth for the product experience and development priorities. It supersedes older descriptions where they conflict.
+_Updated: December 11, 2026_
+_This document supersedes older roadmap and phase-gate statements for the
+Christmas 2026 release._
 
-## 1. Product mission
+## Product goal
 
-"Every hour we spend developing should make it easier for you and your kids to play games together..."
+Deliver two stable, fully populated Retro Pixel Pocket handhelds for
+Christmas: **Blue and Purple**. Prioritize the child-facing experience,
+content preparation, reliable saves/resume, safe updates, and a repeatable
+manual SD-card workflow. The goal is a dependable family release, not a new
+platform or infrastructure milestone.
 
-Retro KiddOS is a deliberately simple, family-oriented experience for FunnyPlaying Retro Pixel Pocket handhelds. The child-facing interface should require minimal reading, navigation, and adult assistance.
+Blue is the only development and incremental deployment device. Purple remains
+untouched until the owner prepares and qualifies its final card. Green becomes
+the dedicated development console after Christmas. Do not copy Blue's temporary
+test collection or development configuration to Purple automatically.
 
-Avoid recreating the complexity of EmulationStation. **Curate on the computer. Configure on the handheld. Play without complications.** Prefer direct access, fixed defaults, clear artwork, and predictable controls.
+## Accepted product baseline
 
-## 2. Home screen evolution
+The owner has physically accepted the following features on Blue. Preserve them
+and do not repeat their acceptance checks unless a regression is reported:
 
-The interface evolved through three stages:
+- Home navigation and shared interface styling.
+- Platform badges, theme-adaptive bezels, and original front box art.
+- RetroArch hotkey corrections and the supported platform mappings.
+- Gameplay Fit/Stretch, approved bezel geometry, effects, and color settings.
+- Two-second Select-hold-to-Home behavior and normal short Select input.
+- Music playback, progress, Pocket Mode, and the Pocket Mode Select-hold
+  exception.
+- Movie and TV playback, pause/resume, seeking, progress, and Select-hold exit.
+- Parent PIN, content assignment, and existing progress/settings behavior.
 
-1. **Games-only:** Home displayed four game slots in a 2x2 grid. Selecting a game launched it.
-2. **Media categories:** Home displayed Games, Music, Movies, and TV Shows. Each category opened its own 2x2 content grid.
-3. **Current design — four category tiles:** Home keeps Games, Movies, Music playlists, and TV seasons in a 2x2 grid. Each category can independently use Direct Play or Choose & Play.
+The owner physically accepted the box art on Blue. The owner also accepted all
+eight Pocket Mode checks for generation `20261210-222526-150403`. These are
+closed items.
 
-Direct Play uses the assigned item's artwork and launches it immediately.
-Choose & Play presents every valid installed item, four items per page, using
-the parent-controlled collection order. Content is curated and installed from
-the future desktop Media Manager. The child has no file browser, search,
-sorting, or platform filters.
+## Christmas runtime scope
 
-Home is not a general-purpose media browser.
+KiddOS uses the existing vendor operating system and RetroArch/MPV runtime.
+Keep the current supported systems only: Game Boy, Game Boy Color, Game Boy
+Advance, NES, SNES, Sega Genesis/Mega Drive, Neo Geo Pocket, Neo Geo Pocket
+Color, and FinalBurn Neo Arcade. Do not add platforms. Keep multiplayer out of
+the Christmas release.
 
-## 3. Parent Center
+Children get a simple Home screen, artwork-backed category selection, direct
+launch where assigned, and Choose & Play for valid installed content. Parent
+Center remains PIN-protected. Parents configure the content already on each
+card; the owner chooses the final entertainment content and assignments.
 
-Parent Center is PIN-protected and adult-facing, not part of child-facing
-navigation. Phase 4.25 simplifies category settings to Home Mode plus either
-Select Item or Arrange Collection. Every valid installed item is available in
-Choose & Play; the handheld has no approval, hide, bulk, or platform-filter
-controls. Games also expose explicit Game Settings, Master Easy Mode, and
-supported system styles. Parent Center retains per-game progress/assistance,
-device restrictions, Wi-Fi, themes, and read-only Device Information.
-Automated checks and Blue deployment evidence are recorded in
-[PHASE4-HANDOFF.md](PHASE4-HANDOFF.md). Physical acceptance of this correction
-was completed by the product owner: all nine Phase 4.25 checks passed, and the
-owner reported that everything works great. The accepted baseline is commit
-`7cdcd5f07b14d519ebfb556813e298798f270632`, UI SHA-256
-`e207898a8e15252eae9dcdbdc7b77cbfac0d6cf092201aa29b703a06d4697f7c`.
+Game Assistance remains strict: exact ROM checksum, supported platform/core,
+and authentic pinned database data are required. No title-only matching or
+invented cheats. Current Blue acceptance anchors and the Bubble Bobble data
+limitation are recorded in the
+[Game Assistance audit](overnight/2026-12-10-game-assistance-audit.md).
 
-Phase 4.5 focuses on music: track changes begin at zero while reopening a
-playlist resumes its single session checkpoint; pause/resume preserves the
-current position. Now Playing and Track Selection receive a music-specific
-artwork-first visual treatment. B is inert in Now Playing, B in Track Selection
-returns to Now Playing, and only the Home rocker hold or legacy exit chord
-deliberately exits music. Control glyphs identify the physical button actions,
-and title/artist text has separate bounded regions. Music Pocket Mode remains
-deferred until the power-key event and actual backlight-off behavior can be
-verified on Blue.
+## Deferred until after Christmas
 
-| Home category | Direct Play assignment |
-|---|---|
-| Game | One game |
-| Movie | One movie |
-| Music | One playlist |
-| TV | One show season |
+Do not treat these as Christmas release blockers or start their implementation
+tonight:
 
-Choose & Play stores an ordered list per category while preserving the
-independent Direct Play assignment. Changing a presentation mode or order
-changes references only; it does not alter SD-card content.
+- Desktop Media Manager development.
+- Independent reproducible factory image development.
+- Kernel, DTB, wireless driver, and permanent wireless power-management work.
+- Multiplayer.
+- Additional platform support.
+- Green as a regular development target before it becomes the post-Christmas
+  development console.
 
-## 4. TV show library contract
+Record these backlog tasks for later: OS footprint reduction, compact
+provisioning improvements, ZyperOS/plastron architecture research, and Desktop
+Media Manager completion. Preserve existing kernel, wireless, multiplayer, and
+factory research without extending it during Christmas stabilization.
 
-A TV show has shared artwork at its root and separate season folders.
+## Development and deployment rules
 
-Example:
+- Preserve the accepted Blue runtime, content, saved progress, preferences, and
+  rollback files.
+- Use only the validated persistent runtime update path for a necessary Blue
+  component correction. Confirm the current file hash, retain rollback, verify
+  the installed hash, runtime integrity, services, storage, Wi-Fi, and SSH.
+- Do not reboot Blue, build an image, create candidate-v4, write an SD card, or
+  alter Purple or Green without separate owner authorization.
+- Do not bypass immutable runtime protection. If a component is outside the
+  authorized update scope, record the dependency and leave it unchanged.
+- Keep at least 15 GiB free on the host. Do not copy private ROMs or media into
+  Git or release payloads.
+- Treat automated tests and target probes as engineering verification, never
+  as physical acceptance.
+- Commit only reviewed intended changes. Do not push, merge, or publish without
+  separate authorization.
 
-    tvshows/
-      TMNT/
-        poster.jpg
-        Season 01/
-          ...
-        Season 02/
-          ...
+## Christmas physical acceptance gate
 
-Each season is independently assignable in Parent Center. Its display name should be understandable, such as "TMNT Season 1".
+Only the following physical checks remain outstanding:
 
-Selecting the featured TV item launches only the assigned season. The TV show root provides shared artwork; it is not itself the playable assignment.
+1. Test one authentic Game Assistance option on Kirby's Dream Land (GB) and one
+   on Game & Watch Gallery 3 (GBC), with Master Easy Mode enabled for the test.
+2. Exercise representative gameplay on every supported platform, including
+   vertical Arcade orientation.
+3. Complete full-length movie and full TV episode playback endurance checks.
+4. Verify cold boot, audio and preference persistence, and normal wireless
+   reconnect.
+5. Independently qualify the final Blue and Purple cards with their own
+   content, parent settings, saves, and playback progress.
 
-## 5. Multiplayer (outside the Christmas 2026 release)
-
-Multiplayer is a separate experience, not a fifth Home tile or a media category.
-
-- R opens the Multiplayer page.
-- L returns to Home.
-- The Multiplayer page contains a curated collection of games that support multiplayer across handhelds.
-- It must not simply expose every installed game.
-- Devices should present a consistent curated game list so players can find and join the same games.
-
-The Christmas 2026 release explicitly excludes multiplayer. Existing multiplayer
-notes below are historical research only and do not authorize release-branch
-implementation or deployment.
-
-### Networking status
-
-Two-handheld direct peer-to-peer networking has been demonstrated:
-
-- Blue hosted and Purple joined.
-- Both devices retained normal home Wi-Fi/SSH through `wlan0`.
-- The dedicated `p2p0` link carried direct traffic.
-- Direct-link ping averaged approximately 23 ms.
-- Sailor Moon (FBNeo) successfully connected through RetroArch netplay and gameplay felt good.
-
-This proves a working two-device networking path and a two-player game test. It does **not** prove automated KiddOS discovery, pairing, joining, or three-player gameplay.
-
-### Historical Christmas 2026 multiplayer goal
-
-The former three-player arcade goal is superseded for this personal release:
-
-- Dada: Green
-- Daughter: Blue
-- Son: Purple
-
-TMNT is the aspirational first three-player game. One-host/two-client gameplay must be tested and verified; do not describe it as complete until it has been demonstrated on three devices.
-
-## 6. Development and device strategy
-
-- Develop and integrate on Blue first.
-- Preserve Blue's current working SD card as the development source and fallback.
-- Once the Blue experience is stable, clone the card to Purple and Green.
-- Do not spend current development effort on a stock-firmware installer or Green stock installation.
-- Do not disturb the known-good fallback while testing changes.
-
-## 7. Supported media and systems
-
-The Christmas 2026 release library includes:
-
-- Game Boy
-- Game Boy Color
-- Game Boy Advance
-- Arcade using FinalBurn Neo
-- Super Nintendo
-- Sega Genesis / Mega Drive
-- Nintendo Entertainment System
-- Neo Geo Pocket / Neo Geo Pocket Color
-
-Master System, PlayStation, N64, Dreamcast, PSP, Nintendo DS, and all other
-additional systems are out of scope. The exact game set may vary by device and
-child. The interface hides platform complexity.
-
-## 8. UX principles
-
-1. Minimize reading and adult assistance.
-2. Prefer direct launch/play over intermediate browsing.
-3. Keep the child-facing Home screen to four featured items.
-4. Use clear artwork and a consistent visual language.
-5. Keep parent configuration separate from child navigation.
-6. Keep multiplayer out of the Christmas 2026 runtime.
-7. Avoid exposing technical settings and library complexity to children.
-
-## 9. Implementation review checklist
-
-When reviewing changes, verify:
-
-- Home renders exactly four category tiles.
-- Each category independently supports Direct Play or Choose & Play.
-- Collections page in groups of four, do not wrap between first and last pages,
-  and retain selection after playback.
-- Parent Center can set category modes, assign Direct Play items, and arrange
-  Choose & Play collections; every valid installed item is included.
-- Per-game Resume/Fresh Start settings remain parent-only. Reset requires an
-  explicit confirmation and preserves native save files.
-- TV season assignments launch only the selected season.
-- Music playback remains dedicated to Now Playing, restores its playlist
-  position, and stops when Home is reached.
-- Multiplayer remains excluded from the Christmas 2026 runtime.
-- Blue remains the primary development and fallback device until cloning is appropriate.
-
-## 10. Status language
-
-Distinguish clearly between:
-
-- **Implemented:** present in code.
-- **Built:** compiled successfully.
-- **Deployed:** installed on a device.
-- **Tested:** exercised on actual hardware.
-- **Verified:** repeatably demonstrated against the intended acceptance criteria.
-
-A feature being implemented or built does not mean it has been verified on hardware.
+The consolidated procedure and automated/physical evidence boundaries are in
+[`2026-12-11-christmas-release-stabilization.md`](overnight/2026-12-11-christmas-release-stabilization.md).
