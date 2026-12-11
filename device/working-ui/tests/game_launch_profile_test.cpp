@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "../services/GameLaunchProfile.hpp"
+#include "../services/RetroArchJoypadAutoconfig.hpp"
 #include "../services/RetroArchLaunchArguments.hpp"
 
 #include <cassert>
@@ -42,6 +43,19 @@ static bool hasLine(const std::string& profile, const std::string& line) {
     return false;
 }
 
+static void assertNativeShortcutsDisabled(const std::string& profile) {
+    constexpr const char* suffixes[] = {"", "_axis", "_btn", "_mbtn"};
+    for (const auto action : KiddosGames::kNativeHotkeyActions) {
+        for (const auto* suffix : suffixes) {
+            const std::string key = "input_" + std::string(action) + suffix;
+            assert(countKey(profile, key) == 1);
+            assert(hasLine(profile, key + " = \"nul\""));
+        }
+    }
+    assert(countKey(profile, "input_menu_toggle_gamepad_combo") == 1);
+    assert(hasLine(profile, "input_menu_toggle_gamepad_combo = \"0\""));
+}
+
 int main(int argc, char** argv) {
     assert(argc == 2);
     const std::string base = readFile(argv[1]);
@@ -55,8 +69,17 @@ int main(int argc, char** argv) {
     assistance.applyAfterLoad = true;
     assistance.databasePath = "/tmp/game assistance";
 
+    const std::string baseWithInheritedShortcuts = base +
+        "input_enable_hotkey_btn = \"12\"\n"
+        "input_menu_toggle_btn = \"2\"\n"
+        "input_menu_toggle_gamepad_combo = \"2\"\n"
+        "input_pause_toggle_btn = \"1\"\n"
+        "input_save_state_btn = \"5\"\n"
+        "input_x_btn = \"2\"\n";
     const auto active = KiddosGames::buildRuntimeProfileConfig(
-        base, resume, assistance);
+        baseWithInheritedShortcuts, resume, assistance);
+    assertNativeShortcutsDisabled(active);
+    assert(hasLine(active, "input_x_btn = \"2\""));
     const std::vector<std::string> managedKeys = {
         "savestate_auto_load", "savestate_auto_save",
         "savestate_auto_index", "savestate_directory",
@@ -64,7 +87,10 @@ int main(int argc, char** argv) {
         "cheat_database_path", "apply_cheats_after_load",
         "stdin_cmd_enable", "input_exit_emulator",
         "input_exit_emulator_axis", "input_exit_emulator_btn",
-        "input_exit_emulator_mbtn"
+        "input_exit_emulator_mbtn", "input_pause_toggle_axis",
+        "input_pause_toggle_btn", "input_pause_toggle_mbtn",
+        "input_enable_hotkey_btn",
+        "joypad_autoconfig_dir"
     };
     for (const auto& key : managedKeys)
         assert(countKey(active, key) == 1);
@@ -78,6 +104,11 @@ int main(int argc, char** argv) {
     assert(hasLine(active, "input_exit_emulator_axis = \"nul\""));
     assert(hasLine(active, "input_exit_emulator_btn = \"nul\""));
     assert(hasLine(active, "input_exit_emulator_mbtn = \"nul\""));
+    assert(hasLine(active, "input_pause_toggle_axis = \"nul\""));
+    assert(hasLine(active, "input_pause_toggle_btn = \"nul\""));
+    assert(hasLine(active, "input_pause_toggle_mbtn = \"nul\""));
+    assert(hasLine(active, "input_enable_hotkey_btn = \"nul\""));
+    assert(hasLine(active, "joypad_autoconfig_dir = \"/storage/joypads\""));
     assert(hasLine(active,
         "cheat_database_path = \"/tmp/game assistance\""));
     assert(hasLine(active, "apply_cheats_after_load = \"true\""));
@@ -89,11 +120,15 @@ int main(int argc, char** argv) {
     KiddosGames::GameDisplayProfile display;
     display.bezelEnabled = true;
     display.effect = KiddosGames::GameScreenEffect::Scanlines;
-    display.screenSize = KiddosGames::GameScreenSize::MaximumFit;
+    display.screenScaling = KiddosDisplay::Scaling::Fit;
     display.gameBoyPalette = KiddosGames::GameBoyPalette::ClassicGreen;
+    KiddosGames::GameplayViewportResolution gbBezelViewport;
+    assert(KiddosGames::resolveGameplayViewport(
+        "gb", display, gbBezelViewport));
     const auto displayConfig = KiddosGames::buildRuntimeProfileConfig(
         base, resume, assistance, &display, "/tmp/gambatte profile.opt",
-        "/tmp/overlay profile.cfg");
+        "/tmp/overlay profile.cfg", "/storage/joypads",
+        &gbBezelViewport);
     const std::vector<std::string> displayKeys = {
         "core_options_path", "input_overlay_enable", "input_overlay",
         "input_overlay_auto_scale", "input_overlay_opacity",
@@ -112,11 +147,18 @@ int main(int argc, char** argv) {
     assert(hasLine(displayConfig,
         "input_overlay = \"/tmp/overlay profile.cfg\""));
     assert(hasLine(displayConfig,
+        "input_overlay_auto_scale = \"false\""));
+    assert(hasLine(displayConfig, "video_scale_integer = \"false\""));
+    assert(hasLine(displayConfig,
         "video_shader_enable = \"true\""));
     assert(hasLine(displayConfig,
         "video_force_aspect = \"true\""));
     assert(hasLine(displayConfig,
-        "video_aspect_ratio = \"-1.000000\""));
+        "video_aspect_ratio = \"1.111111\""));
+    assert(hasLine(displayConfig, "custom_viewport_x = \"0\""));
+    assert(hasLine(displayConfig, "custom_viewport_y = \"36\""));
+    assert(hasLine(displayConfig, "custom_viewport_width = \"720\""));
+    assert(hasLine(displayConfig, "custom_viewport_height = \"648\""));
     assert(hasLine(displayConfig,
         "global_core_options = \"true\""));
     assert(hasLine(displayConfig,
@@ -125,15 +167,136 @@ int main(int argc, char** argv) {
     KiddosGames::AssistanceLaunch disabled;
     display.bezelEnabled = false;
     display.effect = KiddosGames::GameScreenEffect::Clean;
-    display.screenSize = KiddosGames::GameScreenSize::FillSquare;
+    display.screenScaling = KiddosDisplay::Scaling::Fit;
+    KiddosGames::GameplayViewportResolution aspectViewport;
+    assert(KiddosGames::resolveGameplayViewport(
+        "gb", display, aspectViewport));
+    assert(aspectViewport.viewport.x == 0 &&
+           aspectViewport.viewport.y == 36 &&
+           aspectViewport.viewport.width == 720 &&
+           aspectViewport.viewport.height == 648 &&
+           aspectViewport.preserveAspectRatio &&
+           !aspectViewport.bezelApplied);
+    const auto aspectConfig = KiddosGames::buildRuntimeProfileConfig(
+        base, resume, disabled, &display, {}, {}, "/storage/joypads",
+        &aspectViewport);
+    assert(hasLine(aspectConfig, "video_force_aspect = \"true\""));
+    assert(hasLine(aspectConfig, "video_aspect_ratio = \"1.111111\""));
+    assert(hasLine(aspectConfig, "custom_viewport_y = \"36\""));
+    assert(hasLine(aspectConfig, "custom_viewport_height = \"648\""));
+
+    display.screenScaling = KiddosDisplay::Scaling::Stretch;
+    KiddosGames::GameplayViewportResolution fullScreenViewport;
+    assert(KiddosGames::resolveGameplayViewport(
+        "gb", display, fullScreenViewport));
     const auto fillConfig = KiddosGames::buildRuntimeProfileConfig(
-        base, resume, disabled, &display);
+        base, resume, disabled, &display, {}, {}, "/storage/joypads",
+        &fullScreenViewport);
     assert(hasLine(fillConfig, "input_overlay_enable = \"false\""));
     assert(hasLine(fillConfig, "video_shader_enable = \"false\""));
     assert(hasLine(fillConfig, "video_force_aspect = \"false\""));
     assert(hasLine(fillConfig, "video_aspect_ratio = \"1.000000\""));
     assert(hasLine(fillConfig, "custom_viewport_width = \"720\""));
+    assert(hasLine(fillConfig, "custom_viewport_x = \"0\""));
+    assert(hasLine(fillConfig, "custom_viewport_y = \"0\""));
+    assert(hasLine(fillConfig, "custom_viewport_height = \"720\""));
+    assert(hasLine(fillConfig, "video_viewport_bias_x = \"1.000000\""));
+    assert(hasLine(fillConfig, "video_viewport_bias_y = \"1.000000\""));
+
+    // Bezel mode overrides Stretch geometry without altering the saved
+    // scaling preference in the profile model.
+    display.bezelEnabled = true;
+    KiddosGames::GameplayViewportResolution snesBezelViewport;
+    assert(KiddosGames::resolveGameplayViewport(
+        "snes", display, snesBezelViewport));
+    const auto bezelFillConfig = KiddosGames::buildRuntimeProfileConfig(
+        base, resume, disabled, &display, {}, "/tmp/bezel-hold-overlay.cfg",
+        "/storage/joypads", &snesBezelViewport);
+    assert(hasLine(bezelFillConfig, "input_overlay_enable = \"true\""));
+    assert(hasLine(bezelFillConfig,
+        "input_overlay_auto_scale = \"false\""));
+    assert(hasLine(bezelFillConfig, "video_scale_integer = \"false\""));
+    assert(hasLine(bezelFillConfig, "video_force_aspect = \"true\""));
+    assert(hasLine(bezelFillConfig, "video_aspect_ratio_auto = \"false\""));
+    assert(hasLine(bezelFillConfig, "video_aspect_ratio = \"1.333333\""));
+    assert(hasLine(bezelFillConfig, "aspect_ratio_index = \"23\""));
+    assert(hasLine(bezelFillConfig, "custom_viewport_x = \"0\""));
+    assert(hasLine(bezelFillConfig, "custom_viewport_y = \"90\""));
+    assert(hasLine(bezelFillConfig, "custom_viewport_width = \"720\""));
+    assert(hasLine(bezelFillConfig, "custom_viewport_height = \"540\""));
+
+    const std::string baseWithCustomBias = base +
+        "video_viewport_bias_x = \"0.250000\"\n"
+        "video_viewport_bias_y = \"0.500000\"\n";
+    const auto gbViewportConfig = KiddosGames::buildRuntimeProfileConfig(
+        baseWithCustomBias, resume, disabled, &display, {},
+        "/tmp/gb-bezel-overlay.cfg",
+        "/tmp/kiddos-joypads", &gbBezelViewport);
+    assert(hasLine(gbViewportConfig, "video_scale_integer = \"false\""));
+    assert(hasLine(gbViewportConfig, "video_force_aspect = \"true\""));
+    assert(hasLine(gbViewportConfig,
+        "video_aspect_ratio_auto = \"false\""));
+    assert(hasLine(gbViewportConfig, "aspect_ratio_index = \"23\""));
+    assert(hasLine(gbViewportConfig, "custom_viewport_x = \"0\""));
+    assert(hasLine(gbViewportConfig, "custom_viewport_y = \"36\""));
+    assert(hasLine(gbViewportConfig, "custom_viewport_width = \"720\""));
+    assert(hasLine(gbViewportConfig, "custom_viewport_height = \"648\""));
+    assert(hasLine(gbViewportConfig,
+        "video_aspect_ratio = \"1.111111\""));
+    assert(countKey(gbViewportConfig, "video_viewport_bias_x") == 1);
+    assert(countKey(gbViewportConfig, "video_viewport_bias_y") == 1);
+    assert(hasLine(gbViewportConfig,
+        "video_viewport_bias_x = \"1.000000\""));
+    assert(hasLine(gbViewportConfig,
+        "video_viewport_bias_y = \"1.000000\""));
+    display.arcadeOrientation = KiddosGames::ArcadeOrientation::Horizontal;
+    KiddosGames::GameplayViewportResolution arcadeHorizontal;
+    assert(KiddosGames::resolveGameplayViewport(
+        "arcade", display, arcadeHorizontal));
+    const auto arcadeHorizontalConfig =
+        KiddosGames::buildRuntimeProfileConfig(
+            base, resume, disabled, &display, {},
+            "/tmp/arcade-horizontal.cfg", "/tmp/kiddos-joypads",
+            &arcadeHorizontal);
+    assert(hasLine(arcadeHorizontalConfig,
+        "aspect_ratio_index = \"23\""));
+    assert(hasLine(arcadeHorizontalConfig, "custom_viewport_x = \"0\""));
+    assert(hasLine(arcadeHorizontalConfig, "custom_viewport_y = \"90\""));
+    assert(hasLine(arcadeHorizontalConfig,
+        "custom_viewport_width = \"720\""));
+    assert(hasLine(arcadeHorizontalConfig,
+        "custom_viewport_height = \"540\""));
+    assert(hasLine(arcadeHorizontalConfig,
+        "video_aspect_ratio = \"1.333333\""));
+    display.arcadeOrientation = KiddosGames::ArcadeOrientation::Vertical;
+    KiddosGames::GameplayViewportResolution arcadeVertical;
+    assert(KiddosGames::resolveGameplayViewport(
+        "arcade", display, arcadeVertical));
+    const auto arcadeVerticalConfig = KiddosGames::buildRuntimeProfileConfig(
+        base, resume, disabled, &display, {},
+        "/tmp/arcade-vertical.cfg", "/tmp/kiddos-joypads",
+            &arcadeVertical);
+    assert(hasLine(arcadeVerticalConfig,
+        "aspect_ratio_index = \"23\""));
+    assert(hasLine(arcadeVerticalConfig, "custom_viewport_x = \"90\""));
+    assert(hasLine(arcadeVerticalConfig, "custom_viewport_y = \"0\""));
+    assert(hasLine(arcadeVerticalConfig,
+        "custom_viewport_width = \"540\""));
+    assert(hasLine(arcadeVerticalConfig,
+        "custom_viewport_height = \"720\""));
+    assert(hasLine(arcadeVerticalConfig,
+        "video_aspect_ratio = \"0.750000\""));
     assert(countKey(fillConfig, "global_core_options") == 0);
+    display.bezelEnabled = false;
+    const auto preservedViewportBias =
+        KiddosGames::buildRuntimeProfileConfig(
+            baseWithCustomBias, resume, disabled, &display);
+    assert(countKey(preservedViewportBias, "video_viewport_bias_x") == 1);
+    assert(countKey(preservedViewportBias, "video_viewport_bias_y") == 1);
+    assert(hasLine(preservedViewportBias,
+        "video_viewport_bias_x = \"0.250000\""));
+    assert(hasLine(preservedViewportBias,
+        "video_viewport_bias_y = \"0.500000\""));
 
     KiddosGames::ProgressLaunch fresh;
     fresh.autoLoad = false;
@@ -149,9 +312,54 @@ int main(int argc, char** argv) {
     assert(hasLine(inactive, "savestate_auto_index = \"false\""));
     assert(hasLine(inactive, "stdin_cmd_enable = \"true\""));
     assert(hasLine(inactive, "input_exit_emulator_btn = \"nul\""));
+    assert(hasLine(inactive, "input_enable_hotkey_btn = \"nul\""));
     assert(hasLine(inactive,
         "cheat_database_path = \"/storage/.config/kiddos/disabled-cheats\""));
     assert(hasLine(inactive, "apply_cheats_after_load = \"false\""));
+
+    const std::string controller =
+        "input_a_btn = \"1\"\n"
+        "input_b_btn = \"0\"\n"
+        "input_x_btn = \"2\"\n"
+        "input_y_btn = \"3\"\n"
+        "input_select_btn = \"12\"\n"
+        "input_start_btn = \"13\"\n"
+        "input_enable_hotkey_btn = \"12\"\n"
+        "input_menu_toggle_btn = \"2\"\n"
+        "input_menu_toggle_gamepad_combo = \"2\"\n"
+        "input_exit_emulator_btn = \"13\"\n"
+        "input_pause_toggle_axis = \"+0\"\n"
+        "input_pause_toggle_btn = \"1\"\n"
+        "input_pause_toggle_mbtn = \"1\"\n"
+        "input_save_state_btn = \"5\"\n"
+        "input_load_state_btn = \"4\"\n"
+        "input_rewind_btn = \"6\"\n"
+        "input_state_slot_increase_btn = \"8\"\n"
+        "input_state_slot_decrease_btn = \"9\"\n";
+    const auto safeController =
+        KiddosGames::withoutKiddosGameplayConflicts(controller);
+    assert(hasLine(safeController, "input_a_btn = \"1\""));
+    assert(hasLine(safeController, "input_b_btn = \"0\""));
+    assert(hasLine(safeController, "input_x_btn = \"2\""));
+    assert(hasLine(safeController, "input_y_btn = \"3\""));
+    assert(hasLine(safeController, "input_select_btn = \"12\""));
+    assert(hasLine(safeController, "input_start_btn = \"13\""));
+    assert(hasLine(safeController, "input_enable_hotkey_btn = \"nul\""));
+    assert(hasLine(safeController, "input_exit_emulator_btn = \"nul\""));
+    assert(hasLine(safeController, "input_pause_toggle_axis = \"nul\""));
+    assert(hasLine(safeController, "input_pause_toggle_btn = \"nul\""));
+    assert(hasLine(safeController, "input_pause_toggle_mbtn = \"nul\""));
+    assert(countKey(safeController, "input_a_btn") == 1);
+    assertNativeShortcutsDisabled(safeController);
+    const auto safeControllerWithoutHotkey =
+        KiddosGames::withoutKiddosGameplayConflicts(
+            "input_select_btn = \"12\"\ninput_start_btn = \"13\"\n");
+    assert(hasLine(safeControllerWithoutHotkey,
+        "input_enable_hotkey_btn = \"nul\""));
+    assert(hasLine(safeControllerWithoutHotkey,
+        "input_exit_emulator_btn = \"nul\""));
+    assert(hasLine(safeControllerWithoutHotkey, "input_select_btn = \"12\""));
+    assert(hasLine(safeControllerWithoutHotkey, "input_start_btn = \"13\""));
 
     const auto cleanArguments = KiddosGames::buildRetroArchLaunchArguments(
         "/storage/retroarch.cfg", "/tmp/game profile.cfg", "",

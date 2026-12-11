@@ -196,6 +196,19 @@ public:
         return !pocketed;
     }
 
+    static constexpr bool allowsSelectHold(bool pocketed) noexcept {
+        return !pocketed;
+    }
+
+    // Keep the hardware power-key listener alive after music exits to Home
+    // while Pocket Mode still owns a dark display. The next physical switch
+    // press restores the display and the UI then ends the session.
+    static constexpr bool needsServiceSession(bool musicScreen,
+                                              bool pocketed,
+                                              bool applicationRunning) noexcept {
+        return applicationRunning && (musicScreen || pocketed);
+    }
+
 private:
     void resetPowerKey() noexcept {
         powerKeyDown_ = false;

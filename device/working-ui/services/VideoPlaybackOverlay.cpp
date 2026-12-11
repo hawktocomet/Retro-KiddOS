@@ -277,8 +277,10 @@ std::vector<unsigned char> surfaceBgraPixels(SDL_Surface* surface) {
 } // namespace
 
 struct MpvVideoOverlay::Impl {
-    explicit Impl(VideoOverlayMetadata metadata) {
+    explicit Impl(VideoOverlayMetadata metadata,
+                  VideoPresentation initialPresentation) {
         state.metadata = std::move(metadata);
+        state.presentation = initialPresentation;
         int themeIndex = 0;
         if (!ThemeSettingsStore().loadOrDefault(themeIndex)) {
             std::fprintf(stderr,
@@ -778,8 +780,9 @@ struct MpvVideoOverlay::Impl {
     int lastProgressBucket = -1;
 };
 
-MpvVideoOverlay::MpvVideoOverlay(VideoOverlayMetadata metadata)
-    : impl_(new Impl(std::move(metadata))) {}
+MpvVideoOverlay::MpvVideoOverlay(VideoOverlayMetadata metadata,
+                                 VideoPresentation initial)
+    : impl_(new Impl(std::move(metadata), initial)) {}
 
 MpvVideoOverlay::~MpvVideoOverlay() { delete impl_; }
 

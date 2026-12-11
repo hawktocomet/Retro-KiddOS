@@ -5,6 +5,7 @@
 #include "GameAssistanceStore.hpp"
 #include "GameDisplayProfileStore.hpp"
 #include "GameProgressStore.hpp"
+#include "GameplayViewportResolver.hpp"
 
 #include <string>
 
@@ -18,6 +19,8 @@ std::string buildRuntimeProfileConfig(
     const AssistanceLaunch& assistance,
     const GameDisplayProfile* displayProfile = nullptr,
     const std::string& coreOptionsPath = {},
-    const std::string& overlayConfigPath = {});
+    const std::string& overlayConfigPath = {},
+    const std::string& joypadAutoconfigDir = "/storage/joypads",
+    const GameplayViewportResolution* viewport = nullptr);
 
 } // namespace KiddosGames

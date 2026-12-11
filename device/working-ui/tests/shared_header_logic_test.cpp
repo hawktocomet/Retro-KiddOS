@@ -14,39 +14,57 @@ using KiddosUI::HeaderHintIcon;
 
 int main() {
     const auto home = KiddosUI::headerHints(HeaderContext::Home);
-    assert(home.first.icon == HeaderHintIcon::None);
-    assert(home.second.icon == HeaderHintIcon::None);
+    assert(home.first.icon == HeaderHintIcon::Move);
+    assert(std::strcmp(home.first.label, "MOVE") == 0);
+    assert(home.second.icon == HeaderHintIcon::A);
+    assert(std::strcmp(home.second.label, "SELECT") == 0);
 
     const auto movies = KiddosUI::headerHints(HeaderContext::Movies);
-    assert(movies.first.icon == HeaderHintIcon::SelectHold);
-    assert(std::strcmp(movies.first.label, "HOLD HOME") == 0);
-    assert(movies.second.icon == HeaderHintIcon::None);
+    assert(movies.first.icon == HeaderHintIcon::Move);
+    assert(movies.second.icon == HeaderHintIcon::A);
     const auto television = KiddosUI::headerHints(HeaderContext::TVShows);
-    assert(television.first.icon == HeaderHintIcon::SelectHold);
+    assert(television.first.icon == HeaderHintIcon::Move);
     const auto music = KiddosUI::headerHints(HeaderContext::Music);
-    assert(music.first.icon == HeaderHintIcon::SelectHold);
+    assert(music.first.icon == HeaderHintIcon::Move);
     const auto nowPlaying = KiddosUI::headerHints(HeaderContext::NowPlaying);
-    assert(nowPlaying.first.icon == HeaderHintIcon::B);
-    assert(std::strcmp(nowPlaying.first.label, "EXIT") == 0);
+    assert(nowPlaying.first.icon == HeaderHintIcon::SelectHold);
+    assert(std::strcmp(nowPlaying.first.label, "HOLD TO EXIT") == 0);
     assert(nowPlaying.second.icon == HeaderHintIcon::Pocket);
     assert(std::strcmp(nowPlaying.second.label, "Pocket Mode") == 0);
     assert(nowPlaying.second.icon != HeaderHintIcon::X);
 
+    const auto pocketedNowPlaying =
+        KiddosUI::headerHints(HeaderContext::NowPlaying, true);
+    assert(pocketedNowPlaying.first.icon == HeaderHintIcon::LR);
+    assert(std::strcmp(pocketedNowPlaying.first.label, "TRACKS") == 0);
+    assert(pocketedNowPlaying.second.icon == HeaderHintIcon::Pocket);
+    assert(std::strcmp(pocketedNowPlaying.second.label,
+                       "WAKE SCREEN") == 0);
+    const auto pocketedPlaylist =
+        KiddosUI::headerHints(HeaderContext::MusicPlaylist, true);
+    assert(pocketedPlaylist.first.icon == HeaderHintIcon::LR);
+    assert(pocketedPlaylist.second.icon == HeaderHintIcon::Pocket);
+    const auto pocketedHome = KiddosUI::headerHints(HeaderContext::Home, true);
+    assert(pocketedHome.first.icon == HeaderHintIcon::None);
+    assert(pocketedHome.second.icon == HeaderHintIcon::Pocket);
+    assert(std::strcmp(pocketedHome.second.label, "WAKE SCREEN") == 0);
+
     const auto gameInfo = KiddosUI::headerHints(HeaderContext::GameInfo);
-    assert(gameInfo.first.icon == HeaderHintIcon::SelectHold);
-    assert(gameInfo.second.icon == HeaderHintIcon::None);
+    assert(gameInfo.first.icon == HeaderHintIcon::Move);
+    assert(gameInfo.second.icon == HeaderHintIcon::A);
     const auto parentSlots = KiddosUI::headerHints(HeaderContext::ParentSlots);
-    assert(parentSlots.first.icon == HeaderHintIcon::SelectHold);
+    assert(parentSlots.first.icon == HeaderHintIcon::Move);
     const auto staticInfo = KiddosUI::headerHints(
         HeaderContext::ParentDeviceInfo);
-    assert(staticInfo.first.icon == HeaderHintIcon::SelectHold);
-    assert(staticInfo.second.icon == HeaderHintIcon::None);
+    assert(staticInfo.first.icon == HeaderHintIcon::Move);
+    assert(staticInfo.second.icon == HeaderHintIcon::A);
     const auto theme = KiddosUI::headerHints(HeaderContext::ParentAppearance);
-    assert(theme.first.icon == HeaderHintIcon::SelectHold);
-    assert(theme.second.icon == HeaderHintIcon::None);
+    assert(theme.first.icon == HeaderHintIcon::Move);
+    assert(theme.second.icon == HeaderHintIcon::A);
     const auto assistance = KiddosUI::headerHints(
         HeaderContext::ParentGameAssistance);
-    assert(assistance.second.icon == HeaderHintIcon::None);
+    assert(assistance.first.icon == HeaderHintIcon::Move);
+    assert(assistance.second.icon == HeaderHintIcon::A);
 
     using KiddosInput::Action;
     assert(KiddosInput::fromJoystickButton(0) == Action::Back);

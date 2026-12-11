@@ -32,6 +32,11 @@ int main() {
                        R"({"command":["seek",10]})") == 0);
 
     event.code = BTN_SOUTH;
+    event.value = 1;
+    assert(KiddosServices::mediaPlaybackActionForEvent(event) ==
+           KiddosServices::MediaPlaybackAction::None);
+    assert(KiddosServices::mpvCommandForMediaPlaybackAction(
+               KiddosServices::mediaPlaybackActionForEvent(event)) == nullptr);
     event.value = 2;
     assert(KiddosServices::mediaPlaybackActionForEvent(event) ==
            KiddosServices::MediaPlaybackAction::None);
@@ -44,11 +49,8 @@ int main() {
         KiddosServices::VideoPresentation::Fit);
     const auto stretch = KiddosServices::videoPresentationProperties(
         KiddosServices::VideoPresentation::Stretch);
-    const auto crop = KiddosServices::videoPresentationProperties(
-        KiddosServices::VideoPresentation::Crop);
     assert(fit.aspectOverride == -1.0 && fit.panscan == 0.0);
     assert(stretch.aspectOverride == 1.0 && stretch.panscan == 0.0);
-    assert(crop.aspectOverride == -1.0 && crop.panscan == 1.0);
 
     using Presentation = KiddosServices::VideoPresentation;
     KiddosServices::VideoPresentationButton yButton;
@@ -64,11 +66,6 @@ int main() {
     assert(!yButton.handleEvent(y)); // Ignore kernel repeat.
     y.value = 0;
     assert(!yButton.handleEvent(y));
-    y.value = 1;
-    assert(yButton.handleEvent(y));
-    assert(yButton.mode() == Presentation::Crop);
-    y.value = 0;
-    (void)yButton.handleEvent(y);
     y.value = 1;
     assert(yButton.handleEvent(y));
     assert(yButton.mode() == Presentation::Fit);
@@ -117,8 +114,14 @@ int main() {
     assert(contains(assEvents, "1:05"));
     assert(contains(assEvents, "2:10"));
     assert(contains(assEvents, "SEEK"));
+    assert(contains(assEvents, "D-PAD"));
     assert(contains(assEvents, "EXIT"));
-    assert(contains(assEvents, "HOLD HOME"));
+    assert(contains(assEvents, "HOLD TO EXIT"));
+    assert(!contains(assEvents, "L/R"));
+    assert(!contains(assEvents, "B EXIT"));
+    assert(!contains(assEvents, "HOLD HOME"));
+    assert(!contains(assEvents, "}B"));
+    assert(contains(assEvents, "}PLAY"));
     assert(!contains(assEvents, "START+SEL"));
     assert(!contains(assEvents, "x2 EXIT"));
     assert(contains(assEvents, "NO ARTWORK"));
@@ -127,6 +130,19 @@ int main() {
     assert(contains(assEvents, "VIEW"));
     for (const auto& eventText : assEvents)
         assert(eventText.find("\\pos(") == eventText.rfind("\\pos("));
+    overlay.paused = false;
+    const auto playingEvents = KiddosServices::renderVideoOverlayAss(overlay);
+    assert(contains(playingEvents, "PLAYING"));
+    assert(contains(playingEvents, "}PAUSE"));
+
+    overlay.metadata.kind = "TELEVISION";
+    const auto televisionEvents =
+        KiddosServices::renderVideoOverlayAss(overlay);
+    assert(contains(televisionEvents, "D-PAD"));
+    assert(contains(televisionEvents, "SEEK"));
+    assert(contains(televisionEvents, "L/R"));
+    assert(contains(televisionEvents, "EPISODE"));
+    assert(contains(televisionEvents, "HOLD TO EXIT"));
     const auto faded = KiddosServices::renderVideoOverlayAss(overlay, 0.0);
     assert(contains(faded, R"(\alpha&HFF&)") ||
            contains(faded, R"(\1a&HFF&)") );
@@ -137,6 +153,12 @@ int main() {
     assert(contains(holdEvents, "HOLD SELECT FOR HOME"));
     assert(contains(holdEvents, "m 287 444"));
 
+    overlay.selectHoldActive = false; // Early release hides the hold card.
+    overlay.selectHoldPercent = 0;
+    const auto cancelledHoldEvents =
+        KiddosServices::renderVideoOverlayAss(overlay);
+    assert(!contains(cancelledHoldEvents, "HOLD SELECT FOR HOME"));
+
     using Controls = KiddosServices::MediaPlaybackControls;
     using Clock = Controls::Clock;
     const auto start = Clock::time_point{};
@@ -146,7 +168,7 @@ int main() {
     bButton.code = BTN_SOUTH;
     bButton.value = 1;
     assert(controls.handleEvent(bButton, start) ==
-           KiddosServices::MediaPlaybackAction::ExitPlayback);
+           KiddosServices::MediaPlaybackAction::None);
     bButton.value = 2;
     assert(controls.handleEvent(bButton, start + std::chrono::milliseconds(40)) ==
            KiddosServices::MediaPlaybackAction::None);
@@ -155,7 +177,13 @@ int main() {
            KiddosServices::MediaPlaybackAction::None);
     bButton.value = 1;
     assert(controls.handleEvent(bButton, start + std::chrono::milliseconds(100)) ==
-           KiddosServices::MediaPlaybackAction::ExitPlayback);
+           KiddosServices::MediaPlaybackAction::None);
+    input_event playPause{};
+    playPause.type = EV_KEY;
+    playPause.code = BTN_EAST;
+    playPause.value = 1;
+    assert(controls.handleEvent(playPause, start) ==
+           KiddosServices::MediaPlaybackAction::TogglePause);
     input_event heldLeft{};
     heldLeft.type = EV_KEY;
     heldLeft.code = BTN_DPAD_LEFT;

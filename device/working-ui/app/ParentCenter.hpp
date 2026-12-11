@@ -8,6 +8,7 @@
 #include "../services/GameAssistanceStore.hpp"
 #include "../services/GameVisualStyleStore.hpp"
 #include "../services/GameDisplayProfileStore.hpp"
+#include "../services/MediaDisplayProfileStore.hpp"
 
 #include <cstddef>
 #include <filesystem>
@@ -58,6 +59,10 @@ public:
     const KiddosGames::GameDisplayPlatform* selectedGameDisplayPlatform() const;
     std::size_t gameDisplayPlatformCount() const;
     bool backGameDisplayLevel();
+    bool openMediaDisplaySettings(KiddosLibrary::Category category);
+    KiddosLibrary::Category mediaDisplayCategory() const;
+    KiddosDisplay::Scaling mediaDisplayScaling() const;
+    bool adjustMediaDisplayScaling(int direction);
 
     bool openDirectItemPicker();
     bool openGameList();
@@ -144,6 +149,7 @@ private:
     KiddosGames::GameAssistanceStore assistanceStore_;
     KiddosGames::GameVisualStyleStore visualStyleStore_;
     KiddosGames::GameDisplayProfileStore gameDisplayProfileStore_;
+    KiddosServices::MediaDisplayProfileStore mediaDisplayProfileStore_;
     std::filesystem::path progressGamePath_;
     std::filesystem::path progressGameCore_;
     std::string progressGameName_;
@@ -167,6 +173,9 @@ private:
     int gameDisplaySettingSelection_ = 0;
     bool gameDisplayEditing_ = false;
     KiddosGames::GameDisplayProfile gameDisplayProfile_{};
+    KiddosLibrary::Category mediaDisplayCategory_ =
+        KiddosLibrary::Category::Movies;
+    KiddosDisplay::Scaling mediaDisplayScaling_ = KiddosDisplay::Scaling::Fit;
 
     bool persistSlots();
     bool persistExperience();

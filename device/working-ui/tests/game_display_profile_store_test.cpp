@@ -43,19 +43,19 @@ int main() {
     assert(store.profileForPlatform("gb", gb));
     assert(!gb.bezelEnabled);
     assert(gb.effect == KiddosGames::GameScreenEffect::LcdGrid);
-    assert(gb.screenSize == KiddosGames::GameScreenSize::FillSquare);
+    assert(gb.screenScaling == KiddosDisplay::Scaling::Stretch);
     assert(gb.gameBoyPalette == KiddosGames::GameBoyPalette::GbcColorized);
 
     gb.bezelEnabled = true;
     gb.effect = KiddosGames::GameScreenEffect::LightweightCrt;
-    gb.screenSize = KiddosGames::GameScreenSize::IntegerScaling;
+    gb.screenScaling = KiddosDisplay::Scaling::Stretch;
     gb.gameBoyPalette = KiddosGames::GameBoyPalette::Grayscale;
     assert(store.setProfileForPlatform("gb", gb));
     KiddosGames::GameDisplayProfile restored;
     assert(store.profileForPlatform("gb", restored));
     assert(restored.bezelEnabled);
     assert(restored.effect == KiddosGames::GameScreenEffect::LightweightCrt);
-    assert(restored.screenSize == KiddosGames::GameScreenSize::IntegerScaling);
+    assert(restored.screenScaling == KiddosDisplay::Scaling::Stretch);
     assert(restored.gameBoyPalette == KiddosGames::GameBoyPalette::Grayscale);
 
     KiddosGames::GameDisplayProfile snes;
@@ -69,8 +69,103 @@ int main() {
     assert(!store.setProfileForPlatform("snes", snes));
     snes.effect = KiddosGames::GameScreenEffect::LcdGrid;
     snes.bezelEnabled = true;
-    snes.screenSize = KiddosGames::GameScreenSize::FillSquare;
-    assert(!store.setProfileForPlatform("snes", snes));
+    snes.screenScaling = KiddosDisplay::Scaling::Stretch;
+    assert(store.setProfileForPlatform("snes", snes));
+    KiddosGames::GameDisplayProfile bezelFill;
+    assert(store.profileForPlatform("snes", bezelFill));
+    assert(bezelFill.bezelEnabled &&
+           bezelFill.screenScaling == KiddosDisplay::Scaling::Stretch);
+
+    {
+        std::ofstream legacy(path, std::ios::trunc);
+        legacy << "KIDDOS_GAME_DISPLAY_PROFILES_V1\n";
+        for (const auto& platform : platforms) {
+            const bool gb = platform.id == "gb";
+            legacy << "platform \"" << platform.id << "\" \""
+                   << (gb ? "on" : "off") << "\" \""
+                   << (gb ? "scanlines" : "lcd-grid") << "\" \""
+                   << (gb ? "integer" : "fill-square") << "\" \""
+                   << (gb ? "grayscale" : "gbc") << "\"\n";
+        }
+    }
+    assert(store.profileForPlatform("arcade", restored));
+    assert(restored.arcadeOrientation ==
+           KiddosGames::ArcadeOrientation::Horizontal);
+    assert(store.profileForPlatform("gb", restored));
+    assert(restored.bezelEnabled &&
+           restored.effect == KiddosGames::GameScreenEffect::Scanlines &&
+           restored.screenScaling == KiddosDisplay::Scaling::Fit &&
+           restored.gameBoyPalette == KiddosGames::GameBoyPalette::Grayscale);
+    assert(store.migrateLegacyScalingPreferences());
+    {
+        std::ifstream migrated(path);
+        const std::string contents((std::istreambuf_iterator<char>(migrated)),
+                                   std::istreambuf_iterator<char>());
+        assert(contents.find("\"integer\"") == std::string::npos);
+        assert(contents.find("\"maximum-fit\"") != std::string::npos);
+        assert(contents.find("\"scanlines\"") != std::string::npos);
+        assert(contents.find("\"grayscale\"") != std::string::npos);
+        assert(contents.find("\"fill-square\"") != std::string::npos);
+    }
+    assert(store.profileForPlatform("gb", restored));
+    assert(restored.bezelEnabled &&
+           restored.effect == KiddosGames::GameScreenEffect::Scanlines &&
+           restored.screenScaling == KiddosDisplay::Scaling::Fit &&
+           restored.gameBoyPalette == KiddosGames::GameBoyPalette::Grayscale);
+    assert(store.profileForPlatform("arcade", restored));
+    restored.bezelEnabled = true;
+    restored.arcadeOrientation = KiddosGames::ArcadeOrientation::Vertical;
+    assert(store.setProfileForPlatform("arcade", restored));
+    assert(store.profileForPlatform("arcade", bezelFill));
+    assert(bezelFill.bezelEnabled &&
+           bezelFill.arcadeOrientation ==
+               KiddosGames::ArcadeOrientation::Vertical);
+    assert(store.profileForPlatform("gb", restored));
+    assert(restored.bezelEnabled &&
+           restored.effect == KiddosGames::GameScreenEffect::Scanlines &&
+           restored.screenScaling == KiddosDisplay::Scaling::Fit &&
+           restored.gameBoyPalette == KiddosGames::GameBoyPalette::Grayscale);
+    {
+        std::ifstream migrated(path);
+        std::string magic;
+        std::getline(migrated, magic);
+        assert(magic == "KIDDOS_GAME_DISPLAY_PROFILES_V2");
+    }
+
+    // V2 migration also retains newer independent settings while changing
+    // only the obsolete scaling token.
+    {
+        std::ofstream legacyV2(path, std::ios::trunc);
+        legacyV2 << "KIDDOS_GAME_DISPLAY_PROFILES_V2\n";
+        for (const auto& platform : platforms) {
+            if (platform.id == "gb")
+                legacyV2 << "platform \"gb\" \"on\" \"scanlines\" "
+                            "\"integer\" \"grayscale\" \"horizontal\"\n";
+            else if (platform.id == "arcade")
+                legacyV2 << "platform \"arcade\" \"off\" \"clean\" "
+                            "\"fill-square\" \"gbc\" \"vertical\"\n";
+            else
+                legacyV2 << "platform \"" << platform.id
+                         << "\" \"off\" \"lcd-grid\" \"fill-square\" "
+                            "\"gbc\" \"horizontal\"\n";
+        }
+    }
+    assert(store.migrateLegacyScalingPreferences());
+    assert(store.profileForPlatform("arcade", restored));
+    assert(restored.arcadeOrientation ==
+           KiddosGames::ArcadeOrientation::Vertical);
+    assert(store.profileForPlatform("gb", restored));
+    assert(restored.bezelEnabled &&
+           restored.effect == KiddosGames::GameScreenEffect::Scanlines &&
+           restored.screenScaling == KiddosDisplay::Scaling::Fit &&
+           restored.gameBoyPalette == KiddosGames::GameBoyPalette::Grayscale);
+    {
+        std::ifstream migrated(path);
+        const std::string contents((std::istreambuf_iterator<char>(migrated)),
+                                   std::istreambuf_iterator<char>());
+        assert(contents.find("\"integer\"") == std::string::npos);
+        assert(contents.find("\"vertical\"") != std::string::npos);
+    }
 
     {
         std::ofstream unsupported(path, std::ios::trunc);

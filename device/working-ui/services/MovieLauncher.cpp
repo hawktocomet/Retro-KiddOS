@@ -4,6 +4,7 @@
 #include <cstdlib>
 
 #include "MovieLauncher.hpp"
+#include "MediaDisplayProfileStore.hpp"
 #include "MediaPlaybackGamepad.hpp"
 #include "MpvLaunchArguments.hpp"
 #include "VideoPlaybackOverlay.hpp"
@@ -139,8 +140,15 @@ bool launchMovie(const Movie& movie,
     const int gamepadFd = openGamepadEventDevice();
     const std::string ipcPath = "/tmp/kiddos-movie-" +
         std::to_string(getpid()) + ".sock";
-    VideoPresentationButton presentationButton;
-    MpvVideoOverlay videoOverlay({movie.title, "MOVIE", movie.artwork, "MOVIE"});
+    KiddosDisplay::Scaling scaling = KiddosDisplay::Scaling::Fit;
+    if (!MediaDisplayProfileStore().scalingForCategory("movies", scaling))
+        std::fprintf(stderr,
+            "KiddOS: movie scaling preference unavailable; using Fit\n");
+    const VideoPresentation initialPresentation = scaling;
+    VideoPresentationButton presentationButton(initialPresentation);
+    MpvVideoOverlay videoOverlay(
+        {movie.title, "MOVIE", movie.artwork, "MOVIE"},
+        initialPresentation);
 
     std::printf("KiddOS: playing %s\n", movie.title.c_str());
     std::fflush(stdout);
@@ -153,7 +161,7 @@ bool launchMovie(const Movie& movie,
                    "/storage/.config/kiddos/alsa-output.conf", 1) != 0)
             _exit(126);
         auto arguments = movieMpvLaunchArguments(
-            movie.path, ipcPath, WATCH_DIR);
+            movie.path, ipcPath, WATCH_DIR, scaling);
         char programName[] = "mpv";
         std::vector<char*> argv;
         argv.reserve(arguments.size() + 2);
@@ -189,9 +197,9 @@ bool launchMovie(const Movie& movie,
     for (;;) {
         const auto holdNow = KiddosInput::SelectHoldPolicy::Clock::now();
         if (selectHold.pollHomeRequest(holdNow)) requestExit();
+        const auto holdOverlay = selectHold.overlayState(holdNow);
         videoOverlay.setSelectHoldProgress(
-            selectHold.selectDown() && !selectHold.triggered(),
-            selectHold.progressPercent(holdNow),
+            holdOverlay.visible, holdOverlay.percent,
             MpvVideoOverlay::Clock::now());
 
         const pid_t waited = waitpid(pid, &status, WNOHANG);
@@ -236,10 +244,6 @@ bool launchMovie(const Movie& movie,
                 const auto action = playbackControls.handleEvent(
                     event, MediaPlaybackControls::Clock::now());
                 const auto now = MpvVideoOverlay::Clock::now();
-                if (action == MediaPlaybackAction::ExitPlayback) {
-                    requestExit();
-                    break;
-                }
                 if (const char* command =
                         mpvCommandForMediaPlaybackAction(action)) {
                     videoOverlay.activity(now, playbackControls.hasHeldSeek());

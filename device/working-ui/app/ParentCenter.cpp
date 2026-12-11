@@ -28,7 +28,8 @@ ParentCenterController::ParentCenterController(
       assistanceStore_(configRoot_ / "game-assistance",
           romRoot_ / ".kiddos/cheat-data", romRoot_),
       visualStyleStore_(configRoot_ / "game-visual-styles.conf"),
-      gameDisplayProfileStore_(configRoot_ / "game-display-profiles.conf") {
+      gameDisplayProfileStore_(configRoot_ / "game-display-profiles.conf"),
+      mediaDisplayProfileStore_(configRoot_ / "media-display-profiles.conf") {
     if (coreRoots_.empty())
         coreRoots_ = {"/storage/cores", "/usr/lib/libretro"};
 }
@@ -58,6 +59,9 @@ KiddosLibrary::Category ParentCenterController::selectedCategory() const {
 }
 
 bool ParentCenterController::initialize() {
+    // Migrate legacy integer scaling values on a best-effort basis. A config
+    // write failure must not prevent Home or Parent Mode from opening.
+    (void)gameDisplayProfileStore_.migrateLegacyScalingPreferences();
     std::error_code error;
     bool slotsReady = false;
     if (std::filesystem::exists(slotsPath_, error)) {
@@ -128,7 +132,11 @@ void ParentCenterController::moveSlot(int rowDelta, int columnDelta) {
 int ParentCenterController::slotSelection() const { return slotSelection_; }
 
 int ParentCenterController::categoryMenuRowCount() const {
-    return category_ == KiddosLibrary::Category::Games ? 5 : 2;
+    if (category_ == KiddosLibrary::Category::Games) return 5;
+    if (category_ == KiddosLibrary::Category::Movies ||
+        category_ == KiddosLibrary::Category::TVShows)
+        return 3;
+    return 2;
 }
 
 void ParentCenterController::moveLibrary(int delta) {
@@ -220,10 +228,14 @@ bool ParentCenterController::selectGameDisplayPlatform() {
 void ParentCenterController::moveGameDisplaySelection(int delta) {
     const auto* platform = selectedGameDisplayPlatform();
     if (!gameDisplayEditing_ || !platform || delta == 0) return;
-    const int last = KiddosGames::GameDisplayProfileStore::
-        supportsGameBoyPalette(platform->id) ? 3 : 2;
-    gameDisplaySettingSelection_ = std::clamp(
-        gameDisplaySettingSelection_ + delta, 0, last);
+    const bool hasExtendedSetting =
+        KiddosGames::GameDisplayProfileStore::supportsGameBoyPalette(
+            platform->id) || platform->id == "arcade";
+    const int last = hasExtendedSetting ? 3 : 2;
+    int next = std::clamp(gameDisplaySettingSelection_ + delta, 0, last);
+    if (gameDisplayProfile_.bezelEnabled && next == 2)
+        next = delta > 0 && last >= 3 ? 3 : 1;
+    gameDisplaySettingSelection_ = next;
 }
 
 bool ParentCenterController::adjustGameDisplaySetting(int direction) {
@@ -235,25 +247,25 @@ bool ParentCenterController::adjustGameDisplaySetting(int direction) {
     };
     if (gameDisplaySettingSelection_ == 0) {
         next.bezelEnabled = !next.bezelEnabled;
-        if (next.bezelEnabled &&
-            next.screenSize == KiddosGames::GameScreenSize::FillSquare)
-            next.screenSize = KiddosGames::GameScreenSize::MaximumFit;
     } else if (gameDisplaySettingSelection_ == 1) {
         next.effect = static_cast<KiddosGames::GameScreenEffect>(step(
             static_cast<int>(next.effect), 5));
     } else if (gameDisplaySettingSelection_ == 2) {
-        int value = static_cast<int>(next.screenSize);
-        int candidate = value;
-        do {
-            candidate = step(candidate, 3);
-        } while (next.bezelEnabled && candidate ==
-                 static_cast<int>(KiddosGames::GameScreenSize::FillSquare));
-        next.screenSize = static_cast<KiddosGames::GameScreenSize>(candidate);
+        if (next.bezelEnabled) return false;
+        int value = static_cast<int>(next.screenScaling);
+        const int candidate = step(value, 2);
+        next.screenScaling = static_cast<KiddosDisplay::Scaling>(candidate);
     } else if (gameDisplaySettingSelection_ == 3 &&
                KiddosGames::GameDisplayProfileStore::
                    supportsGameBoyPalette(platform->id)) {
         next.gameBoyPalette = static_cast<KiddosGames::GameBoyPalette>(step(
             static_cast<int>(next.gameBoyPalette), 3));
+    } else if (gameDisplaySettingSelection_ == 3 &&
+               platform->id == "arcade") {
+        next.arcadeOrientation =
+            next.arcadeOrientation == KiddosGames::ArcadeOrientation::Horizontal
+                ? KiddosGames::ArcadeOrientation::Vertical
+                : KiddosGames::ArcadeOrientation::Horizontal;
     } else {
         return false;
     }
@@ -300,6 +312,40 @@ bool ParentCenterController::backGameDisplayLevel() {
         return true;
     }
     return false;
+}
+
+bool ParentCenterController::openMediaDisplaySettings(
+    KiddosLibrary::Category category) {
+    const char* key = category == KiddosLibrary::Category::Movies
+        ? "movies" : category == KiddosLibrary::Category::TVShows
+            ? "tvshows" : nullptr;
+    if (!key || !mediaDisplayProfileStore_.scalingForCategory(
+                    key, mediaDisplayScaling_))
+        return false;
+    mediaDisplayCategory_ = category;
+    return true;
+}
+
+KiddosLibrary::Category ParentCenterController::mediaDisplayCategory() const {
+    return mediaDisplayCategory_;
+}
+
+KiddosDisplay::Scaling ParentCenterController::mediaDisplayScaling() const {
+    return mediaDisplayScaling_;
+}
+
+bool ParentCenterController::adjustMediaDisplayScaling(int direction) {
+    if (direction == 0) return false;
+    const char* key = mediaDisplayCategory_ == KiddosLibrary::Category::Movies
+        ? "movies" : mediaDisplayCategory_ == KiddosLibrary::Category::TVShows
+            ? "tvshows" : nullptr;
+    if (!key) return false;
+    const auto next = mediaDisplayScaling_ == KiddosDisplay::Scaling::Fit
+        ? KiddosDisplay::Scaling::Stretch : KiddosDisplay::Scaling::Fit;
+    if (!mediaDisplayProfileStore_.setScalingForCategory(key, next))
+        return false;
+    mediaDisplayScaling_ = next;
+    return true;
 }
 
 bool ParentCenterController::openDirectItemPicker() {

@@ -147,6 +147,8 @@ void NavigationController::handleBack() {
         screen = Screen::ParentCenter;
     } else if (screen == Screen::ParentAudio) {
         screen = Screen::ParentCenter;
+    } else if (screen == Screen::ParentMediaDisplay) {
+        screen = Screen::ParentLibrary;
     } else if (screen == Screen::ParentSystemVisualStyles) {
         if (!context_.parentCenter.backGameDisplayLevel())
             screen = Screen::ParentLibrary;
@@ -161,18 +163,10 @@ void NavigationController::handleBack() {
         context_.navigation.closeSystemMenu();
     } else if (screen == Screen::GameInfo) {
         screen = Screen::SelectedGame;
-    } else if (screen == Screen::NowPlaying) {
-        context_.musicPlayback.stopAndRemember(ui);
-        screen = Screen::Home;
     } else if (screen == Screen::SelectedGame) {
         screen = Screen::Games;
-    } else if (screen == Screen::MusicPlaylist) {
-        if (context_.musicPlayback.playing() ||
-            context_.musicPlayback.paused()) {
-            context_.musicPlayback.stopAndRemember(ui);
-            screen = Screen::Home;
-            return;
-        }
+    } else if (screen == Screen::NowPlaying ||
+               screen == Screen::MusicPlaylist) {
         const auto destination = musicBackDestination(
             screen, ui.mediaBrowser->musicTrackListFromNowPlaying);
         if (destination == MusicBackDestination::NowPlaying) {
@@ -180,8 +174,6 @@ void NavigationController::handleBack() {
             screen = Screen::NowPlaying;
         } else if (destination == MusicBackDestination::MusicCollection) {
             screen = Screen::Music;
-        } else if (destination == MusicBackDestination::Home) {
-            screen = Screen::Home;
         }
     } else if (screen == Screen::TVShows ||
                screen == Screen::Movies ||
@@ -360,6 +352,10 @@ NavigationCommand NavigationController::handleConfirm() {
                 ? "GAME DISPLAY PROFILE SAVED" : "PLATFORM SETTINGS OPEN")
             : "GAME DISPLAY PROFILE UNAVAILABLE";
         ui.hardwareNoticeUntil = SDL_GetTicks() + 1500;
+    } else if (screen == Screen::ParentMediaDisplay) {
+        ui.hardwareNotice = context_.parentCenter.adjustMediaDisplayScaling(1)
+            ? "PLAYBACK SCALING SAVED" : "PLAYBACK SCALING SAVE FAILED";
+        ui.hardwareNoticeUntil = SDL_GetTicks() + 1500;
     } else if (screen == Screen::ParentSlots) {
         context_.parentCenter.openLibrary();
         screen = Screen::ParentLibrary;
@@ -398,6 +394,18 @@ NavigationCommand NavigationController::handleConfirm() {
             } else if (selection == 4) {
                 if (context_.parentCenter.openGameDisplaySettings())
                     screen = Screen::ParentSystemVisualStyles;
+            }
+        } else if (context_.parentCenter.librarySelection() == 2 &&
+                   (context_.parentCenter.category() ==
+                        KiddosLibrary::Category::Movies ||
+                    context_.parentCenter.category() ==
+                        KiddosLibrary::Category::TVShows)) {
+            if (context_.parentCenter.openMediaDisplaySettings(
+                    context_.parentCenter.category())) {
+                screen = Screen::ParentMediaDisplay;
+            } else {
+                ui.hardwareNotice = "PLAYBACK SCALING UNAVAILABLE";
+                ui.hardwareNoticeUntil = SDL_GetTicks() + 1800;
             }
         }
     } else if (screen == Screen::ParentItemList) {
@@ -613,6 +621,11 @@ void NavigationController::handleLeft() {
             context_.parentCenter.adjustBrightnessMaximum(-1);
     } else if (screen == Screen::ParentGameAssistance) {
         context_.parentCenter.cycleAssistanceFilter(-1);
+    } else if (screen == Screen::ParentMediaDisplay) {
+        if (!context_.parentCenter.adjustMediaDisplayScaling(-1)) {
+            ui.hardwareNotice = "PLAYBACK SCALING SAVE FAILED";
+            ui.hardwareNoticeUntil = SDL_GetTicks() + 1700;
+        }
     } else if (screen == Screen::ParentSystemVisualStyles &&
                context_.parentCenter.gameDisplayEditing()) {
         if (!context_.parentCenter.adjustGameDisplaySetting(-1)) {
@@ -647,6 +660,11 @@ void NavigationController::handleRight() {
             context_.parentCenter.adjustBrightnessMaximum(1);
     } else if (screen == Screen::ParentGameAssistance) {
         context_.parentCenter.cycleAssistanceFilter(1);
+    } else if (screen == Screen::ParentMediaDisplay) {
+        if (!context_.parentCenter.adjustMediaDisplayScaling(1)) {
+            ui.hardwareNotice = "PLAYBACK SCALING SAVE FAILED";
+            ui.hardwareNoticeUntil = SDL_GetTicks() + 1700;
+        }
     } else if (screen == Screen::ParentSystemVisualStyles &&
                context_.parentCenter.gameDisplayEditing()) {
         if (!context_.parentCenter.adjustGameDisplaySetting(1)) {

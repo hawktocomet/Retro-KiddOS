@@ -175,7 +175,8 @@ int Application::run() {
             return destination == PinEntry || destination == ParentCenter ||
                 destination == ParentSlots || destination == ParentLibrary ||
                 destination == ParentItemList || destination == ParentContentOrder ||
-                destination == ParentSystemVisualStyles || destination == ParentAudio ||
+                destination == ParentSystemVisualStyles ||
+                destination == ParentMediaDisplay || destination == ParentAudio ||
                 destination == ParentGameProgress ||
                 destination == ParentGameAssistance ||
                 destination == ConfirmGameProgressReset ||
@@ -187,29 +188,7 @@ int Application::run() {
         auto lastMusicProgressUpdate = std::chrono::steady_clock::now();
 
         while (running && !launch && !launchMovie && !launchTVShow) {
-            const auto holdNow = KiddosInput::SelectHoldPolicy::Clock::now();
-            const bool selectHomeRequested =
-                selectHoldMonitor.pollHomeRequest(holdNow);
-            if (selectHomeRequested) {
-                navigationController.returnHomeFromSelectHold();
-                suppressInputUntilReleased = true;
-                SDL_FlushEvent(SDL_JOYBUTTONDOWN);
-                SDL_FlushEvent(SDL_JOYBUTTONUP);
-                SDL_FlushEvent(SDL_JOYHATMOTION);
-                ui.hardwareNotice = "HOME";
-                ui.hardwareNoticeUntil = SDL_GetTicks() + 850;
-            } else if (selectHoldMonitor.selectDown() &&
-                       !suppressInputUntilReleased) {
-                ui.hardwareNotice = KiddosInput::selectHoldProgressMessage(
-                    selectHoldMonitor.progressPercent(holdNow));
-                ui.hardwareNoticeUntil = SDL_GetTicks() + 120;
-            } else if (ui.hardwareNotice.rfind("HOLD SELECT FOR HOME", 0) == 0) {
-                ui.hardwareNotice.clear();
-            }
-            if (suppressInputUntilReleased &&
-                !selectHoldMonitor.anyButtonDown())
-                suppressInputUntilReleased = false;
-
+            bool pocketTransitioned = false;
             KiddosControl::Event controlEvent;
             while (hardwareControls.receive(controlEvent)) {
                 if (controlEvent.kind == KiddosControl::EventKind::Brightness) {
@@ -224,18 +203,45 @@ int Application::run() {
                     ui.hardwareNoticeUntil = SDL_GetTicks() + 1300;
                 } else if (controlEvent.kind ==
                            KiddosControl::EventKind::Pocket) {
-                    const bool enteringPocket =
-                        !musicPocketed && controlEvent.value != 0;
-                    const bool leavingPocket =
-                        musicPocketed && controlEvent.value == 0;
-                    musicPocketed = controlEvent.value != 0;
-                    if (enteringPocket || leavingPocket) {
+                    const bool nextPocketed = controlEvent.value != 0;
+                    if (nextPocketed != musicPocketed) {
+                        musicPocketed = nextPocketed;
+                        ui.musicPocketed = musicPocketed;
+                        pocketTransitioned = true;
+                        selectHoldMonitor.resetHold();
+                        ui.selectHoldOverlayActive = false;
+                        ui.selectHoldOverlayPercent = 0;
                         SDL_FlushEvent(SDL_JOYBUTTONDOWN);
                         SDL_FlushEvent(SDL_JOYBUTTONUP);
                         SDL_FlushEvent(SDL_JOYHATMOTION);
                     }
                 }
             }
+
+            const auto holdNow = KiddosInput::SelectHoldPolicy::Clock::now();
+            const bool selectHoldEnabled =
+                KiddosControl::MusicPocketPolicy::allowsSelectHold(
+                    musicPocketed) && !pocketTransitioned;
+            const bool selectHomeRequested = selectHoldMonitor.pollHomeRequest(
+                holdNow, selectHoldEnabled);
+            if (selectHomeRequested) {
+                navigationController.returnHomeFromSelectHold();
+                suppressInputUntilReleased = true;
+                SDL_FlushEvent(SDL_JOYBUTTONDOWN);
+                SDL_FlushEvent(SDL_JOYBUTTONUP);
+                SDL_FlushEvent(SDL_JOYHATMOTION);
+                ui.hardwareNotice = "HOME";
+                ui.hardwareNoticeUntil = SDL_GetTicks() + 850;
+            }
+            const auto holdOverlay = selectHoldMonitor.overlayState(
+                holdNow, selectHoldEnabled);
+            ui.selectHoldOverlayActive = holdOverlay.visible &&
+                !selectHomeRequested && !suppressInputUntilReleased;
+            ui.selectHoldOverlayPercent = ui.selectHoldOverlayActive
+                ? holdOverlay.percent : 0;
+            if (suppressInputUntilReleased &&
+                !selectHoldMonitor.anyButtonDown())
+                suppressInputUntilReleased = false;
 
             SDL_Event event;
             while (SDL_PollEvent(&event)) {
@@ -307,7 +313,10 @@ int Application::run() {
             const auto heartbeatNow = std::chrono::steady_clock::now();
             const bool musicScreen =
                 screen == NowPlaying || screen == MusicPlaylist;
-            if (running && musicScreen) {
+            const bool hardwareMusicSession =
+                KiddosControl::MusicPocketPolicy::needsServiceSession(
+                    musicScreen, musicPocketed, running);
+            if (hardwareMusicSession) {
                 if (!hardwareMusicActive ||
                     heartbeatNow - lastMusicHeartbeat >=
                         std::chrono::seconds(5)) {
@@ -315,7 +324,7 @@ int Application::run() {
                     hardwareMusicActive = true;
                     lastMusicHeartbeat = heartbeatNow;
                 }
-                if (heartbeatNow - lastMusicProgressUpdate >=
+                if (musicScreen && heartbeatNow - lastMusicProgressUpdate >=
                     std::chrono::seconds(1)) {
                     musicPlaybackController.updateProgress(ui);
                     lastMusicProgressUpdate = heartbeatNow;
@@ -440,6 +449,8 @@ int Application::run() {
                     drawParentContentOrder(ui, parentCenter);
                 else if (screen == ParentSystemVisualStyles)
                     drawParentSystemVisualStyles(ui, parentCenter);
+                else if (screen == ParentMediaDisplay)
+                    drawParentMediaDisplay(ui, parentCenter);
                 else if (screen == WifiSettings)
                     drawWifiSettings(ui);
                 else if (screen == WifiPassword)
@@ -463,13 +474,16 @@ int Application::run() {
             musicPlaybackController.stopAndRemember(ui);
         }
 
+        // closeUI clears the UI aggregate, including its theme palette. Keep
+        // the selected theme for RetroArch's separately rendered hold-card.
+        const KiddosThemePalette gameLaunchTheme = ui.palette;
         closeUI(ui);
         if (running && launch && selected >= 0 &&
             selected < static_cast<int>(KiddosServices::games().size()) &&
             KiddosServices::games()[static_cast<std::size_t>(selected)].available) {
             if (!KiddosServices::launchGame(
                     KiddosServices::games()[selected], hardwareControls,
-                    selectHoldMonitor))
+                    selectHoldMonitor, gameLaunchTheme))
                 SDL_Delay(1500);
             screen = Home;
             suppressInputUntilReleased = true;

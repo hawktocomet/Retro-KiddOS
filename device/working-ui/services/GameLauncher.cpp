@@ -8,7 +8,11 @@
 #include "GameAssistanceStore.hpp"
 #include "GameDisplayProfileStore.hpp"
 #include "GameLaunchProfile.hpp"
+#include "RetroArchJoypadAutoconfig.hpp"
 #include "RetroArchLaunchArguments.hpp"
+#include "../ui/SelectHoldOverlay.hpp"
+#include "../ui/SelectHoldOverlaySpec.hpp"
+#include "../ui/ThemePalette.hpp"
 
 #include <cerrno>
 #include <chrono>
@@ -37,20 +41,25 @@ constexpr const char* ALSA_CONFIG =
     "/storage/.config/kiddos/alsa-output.conf";
 constexpr const char* PROFILE_DIR =
     "/storage/.config/kiddos/retroarch";
-constexpr const char* GAMEPLAY_BEZEL =
-    "/storage/roms/.kiddos-ui-assets/kiddos-minimal-bezel.png";
+constexpr const char* JOYPAD_AUTOCONFIG_DIR = "/storage/joypads";
+constexpr const char* KIDDOS_FONT =
+    "/storage/.config/emulationstation/themes/rp-pocket/art/fonts/Cabin-Bold.ttf";
 constexpr const char* GAMBETTE_OPTIONS =
     "/storage/.config/retroarch/config/Gambatte/Gambatte.opt";
 constexpr const char* PROGRESS_TRACE_MARKER =
     KiddosGames::ProgressTrace::kMarkerPath;
 
-bool sendRetroArchMessage(int fd, const std::string& message) {
+bool sendRetroArchCommand(int fd, const std::string& command) {
     if (fd < 0) return false;
-    const std::string command = "SHOW_MSG " + message + "\n";
+    // RetroArch 1.20 on Blue accepts stdin commands but does not send the
+    // GET_STATUS response through this channel. Keep each relative overlay
+    // change as a standalone command; the caller spaces changes by at least
+    // one display interval before advancing its local page ring.
+    const std::string line = command + "\n";
     std::size_t sentTotal = 0;
-    while (sentTotal < command.size()) {
-        const ssize_t sent = send(fd, command.data() + sentTotal,
-                                  command.size() - sentTotal, MSG_NOSIGNAL);
+    while (sentTotal < line.size()) {
+        const ssize_t sent = send(fd, line.data() + sentTotal,
+                                  line.size() - sentTotal, MSG_NOSIGNAL);
         if (sent < 0 && errno == EINTR) continue;
         if (sent <= 0) return false;
         sentTotal += static_cast<std::size_t>(sent);
@@ -239,14 +248,67 @@ bool writeTemporaryGameBoyOptions(const std::string& path,
             existing, palette));
 }
 
+bool createSafeJoypadAutoconfig(const std::string& sourceDirectory,
+                                const std::string& temporaryDirectory) {
+    std::error_code error;
+    std::filesystem::create_directories(temporaryDirectory, error);
+    if (error) return false;
+
+    constexpr const char* profiles[] = {
+        "GO-Super Gamepad.cfg", "GO-Super Gamepad_SDL.cfg"
+    };
+    bool foundPrimary = false;
+    for (const char* name : profiles) {
+        const auto source = std::filesystem::path(sourceDirectory) / name;
+        std::ifstream input(source);
+        if (!input) {
+            if (std::string(name) == "GO-Super Gamepad.cfg")
+                return false;
+            continue;
+        }
+        const std::string contents(
+            (std::istreambuf_iterator<char>(input)),
+            std::istreambuf_iterator<char>());
+        if (!input.eof() && input.fail()) return false;
+        const auto safe =
+            KiddosGames::withoutKiddosGameplayConflicts(contents);
+        if (!writeTemporaryFile(
+                (std::filesystem::path(temporaryDirectory) / name).string(),
+                safe))
+            return false;
+        if (std::string(name) == "GO-Super Gamepad.cfg")
+            foundPrimary = true;
+    }
+    return foundPrimary;
+}
+
+std::string buildSelectHoldOverlayConfig(
+    const std::array<std::string, KiddosUI::kSelectHoldOverlayFrameCount>& pages) {
+    std::ostringstream config;
+    config << "overlays = " << pages.size() << '\n';
+    for (std::size_t index = 0; index < pages.size(); ++index) {
+        config << "overlay" << index << "_name = \"KiddOS Select Hold "
+               << index << "\"\n"
+               << "overlay" << index << "_overlay = \""
+               << pages[index] << "\"\n"
+               << "overlay" << index << "_full_screen = true\n"
+               << "overlay" << index << "_descs = 0\n";
+    }
+    return config.str();
+}
+
 bool createRuntimeProfile(const std::string& baseProfile,
                           const KiddosGames::ProgressLaunch& progress,
                           const KiddosGames::AssistanceLaunch& assistance,
                           const KiddosGames::GameDisplayProfile& display,
                           const std::string& platform,
+                          const KiddosThemePalette& theme,
                           std::string& runtimeProfile,
                           std::string& coreOptionsPath,
-                          std::string& overlayConfigPath) {
+                          std::string& overlayConfigPath,
+                          std::string& overlayAssetsDirectory,
+                          std::string& joypadAutoconfigDir,
+                          bool& selectHoldOverlayReady) {
     KiddosGames::GameDisplayProfile effectiveDisplay = display;
     std::ifstream input(baseProfile);
     if (!input) return false;
@@ -263,6 +325,10 @@ bool createRuntimeProfile(const std::string& baseProfile,
         std::to_string(static_cast<long long>(getpid())) + ".cfg";
     const std::string suffix = std::to_string(
         static_cast<long long>(getpid()));
+    joypadAutoconfigDir = "/tmp/kiddos-retroarch-joypads-" + suffix;
+    if (!createSafeJoypadAutoconfig(JOYPAD_AUTOCONFIG_DIR,
+                                    joypadAutoconfigDir))
+        return false;
     if (KiddosGames::GameDisplayProfileStore::supportsGameBoyPalette(platform)) {
         coreOptionsPath = "/tmp/kiddos-gambatte-options-" + suffix + ".opt";
         if (!writeTemporaryGameBoyOptions(coreOptionsPath,
@@ -271,28 +337,88 @@ bool createRuntimeProfile(const std::string& baseProfile,
             return false;
         }
     }
-    if (display.bezelEnabled) {
-        overlayConfigPath = "/tmp/kiddos-gameplay-overlay-" + suffix + ".cfg";
-        const std::string overlay =
-            "overlays = 1\n"
-            "overlay0_name = \"KiddOS Minimal\"\n"
-            "overlay0_overlay = \"" + std::string(GAMEPLAY_BEZEL) + "\"\n"
-            "overlay0_full_screen = true\n"
-            "overlay0_descs = 0\n";
-        if (access(GAMEPLAY_BEZEL, R_OK) != 0 ||
-            !writeTemporaryFile(overlayConfigPath, overlay)) {
+    const std::string overlayDirectory =
+        "/tmp/kiddos-gameplay-overlay-" + suffix;
+    overlayAssetsDirectory = overlayDirectory;
+    std::filesystem::create_directories(overlayDirectory, error);
+    if (error) return false;
+    KiddosGames::GameplayViewportResolution viewport;
+    if (!KiddosGames::resolveGameplayViewport(
+            platform, effectiveDisplay, viewport, 720, 720, theme.name)) {
+        std::fprintf(stderr,
+            "KiddOS: gameplay viewport could not be resolved; using full-screen fallback\n");
+        effectiveDisplay.bezelEnabled = false;
+        effectiveDisplay.screenScaling =
+            KiddosDisplay::Scaling::Stretch;
+        if (!KiddosGames::resolveGameplayViewport(
+                platform, effectiveDisplay, viewport, 720, 720,
+                theme.name))
+            return false;
+    }
+    std::string bezelPath;
+    if (effectiveDisplay.bezelEnabled) {
+        bezelPath = "/storage/roms/.kiddos-ui-assets/" +
+            viewport.bezelAssetName;
+        if (access(bezelPath.c_str(), R_OK) != 0) {
             std::fprintf(stderr,
-                "KiddOS: requested gameplay bezel is unavailable; continuing without bezel\n");
-            std::error_code ignored;
-            std::filesystem::remove(overlayConfigPath, ignored);
-            overlayConfigPath.clear();
+                "KiddOS: requested themed gameplay bezel is unavailable; continuing with the saved scaling preference\n");
             effectiveDisplay.bezelEnabled = false;
+            if (!KiddosGames::resolveGameplayViewport(
+                    platform, effectiveDisplay, viewport, 720, 720,
+                    theme.name))
+                return false;
+            bezelPath.clear();
+        }
+    }
+    std::array<std::string, KiddosUI::kSelectHoldOverlayFrameCount> pages{};
+    bool overlayReady = access(KIDDOS_FONT, R_OK) == 0;
+    for (std::size_t index = 0; overlayReady && index < pages.size(); ++index) {
+        pages[index] = (std::filesystem::path(overlayDirectory) /
+            ("page-" + std::to_string(index) + ".png")).string();
+        const unsigned percent = index == 0 ? 0 :
+            static_cast<unsigned>(index - 1) *
+            KiddosUI::kSelectHoldOverlayFramePercent;
+        overlayReady = KiddosUI::saveSelectHoldOverlayFrame(
+            pages[index], KIDDOS_FONT, theme.panel, theme.accent, theme.text,
+            percent, effectiveDisplay.bezelEnabled ? bezelPath : "",
+            index != 0);
+    }
+    if (!overlayReady) {
+        std::fprintf(stderr,
+            "KiddOS: Select-hold overlay assets unavailable; continuing with gameplay\n");
+        std::error_code ignored;
+        std::filesystem::remove_all(overlayDirectory, ignored);
+        if (effectiveDisplay.bezelEnabled) {
+            overlayConfigPath = "/tmp/kiddos-gameplay-overlay-" + suffix + ".cfg";
+            const std::string bezelOnly =
+                "overlays = 1\n"
+                "overlay0_name = \"KiddOS Minimal\"\n"
+                "overlay0_overlay = \"" + bezelPath + "\"\n"
+                "overlay0_full_screen = true\n"
+                "overlay0_descs = 0\n";
+            if (!writeTemporaryFile(overlayConfigPath, bezelOnly)) {
+                overlayConfigPath.clear();
+                effectiveDisplay.bezelEnabled = false;
+            }
+        } else {
+            overlayConfigPath.clear();
+        }
+    } else {
+        overlayConfigPath = (std::filesystem::path(overlayDirectory) /
+                             "overlay.cfg").string();
+        const auto overlay = buildSelectHoldOverlayConfig(pages);
+        if (!writeTemporaryFile(overlayConfigPath, overlay)) {
+            overlayConfigPath.clear();
+            std::error_code ignored;
+            std::filesystem::remove_all(overlayDirectory, ignored);
+        } else {
+            selectHoldOverlayReady = true;
         }
     }
 
     const std::string config = KiddosGames::buildRuntimeProfileConfig(
         profile, progress, assistance, &effectiveDisplay, coreOptionsPath,
-        overlayConfigPath);
+        overlayConfigPath, joypadAutoconfigDir, &viewport);
     if (!writeTemporaryFile(path, config)) {
         return false;
     }
@@ -304,7 +430,8 @@ bool createRuntimeProfile(const std::string& baseProfile,
 
 bool launchGame(const Game& game,
                 KiddosControl::HardwareControlChannel& controls,
-                KiddosInput::SelectHoldMonitor& selectHold) {
+                KiddosInput::SelectHoldMonitor& selectHold,
+                const KiddosThemePalette& theme) {
     if (!game.available || game.rom.empty()) {
         std::fprintf(stderr,
             "KiddOS: refusing invalid or unsupported game slot\n");
@@ -413,14 +540,23 @@ bool launchGame(const Game& game,
     std::string runtimeProfile;
     std::string coreOptionsPath;
     std::string overlayConfigPath;
+    std::string overlayAssetsDirectory;
+    std::string joypadAutoconfigDir;
+    bool selectHoldOverlayReady = false;
     if (!createRuntimeProfile(profile, progress, assistance, display,
-                              game.platform, runtimeProfile,
-                              coreOptionsPath, overlayConfigPath)) {
+                              game.platform, theme, runtimeProfile,
+                              coreOptionsPath, overlayConfigPath,
+                              overlayAssetsDirectory, joypadAutoconfigDir,
+                              selectHoldOverlayReady)) {
         std::error_code cleanupError;
         if (!coreOptionsPath.empty())
             std::filesystem::remove(coreOptionsPath, cleanupError);
         if (!overlayConfigPath.empty())
             std::filesystem::remove(overlayConfigPath, cleanupError);
+        if (!overlayAssetsDirectory.empty())
+            std::filesystem::remove_all(overlayAssetsDirectory, cleanupError);
+        if (!joypadAutoconfigDir.empty())
+            std::filesystem::remove_all(joypadAutoconfigDir, cleanupError);
         std::fprintf(stderr,
             "KiddOS: could not prepare game progress settings; refusing launch\n");
         return false;
@@ -472,6 +608,10 @@ bool launchGame(const Game& game,
             std::filesystem::remove(coreOptionsPath, error);
         if (!overlayConfigPath.empty())
             std::filesystem::remove(overlayConfigPath, error);
+        if (!overlayAssetsDirectory.empty())
+            std::filesystem::remove_all(overlayAssetsDirectory, error);
+        if (!joypadAutoconfigDir.empty())
+            std::filesystem::remove_all(joypadAutoconfigDir, error);
         std::perror("KiddOS: create local RetroArch command pipe");
         return false;
     }
@@ -507,6 +647,10 @@ bool launchGame(const Game& game,
             std::filesystem::remove(coreOptionsPath, error);
         if (!overlayConfigPath.empty())
             std::filesystem::remove(overlayConfigPath, error);
+        if (!overlayAssetsDirectory.empty())
+            std::filesystem::remove_all(overlayAssetsDirectory, error);
+        if (!joypadAutoconfigDir.empty())
+            std::filesystem::remove_all(joypadAutoconfigDir, error);
 
         std::perror("KiddOS: fork for RetroArch");
         return false;
@@ -519,7 +663,27 @@ bool launchGame(const Game& game,
 
     bool requestedExit = false;
     bool childReaped = false;
-    auto nextHoldNotice = std::chrono::steady_clock::time_point{};
+    KiddosUI::SelectHoldOverlaySequence overlaySequence;
+    bool overlayCommandAvailable = true;
+    const auto selectOverlayPage = [&](unsigned page) {
+        overlaySequence.requestPage(page);
+    };
+    const auto advanceOverlayPage = [&]() {
+        if (!selectHoldOverlayReady || !overlaySequence.needsAdvance()) return;
+        // OVERLAY_NEXT is relative and Blue can coalesce rapid commands.
+        // Advance only one page per loop; while a hold is active or its ring
+        // is resetting, the loop waits the target-verified 50 ms interval.
+        // A new hold stays hidden until the canceled ring reaches page zero.
+        if (overlayCommandAvailable &&
+            sendRetroArchCommand(commandFd, "OVERLAY_NEXT"))
+            overlaySequence.recordAdvance();
+        else if (overlayCommandAvailable) {
+            overlayCommandAvailable = false;
+            std::fprintf(stderr,
+                "KiddOS: RetroArch overlay command could not be sent; "
+                "disabling hold overlay updates\n");
+        }
+    };
     int status = 0;
 
     while (!childReaped) {
@@ -529,19 +693,19 @@ bool launchGame(const Game& game,
         const auto holdNow = KiddosInput::SelectHoldPolicy::Clock::now();
         if (selectHold.pollHomeRequest(holdNow)) {
             requestedExit = true;
-            (void)sendRetroArchMessage(commandFd,
-                "RETURNING HOME - SAVING GAME");
+            selectOverlayPage(KiddosUI::kSelectHoldOverlayFrameCount - 1);
+            advanceOverlayPage();
+            usleep(50000);
             std::puts("KiddOS: Select hold requested Home from game");
             break;
         }
-        if (selectHold.selectDown() && !selectHold.triggered() &&
-            (nextHoldNotice == std::chrono::steady_clock::time_point{} ||
-             holdNow >= nextHoldNotice)) {
-            (void)sendRetroArchMessage(commandFd,
-                KiddosInput::selectHoldProgressMessage(
-                    selectHold.progressPercent(holdNow)));
-            nextHoldNotice = holdNow + std::chrono::milliseconds(120);
-        }
+        const bool holdOverlayVisible = overlaySequence.updateHoldVisibility(
+            selectHold.overlayActive(holdNow));
+        const unsigned progress = holdOverlayVisible
+            ? selectHold.progressPercent(holdNow) : 0;
+        selectOverlayPage(KiddosUI::selectHoldOverlayPage(
+            progress, holdOverlayVisible));
+        advanceOverlayPage();
 
         KiddosControl::Event controlEvent;
         while (controls.receive(controlEvent)) {
@@ -551,7 +715,11 @@ bool launchGame(const Game& game,
         }
         if (requestedExit)
             break;
-        usleep(50000);
+        usleep(selectHoldOverlayReady &&
+                       (selectHold.selectDown() ||
+                        !overlaySequence.atBasePage())
+                   ? KiddosUI::kSelectHoldOverlayUpdateMilliseconds * 1000U
+                   : 50000U);
     }
 
     if (requestedExit)
@@ -576,6 +744,10 @@ bool launchGame(const Game& game,
         std::filesystem::remove(coreOptionsPath, removeError);
     if (!overlayConfigPath.empty())
         std::filesystem::remove(overlayConfigPath, removeError);
+    if (!overlayAssetsDirectory.empty())
+        std::filesystem::remove_all(overlayAssetsDirectory, removeError);
+    if (!joypadAutoconfigDir.empty())
+        std::filesystem::remove_all(joypadAutoconfigDir, removeError);
 
     if (!childReaped)
         return false;

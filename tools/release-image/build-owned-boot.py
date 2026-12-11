@@ -21,6 +21,10 @@ import tempfile
 import time
 import uuid
 
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from gameplay_bezels import theme_runtime_filename
+
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -62,6 +66,20 @@ BOOT_LABEL = "RETROPIXEL"
 GAMES_LABEL = "GAMES"
 GAMES_GUID = "2d5d765b-f0b0-4b5d-8e49-2dd77c6d5e5f"
 GAME_PROGRESS_STATE_DIR = "/storage/.config/kiddos/game-progress/states"
+RETROARCH_HOTKEY_ACTIONS = (
+    "ai_service", "audio_mute", "cheat_index_minus", "cheat_index_plus",
+    "cheat_toggle", "close_content", "desktop_menu_toggle",
+    "disk_eject_toggle", "disk_next", "disk_prev", "enable_hotkey",
+    "exit_emulator", "fps_toggle", "frame_advance", "game_focus_toggle",
+    "grab_mouse_toggle", "hold_fast_forward", "hold_slowmotion",
+    "load_state", "menu_toggle", "movie_record_toggle",
+    "netplay_game_watch", "netplay_host_toggle", "osk_toggle",
+    "pause_toggle", "recording_toggle", "reset", "rewind", "save_state",
+    "screenshot", "send_debug_info", "shader_next", "shader_prev",
+    "state_slot_decrease", "state_slot_increase", "streaming_toggle",
+    "toggle_fast_forward", "toggle_fullscreen", "toggle_slowmotion",
+    "volume_down", "volume_up",
+)
 INTERMEDIATE_DEVELOPMENT_IMAGE_NAME = "kiddos-intermediate-development-2026-12-09.img"
 DISK_ID = 0xC2D0771B
 
@@ -280,6 +298,13 @@ def retroarch_config_value(path: Path, wanted: str) -> str | None:
     )
 
 
+def disable_retroarch_native_hotkeys(path: Path) -> None:
+    for action in RETROARCH_HOTKEY_ACTIONS:
+        for suffix in ("", "_axis", "_btn", "_mbtn"):
+            set_retroarch_config_value(path, f"input_{action}{suffix}", "nul")
+    set_retroarch_config_value(path, "input_menu_toggle_gamepad_combo", "0")
+
+
 def patch_retroarch(rootfs: Path) -> None:
     config = rootfs / "usr/config/retroarch/retroarch.cfg"
     for old, new in (
@@ -298,9 +323,8 @@ def patch_retroarch(rootfs: Path) -> None:
     set_retroarch_config_value(config, "video_shader_enable", "true")
     for name in ("GO-Super Gamepad.cfg", "GO-Super Gamepad_SDL.cfg"):
         profile = rootfs / "etc/retroarch-joypad-autoconfig" / name
+        disable_retroarch_native_hotkeys(profile)
         replace_once(profile, 'input_r2_btn = "7"\n', 'input_r2_btn = "nul"\n')
-        replace_once(profile, 'input_toggle_fast_forward_btn = "7"',
-                     'input_toggle_fast_forward_btn = "nul"')
 
 
 def copy_defaults(rootfs: Path, storage: Path) -> None:
@@ -379,6 +403,30 @@ def validate_effective_gb_presentation(storage: Path) -> None:
                 f"effective RetroArch configuration has the wrong {name}"
             )
 
+    for name in ("GO-Super Gamepad.cfg", "GO-Super Gamepad_SDL.cfg"):
+        joypad = storage / "joypads" / name
+        if not joypad.is_file():
+            raise ValueError(f"RetroArch joypad autoconfiguration is missing: {name}")
+        for action in RETROARCH_HOTKEY_ACTIONS:
+            for suffix in ("", "_axis", "_btn", "_mbtn"):
+                key = f"input_{action}{suffix}"
+                if retroarch_config_value(joypad, key) != "nul":
+                    raise ValueError(
+                        f"RetroArch gameplay shortcut remains in {name}: {key}"
+                    )
+        if retroarch_config_value(
+                joypad, "input_menu_toggle_gamepad_combo") != "0":
+            raise ValueError(f"RetroArch menu combo remains active in {name}")
+        for key, value in (
+            ("input_b_btn", "0"), ("input_a_btn", "1"),
+            ("input_x_btn", "2"), ("input_y_btn", "3"),
+            ("input_select_btn", "12"), ("input_start_btn", "13"),
+        ):
+            if retroarch_config_value(joypad, key) != value:
+                raise ValueError(
+                    f"RetroArch normal gameplay mapping changed in {name}: {key}"
+                )
+
     options = storage / ".config/retroarch/retroarch-core-options.cfg"
     if retroarch_config_value(options, "gambatte_gb_colorization") != "GBC":
         raise ValueError("effective Gambatte colorization is not GBC compatibility mode")
@@ -393,6 +441,18 @@ def validate_effective_gb_presentation(storage: Path) -> None:
     for profile in (profile_root / "gb.cfg", profile_root / "gbc.cfg"):
         if not profile.is_file():
             raise ValueError(f"GB/GBC RetroArch profile is missing: {profile.name}")
+        for action in RETROARCH_HOTKEY_ACTIONS:
+            for suffix in ("", "_axis", "_btn", "_mbtn"):
+                key = f"input_{action}{suffix}"
+                if retroarch_config_value(profile, key) != "nul":
+                    raise ValueError(
+                        f"native RetroArch shortcut remains in {profile.name}: {key}"
+                    )
+        if retroarch_config_value(
+                profile, "input_menu_toggle_gamepad_combo") != "0":
+            raise ValueError(
+                f"native RetroArch menu combo remains in {profile.name}"
+            )
         for key in ("video_font_enable", "video_shader_enable"):
             if retroarch_config_value(profile, key) is not None:
                 raise ValueError(
@@ -464,6 +524,7 @@ def create_games_tree(rootfs: Path, storage: Path, games: Path,
         asset_root / "cc0-icons/tv-shows.png",
         asset_root / "branding/retro-kiddos-emblem.png",
         asset_root / "branding/kiddos-home-badge.png",
+        asset_root / "platform-icons/platform-icons.png",
         asset_root / "bezels/kiddos-minimal-bezel.png",
         asset_root / "tabler-icons/settings.png",
         asset_root / "tabler-icons/lock.png",
@@ -477,6 +538,32 @@ def create_games_tree(rootfs: Path, storage: Path, games: Path,
         if source.parent.name == "lucide-icons":
             name = "lucide-icons-LICENSE.txt"
         install(source, assets / name, 0o644)
+    bezel_manifest = json.loads(
+        (ROOT / "design/kiddos-bezels/viewports.json").read_text(
+            encoding="utf-8"))
+    for key, definition in bezel_manifest.items():
+        if not re.fullmatch(r"[a-z0-9-]+", key):
+            raise ValueError(f"invalid gameplay bezel key: {key}")
+        filename = definition.get("png")
+        if not isinstance(filename, str) or Path(filename).name != filename:
+            raise ValueError(f"invalid gameplay bezel PNG filename for {key}")
+        install(ROOT / "design/kiddos-bezels" / filename,
+                assets / f"kiddos-bezel-{key}.png", 0o644)
+        theme_assets = definition.get("theme_assets", {})
+        if not isinstance(theme_assets, dict):
+            raise ValueError(f"invalid theme asset map for bezel {key}")
+        for theme_name, relative_name in theme_assets.items():
+            if (not isinstance(theme_name, str) or
+                    not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", theme_name) or
+                    not isinstance(relative_name, str)):
+                raise ValueError(f"invalid theme asset entry for bezel {key}")
+            relative_path = Path(relative_name)
+            if relative_path.is_absolute() or any(
+                    part in ("", ".", "..") for part in relative_path.parts):
+                raise ValueError(f"unsafe theme asset path for bezel {key}")
+            runtime_filename = theme_runtime_filename(key, theme_name)
+            install(ROOT / "design/kiddos-bezels" / relative_path,
+                    assets / runtime_filename, 0o644)
     install(branding / "kiddos-boot-logo-720.png",
             rootfs / "usr/share/kiddos-release/branding/kiddos-boot-logo-720.png", 0o644)
     install(branding / "kiddos-boot-logo-640x480.png",
@@ -1591,11 +1678,33 @@ def verify_runtime_inventory(games: Path, inventory: dict[str, object]) -> None:
                      ".kiddos-ui-assets/movies.png", ".kiddos-ui-assets/tv-shows.png",
                      ".kiddos-ui-assets/retro-kiddos-emblem.png",
                      ".kiddos-ui-assets/kiddos-home-badge.png",
-                     ".kiddos-ui-assets/kiddos-minimal-bezel.png"):
+                     ".kiddos-ui-assets/platform-icons.png",
+                     ".kiddos-ui-assets/kiddos-minimal-bezel.png",
+                     ):
         if not (games / relative).is_file():
             raise ValueError(f"mandatory KiddOS UI asset is missing: {relative}")
+    bezel_manifest = json.loads(
+        (ROOT / "design/kiddos-bezels/viewports.json").read_text(
+            encoding="utf-8"))
+    for key in bezel_manifest:
+        definition = bezel_manifest[key]
+        relatives = [f".kiddos-ui-assets/kiddos-bezel-{key}.png"]
+        relatives.extend(
+            f".kiddos-ui-assets/{theme_runtime_filename(key, theme_name)}"
+            for theme_name in definition.get("theme_assets", {})
+        )
+        for relative in relatives:
+            path = games / relative
+            if not path.is_file():
+                raise ValueError(f"mandatory KiddOS gameplay bezel is missing: {relative}")
+            record = records.get(relative)
+            if record is None or sha256(path) != record["sha256"]:
+                raise ValueError(f"runtime checksum mismatch for gameplay bezel: {relative}")
     if not (games / ".kiddos/cheat-data/LICENSE").is_file():
         raise ValueError("mandatory emulator cheat-data license is missing")
+    if not (games / ".kiddos/cheat-data/Nintendo - Game Boy/"
+            "Bubble Bobble (USA, Europe).cht").is_file():
+        raise ValueError("Bubble Bobble assistance data is missing from runtime payload")
 
 
 def validate_assembled_storage(image: Path, build: Path) -> None:
@@ -1881,7 +1990,7 @@ def write_manifest(out: Path, image: Path, compressed: Path,
 
 def source_snapshot_entries() -> list[Path]:
     roots = (ROOT / "device", ROOT / "firmware/branding",
-             ROOT / "tools/release-image")
+             ROOT / "tools/release-image", ROOT / "design/kiddos-bezels")
     entries: list[Path] = []
     ignored_directories = {".git", "__pycache__", "build"}
     for root in roots:

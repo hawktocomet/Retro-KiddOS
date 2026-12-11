@@ -11,7 +11,7 @@
 #include <unistd.h>
 
 int main(int argc, char** argv) {
-    assert(argc == 2);
+    assert(argc == 2 || argc == 3);
     const auto source = std::filesystem::path(argv[1]);
     const auto root = std::filesystem::temp_directory_path() /
         ("kiddos-game-assistance-test-" +
@@ -65,7 +65,20 @@ int main(int argc, char** argv) {
     assert(officialRecommended != officialCheats.end() &&
            officialRecommended->recommended);
 
+    std::vector<KiddosGames::CheatOption> bubbleBobbleCheats;
+    assert(KiddosGames::GameAssistanceStore::parseCheatFile(
+        source / "Nintendo - Game Boy/Bubble Bobble (USA, Europe).cht",
+        bubbleBobbleCheats));
+    assert(bubbleBobbleCheats.size() == 31);
+    const auto infiniteLives = std::find_if(
+        bubbleBobbleCheats.begin(), bubbleBobbleCheats.end(),
+        [](const KiddosGames::CheatOption& cheat) {
+            return cheat.description == "Infinite lives";
+        });
+    assert(infiniteLives != bubbleBobbleCheats.end());
+
     const std::vector<std::filesystem::path> bundledCheats = {
+        "Nintendo - Game Boy/Bubble Bobble (USA, Europe).cht",
         "Nintendo - Game Boy/Captain America and the Avengers (USA).cht",
         "Nintendo - Game Boy/Choplifter II - Rescue _ Survive (USA).cht",
         "Nintendo - Game Boy/Kirby's Dream Land (USA, Europe).cht",
@@ -78,6 +91,48 @@ int main(int argc, char** argv) {
         assert(KiddosGames::GameAssistanceStore::parseCheatFile(
             source / relative, parsed));
         assert(!parsed.empty());
+    }
+
+    // These two exact-revision games are the GB/GBC acceptance anchors from
+    // Blue's 50-game library. Keep the title and upstream code paired with the
+    // pinned source data so the physical test instructions cannot drift.
+    std::vector<KiddosGames::CheatOption> kirbyCheats;
+    assert(KiddosGames::GameAssistanceStore::parseCheatFile(
+        source / "Nintendo - Game Boy/Kirby's Dream Land (USA, Europe).cht",
+        kirbyCheats));
+    const auto kirbyInfiniteLives = std::find_if(
+        kirbyCheats.begin(), kirbyCheats.end(),
+        [](const KiddosGames::CheatOption& cheat) {
+            return cheat.description == "Infinite lives";
+        });
+    assert(kirbyInfiniteLives != kirbyCheats.end());
+    assert(kirbyInfiniteLives->code == "FA6-DBB-4C1");
+    assert(kirbyInfiniteLives->recommended);
+
+    std::vector<KiddosGames::CheatOption> gameWatchCheats;
+    assert(KiddosGames::GameAssistanceStore::parseCheatFile(
+        source / "Nintendo - Game Boy Color/Game _ Watch Gallery 3 (USA, Europe) (SGB Enhanced) (GB Compatible).cht",
+        gameWatchCheats));
+    const auto gameWatchLives = std::find_if(
+        gameWatchCheats.begin(), gameWatchCheats.end(),
+        [](const KiddosGames::CheatOption& cheat) {
+            return cheat.description == "Unlimited Lives/Misses";
+        });
+    assert(gameWatchLives != gameWatchCheats.end());
+    assert(gameWatchLives->code == "010082C1");
+    assert(gameWatchLives->recommended);
+
+    if (argc == 3) {
+        const std::filesystem::path actualRom(argv[2]);
+        const KiddosGames::GameAssistanceStore actualStore(
+            root / "actual-config", source, actualRom.parent_path().parent_path());
+        KiddosGames::AssistanceGame actualGame;
+        assert(actualStore.gameForRom(actualRom, actualGame));
+        assert(actualGame.title == "Bubble Bobble (USA, Europe)");
+        assert(actualGame.md5 == "11c49d405eef2174d9c14682204bb458");
+        assert(actualGame.platform == "gb");
+        assert(actualGame.coreLibrary == "Gambatte");
+        assert(actualGame.cheats.size() == 31);
     }
 
     const std::string fixtureMd5 =
@@ -112,6 +167,7 @@ int main(int argc, char** argv) {
         if (item.is_regular_file() && item.path().extension() == ".cht")
             generatedCheat = item.path();
     assert(!generatedCheat.empty());
+    assert(generatedCheat == launch.databasePath / "Gambatte" / "Fixture.cht");
     std::ifstream generated(generatedCheat);
     const std::string generatedText(
         (std::istreambuf_iterator<char>(generated)),

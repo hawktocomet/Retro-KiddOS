@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "../ui/ArtworkGridLayout.hpp"
+#include "../services/GamePlatform.hpp"
 
 #include <array>
 #include <cassert>
@@ -40,6 +41,33 @@ int main() {
            badge.width == 68 && badge.height == 68);
     assert(icon.x == 284 && icon.y == 322 &&
            icon.width == 48 && icon.height == 48);
+    const auto platformBadge = KiddosUI::artworkPlatformBadgeRect(a);
+    const auto platformIcon = KiddosUI::artworkPlatformIconRect(a);
+    assert(platformBadge.x == badge.x && platformBadge.y == a.y + 12);
+    assert(platformBadge.width == badge.width &&
+           platformBadge.height == badge.height);
+    assert(platformIcon.x == platformBadge.x + 10 &&
+           platformIcon.y == platformBadge.y + 10);
+    assert(platformIcon.width == icon.width &&
+           platformIcon.height == icon.height);
+    assert(KiddosUI::artworkPlatformIconIndex("gb") == 0);
+    assert(KiddosUI::artworkPlatformIconIndex("gbc") == 1);
+    assert(KiddosUI::artworkPlatformIconIndex("gba") == 2);
+    assert(KiddosUI::artworkPlatformIconIndex("nes") == 3);
+    assert(KiddosUI::artworkPlatformIconIndex("snes") == 4);
+    assert(KiddosUI::artworkPlatformIconIndex("genesis") == 5);
+    assert(KiddosUI::artworkPlatformIconIndex("ngp") == 6);
+    assert(KiddosUI::artworkPlatformIconIndex("ngpc") == 7);
+    assert(KiddosUI::artworkPlatformIconIndex("arcade") == 8);
+    assert(KiddosUI::artworkPlatformIconIndex("arcade", false) == 8);
+    assert(KiddosUI::artworkPlatformIconIndex("arcade", true) == 9);
+    assert(KiddosUI::artworkPlatformIconIndex("mastersystem") == -1);
+    for (const auto& platform : KiddosGames::platforms())
+        assert(KiddosUI::artworkPlatformIconIndex(platform.platform) >= 0);
+    const auto ngpcSource = KiddosUI::artworkPlatformIconSourceRect(
+        KiddosUI::artworkPlatformIconIndex("ngpc"));
+    assert(ngpcSource.x == 96 && ngpcSource.y == 48 &&
+           ngpcSource.width == 48 && ngpcSource.height == 48);
     assert(KiddosUI::kArtworkPageTransitionMs == 130);
     assert(KiddosUI::artworkPageTransitionOffset(1, 100, 100) == 56);
     assert(KiddosUI::artworkPageTransitionOffset(1, 100, 165) == 28);

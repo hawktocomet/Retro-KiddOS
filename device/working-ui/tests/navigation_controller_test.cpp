@@ -27,8 +27,8 @@ int main() {
     using KiddosApp::MusicBackDestination;
 
     check(KiddosApp::musicBackDestination(Screen::NowPlaying, false) ==
-              MusicBackDestination::Home,
-          "B exits Now Playing to Home");
+              MusicBackDestination::StayOnNowPlaying,
+          "B does not exit active Now Playing playback");
     check(KiddosApp::musicBackDestination(Screen::MusicPlaylist, true) ==
               MusicBackDestination::NowPlaying,
           "B in Track Selection returns to Now Playing");

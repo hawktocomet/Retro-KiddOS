@@ -23,6 +23,7 @@ enum Screen {
     ParentItemList,
     ParentContentOrder,
     ParentSystemVisualStyles,
+    ParentMediaDisplay,
     ParentAudio,
     ParentAppearance,
     ParentDeviceInfo,

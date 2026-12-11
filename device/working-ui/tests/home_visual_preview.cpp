@@ -10,6 +10,8 @@
 #include "../ui/UI.hpp"
 
 #include <array>
+#include <algorithm>
+#include <cstdlib>
 #include <cstdio>
 #include <filesystem>
 #include <string>
@@ -66,7 +68,7 @@ bool headerFits(UI& ui, KiddosUI::HeaderContext context) {
     const auto hints = KiddosUI::headerHints(context);
     const int hintWidth =
         KiddosUI::HomeHeaderLayout::secondSeparatorX -
-        KiddosUI::HomeHeaderLayout::hintTextX - 8;
+        KiddosUI::HomeHeaderLayout::hintTextX - 4;
     const auto hintFits = [&](const KiddosUI::HeaderHint& hint, int row) {
         return !hint.label || !*hint.label ||
             (ui.headerHintLabels[row].texture &&
@@ -114,6 +116,11 @@ bool renderTheme(int themeIndex, const std::string& fontPath,
 
     UI ui;
     ui.renderer = renderer;
+    const std::filesystem::path approvedBezelRoot =
+        std::filesystem::path(assetRoot).parent_path().parent_path().parent_path() /
+        "design/kiddos-bezels";
+    (void)setenv("KIDDOS_BEZEL_PREVIEW_ROOT",
+                 approvedBezelRoot.c_str(), 1);
     ui.themeIndex = themeIndex;
     ui.palette = kiddosThemePalette(themeIndex);
     ui.headingFont = TTF_OpenFont(fontPath.c_str(), 38);
@@ -225,11 +232,48 @@ bool renderTheme(int themeIndex, const std::string& fontPath,
         resourcesReady = resourcesReady && ui.parentMenuIcons[index];
     resourcesReady = resourcesReady && ui.musicArtwork;
 
+    if (!resourcesReady) {
+        std::fprintf(stderr,
+            "Preview setup assets: badge=%d move=%d select=%d home=%d/%d/%d/%d "
+            "menu=%d/%d/%d/%d/%d/%d/%d/%d/%d music=%d\n",
+            ui.homeBrandingBadgeSource != nullptr,
+            ui.controllerMoveIcon != nullptr,
+            ui.controllerSelectIcon != nullptr,
+            ui.homeIcons[0] != nullptr, ui.homeIcons[1] != nullptr,
+            ui.homeIcons[2] != nullptr, ui.homeIcons[3] != nullptr,
+            ui.parentMenuIcons[0] != nullptr, ui.parentMenuIcons[1] != nullptr,
+            ui.parentMenuIcons[2] != nullptr, ui.parentMenuIcons[3] != nullptr,
+            ui.parentMenuIcons[4] != nullptr, ui.parentMenuIcons[5] != nullptr,
+            ui.parentMenuIcons[6] != nullptr, ui.parentMenuIcons[7] != nullptr,
+            ui.parentMenuIcons[8] != nullptr, ui.musicArtwork != nullptr);
+        for (int index = 0; index < 4; ++index)
+            std::fprintf(stderr, "Preview slot %d: artwork=%d label=%d\n",
+                index, ui.homeArtwork[index] != nullptr,
+                ui.homeLabels[index].texture != nullptr);
+    }
+
     if (resourcesReady) {
         drawHome(ui, 0);
-        resourcesReady = ui.headerWifiStateValue == "Off" &&
+        const bool headerValid = ui.headerWifiStateValue == "Off" &&
             !ui.headerClockValue.empty() && ui.headerClockPeriodValue.size() == 2 &&
             headerFits(ui, KiddosUI::HeaderContext::Home);
+        if (!headerValid)
+            std::fprintf(stderr,
+                "Preview Home header state: wifi='%s' clock='%s' period='%s' "
+                "clockWidth=%d periodTexture=%d hints=(%d,%d)/(%d,%d) "
+                "wifiWidth=%d batteryWidth=%d badge=%dx%d\n",
+                ui.headerWifiStateValue.c_str(), ui.headerClockValue.c_str(),
+                ui.headerClockPeriodValue.c_str(), ui.headerClockText.w,
+                ui.headerClockPeriod.texture != nullptr,
+                ui.headerHintLabels[0].w,
+                ui.headerHintSecondLines[0].w,
+                ui.headerHintLabels[1].w,
+                ui.headerHintSecondLines[1].w,
+                ui.headerWifiStateText.w,
+                ui.headerBatteryPercentText.w,
+                ui.homeBrandingBadgeSource ? ui.homeBrandingBadgeSource->w : 0,
+                ui.homeBrandingBadgeSource ? ui.homeBrandingBadgeSource->h : 0);
+        resourcesReady = headerValid;
         const std::string themeName = kKiddosThemeNames[
             static_cast<std::size_t>(themeIndex)];
         const std::string previewRoot = outputPath.substr(
@@ -298,6 +342,80 @@ bool renderTheme(int themeIndex, const std::string& fontPath,
         resourcesReady = resourcesReady &&
             saveNamed("game-visual-platforms");
 
+        const auto& supportedVisualPlatforms =
+            KiddosGames::GameDisplayProfileStore::platforms();
+        const std::array<const char*, 8> bezelPlatforms = {
+            "gb", "gbc", "gba", "nes", "snes", "genesis", "ngp", "ngpc"
+        };
+        for (const char* platformId : bezelPlatforms) {
+            const auto platform = std::find_if(
+                supportedVisualPlatforms.begin(),
+                supportedVisualPlatforms.end(),
+                [platformId](const auto& item) {
+                    return item.id == platformId;
+                });
+            if (platform == supportedVisualPlatforms.end()) {
+                resourcesReady = false;
+                continue;
+            }
+            KiddosGames::GameDisplayProfile profile =
+                KiddosGames::GameDisplayProfileStore::defaultsFor(platformId);
+            profile.bezelEnabled = true;
+            profile.effect = KiddosGames::GameScreenEffect::Clean;
+            profile.screenScaling = KiddosDisplay::Scaling::Fit;
+            KiddosGames::GameDisplayProfileStore store(
+                profileRoot / "game-display-profiles.conf");
+            resourcesReady = resourcesReady &&
+                store.setProfileForPlatform(platformId, profile);
+            ParentCenterController editor("/tmp/kiddos-preview-roms",
+                                           profileRoot);
+            const int platformIndex = static_cast<int>(
+                platform - supportedVisualPlatforms.begin());
+            resourcesReady = resourcesReady &&
+                editor.openGameDisplaySettings();
+            editor.moveGameDisplayPlatform(platformIndex);
+            resourcesReady = resourcesReady &&
+                editor.selectGameDisplayPlatform();
+            drawParentSystemVisualStyles(ui, editor);
+            resourcesReady = resourcesReady && saveNamed(
+                std::string("game-visual-bezel-") + platformId);
+        }
+
+        const std::array<KiddosLibrary::Category, 2> mediaCategories = {
+            KiddosLibrary::Category::Movies,
+            KiddosLibrary::Category::TVShows
+        };
+        const std::array<const char*, 2> mediaNames = {"movies", "tv"};
+        const std::array<KiddosDisplay::Scaling, 2> mediaScalingModes = {
+            KiddosDisplay::Scaling::Fit,
+            KiddosDisplay::Scaling::Stretch
+        };
+        const std::array<const char*, 2> mediaScalingNames = {
+            "fit", "stretch"
+        };
+        for (std::size_t categoryIndex = 0;
+             categoryIndex < mediaCategories.size(); ++categoryIndex) {
+            for (std::size_t modeIndex = 0;
+                 modeIndex < mediaScalingModes.size(); ++modeIndex) {
+                KiddosServices::MediaDisplayProfileStore mediaStore(
+                    profileRoot / "media-display-profiles.conf");
+                const std::string categoryKey = categoryIndex == 0
+                    ? "movies" : "tvshows";
+                resourcesReady = resourcesReady &&
+                    mediaStore.setScalingForCategory(
+                        categoryKey, mediaScalingModes[modeIndex]);
+                ParentCenterController editor("/tmp/kiddos-preview-roms",
+                                               profileRoot);
+                resourcesReady = resourcesReady &&
+                    editor.openMediaDisplaySettings(
+                        mediaCategories[categoryIndex]);
+                drawParentMediaDisplay(ui, editor);
+                resourcesReady = resourcesReady && saveNamed(
+                    std::string(mediaNames[categoryIndex]) + "-scaling-" +
+                    mediaScalingNames[modeIndex]);
+            }
+        }
+
         const std::array<KiddosGames::GameScreenEffect, 5> effects = {
             KiddosGames::GameScreenEffect::Clean,
             KiddosGames::GameScreenEffect::Soft,
@@ -313,7 +431,7 @@ bool renderTheme(int themeIndex, const std::string& fontPath,
                 KiddosGames::GameDisplayProfileStore::defaultsFor("gb");
             profile.bezelEnabled = true;
             profile.effect = effects[index];
-            profile.screenSize = KiddosGames::GameScreenSize::MaximumFit;
+            profile.screenScaling = KiddosDisplay::Scaling::Fit;
             profile.gameBoyPalette = KiddosGames::GameBoyPalette::Grayscale;
             KiddosGames::GameDisplayProfileStore store(
                 profileRoot / "game-display-profiles.conf");
@@ -329,6 +447,33 @@ bool renderTheme(int themeIndex, const std::string& fontPath,
                 std::string("game-visual-") + effectNames[index]);
         }
 
+        const std::array<KiddosDisplay::Scaling, 2> scalingModes = {
+            KiddosDisplay::Scaling::Fit,
+            KiddosDisplay::Scaling::Stretch
+        };
+        const std::array<const char*, 2> scalingNames = {
+            "fit", "stretch"
+        };
+        for (std::size_t index = 0; index < scalingModes.size(); ++index) {
+            KiddosGames::GameDisplayProfile profile =
+                KiddosGames::GameDisplayProfileStore::defaultsFor("gb");
+            profile.bezelEnabled = false;
+            profile.effect = KiddosGames::GameScreenEffect::Clean;
+            profile.screenScaling = scalingModes[index];
+            KiddosGames::GameDisplayProfileStore store(
+                profileRoot / "game-display-profiles.conf");
+            resourcesReady = resourcesReady &&
+                store.setProfileForPlatform("gb", profile);
+            ParentCenterController editor("/tmp/kiddos-preview-roms",
+                                           profileRoot);
+            resourcesReady = resourcesReady &&
+                editor.openGameDisplaySettings() &&
+                editor.selectGameDisplayPlatform();
+            drawParentSystemVisualStyles(ui, editor);
+            resourcesReady = resourcesReady && saveNamed(
+                std::string("game-visual-scaling-") + scalingNames[index]);
+        }
+
         const std::array<KiddosGames::GameBoyPalette, 3> palettes = {
             KiddosGames::GameBoyPalette::GbcColorized,
             KiddosGames::GameBoyPalette::ClassicGreen,
@@ -342,7 +487,7 @@ bool renderTheme(int themeIndex, const std::string& fontPath,
                 KiddosGames::GameDisplayProfileStore::defaultsFor("gb");
             profile.bezelEnabled = false;
             profile.effect = KiddosGames::GameScreenEffect::Clean;
-            profile.screenSize = KiddosGames::GameScreenSize::MaximumFit;
+            profile.screenScaling = KiddosDisplay::Scaling::Fit;
             profile.gameBoyPalette = palettes[index];
             KiddosGames::GameDisplayProfileStore store(
                 profileRoot / "game-display-profiles.conf");
@@ -356,6 +501,49 @@ bool renderTheme(int themeIndex, const std::string& fontPath,
             drawParentSystemVisualStyles(ui, editor);
             resourcesReady = resourcesReady && saveNamed(
                 std::string("game-visual-palette-") + paletteNames[index]);
+        }
+
+        const auto arcadePlatform = std::find_if(
+            supportedVisualPlatforms.begin(), supportedVisualPlatforms.end(),
+            [](const auto& platform) { return platform.id == "arcade"; });
+        const std::array<KiddosGames::ArcadeOrientation, 2>
+            arcadeOrientations = {
+                KiddosGames::ArcadeOrientation::Horizontal,
+                KiddosGames::ArcadeOrientation::Vertical
+            };
+        const std::array<const char*, 2> arcadeOrientationNames = {
+            "horizontal", "vertical"
+        };
+        if (arcadePlatform == supportedVisualPlatforms.end()) {
+            resourcesReady = false;
+        } else {
+            const auto arcadeIndex = static_cast<int>(
+                arcadePlatform - supportedVisualPlatforms.begin());
+            for (std::size_t index = 0;
+                 index < arcadeOrientations.size(); ++index) {
+                KiddosGames::GameDisplayProfile profile =
+                    KiddosGames::GameDisplayProfileStore::defaultsFor(
+                        "arcade");
+                profile.bezelEnabled = true;
+                profile.effect = KiddosGames::GameScreenEffect::Clean;
+                profile.screenScaling =
+                    KiddosDisplay::Scaling::Fit;
+                profile.arcadeOrientation = arcadeOrientations[index];
+                KiddosGames::GameDisplayProfileStore store(
+                    profileRoot / "game-display-profiles.conf");
+                resourcesReady = resourcesReady &&
+                    store.setProfileForPlatform("arcade", profile);
+                ParentCenterController editor("/tmp/kiddos-preview-roms",
+                                               profileRoot);
+                editor.openGameDisplaySettings();
+                editor.moveGameDisplayPlatform(arcadeIndex);
+                resourcesReady = resourcesReady &&
+                    editor.selectGameDisplayPlatform();
+                drawParentSystemVisualStyles(ui, editor);
+                resourcesReady = resourcesReady && saveNamed(
+                    std::string("game-visual-arcade-") +
+                    arcadeOrientationNames[index]);
+            }
         }
 
         const KiddosUI::HeaderContext contexts[] = {

@@ -4,6 +4,9 @@
 #pragma once
 
 #include <linux/input.h>
+#include "DisplayScaling.hpp"
+#include "MpvDisplayScaling.hpp"
+#include "../ui/SelectHoldOverlaySpec.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -16,12 +19,9 @@
 
 namespace KiddosServices {
 
-enum class VideoPresentation { Fit, Stretch, Crop };
+using VideoPresentation = KiddosDisplay::Scaling;
 
-struct VideoPresentationProperties {
-    double aspectOverride;
-    double panscan;
-};
+using VideoPresentationProperties = MpvDisplayScalingProperties;
 
 struct VideoOverlayMetadata {
     std::string title;
@@ -93,35 +93,25 @@ inline constexpr int kVideoOverlayPresentationIconX = 582;
 inline constexpr int kVideoOverlayPresentationIconY = 492;
 
 inline const char* videoPresentationLabel(VideoPresentation presentation) {
-    switch (presentation) {
-    case VideoPresentation::Fit: return "FIT";
-    case VideoPresentation::Stretch: return "STRETCH";
-    case VideoPresentation::Crop: return "CROP";
-    }
-    return "FIT";
+    return presentation == VideoPresentation::Stretch ? "STRETCH" : "FIT";
 }
 
 inline VideoPresentation nextVideoPresentation(VideoPresentation mode) {
-    switch (mode) {
-    case VideoPresentation::Fit: return VideoPresentation::Stretch;
-    case VideoPresentation::Stretch: return VideoPresentation::Crop;
-    case VideoPresentation::Crop: return VideoPresentation::Fit;
-    }
-    return VideoPresentation::Fit;
+    return mode == VideoPresentation::Fit
+        ? VideoPresentation::Stretch : VideoPresentation::Fit;
 }
 
 inline constexpr VideoPresentationProperties videoPresentationProperties(
     VideoPresentation presentation) {
-    switch (presentation) {
-    case VideoPresentation::Fit: return {-1.0, 0.0};
-    case VideoPresentation::Stretch: return {1.0, 0.0};
-    case VideoPresentation::Crop: return {-1.0, 1.0};
-    }
-    return {-1.0, 0.0};
+    return mpvDisplayScalingProperties(presentation);
 }
 
 class VideoPresentationButton {
 public:
+    explicit VideoPresentationButton(
+        VideoPresentation initial = VideoPresentation::Fit)
+        : mode_(initial) {}
+
     bool handleEvent(const input_event& event) {
         if (event.type != EV_KEY || event.code != BTN_NORTH)
             return false;
@@ -354,16 +344,17 @@ inline std::vector<std::string> renderVideoOverlayAss(
     text(progressX + progressWidth, 648, 9, 16, primaryText, duration);
 
     if (state.selectHoldActive) {
-        constexpr int holdWidth = 208;
-        constexpr int holdHeight = 54;
-        constexpr int holdX = (720 - holdWidth) / 2;
-        constexpr int holdY = 408;
-        const int holdFill = 152 * static_cast<int>(
-            std::min(state.selectHoldPercent, 100U)) / 100;
+        constexpr int holdWidth = KiddosUI::kSelectHoldOverlayWidth;
+        constexpr int holdHeight = KiddosUI::kSelectHoldOverlayHeight;
+        constexpr int holdX = KiddosUI::kSelectHoldOverlayX;
+        constexpr int holdY = KiddosUI::kSelectHoldOverlayY;
+        const int holdFill = static_cast<int>(
+            KiddosUI::selectHoldOverlayFillWidth(state.selectHoldPercent));
         shape(panel, 16,
               videoOverlayRoundedRectPath(holdX, holdY, holdWidth,
                                            holdHeight, 12));
-        text(360, 424, 5, 15, primaryText, "HOLD SELECT FOR HOME",
+        text(360, 424, 5, 15, primaryText,
+             KiddosUI::kSelectHoldOverlayLabel,
              "\\b1\\bord0");
         shape(panel, 0, videoOverlayRoundedRectPath(
             holdX + 28, holdY + 36, 152, 7, 3));
@@ -373,18 +364,32 @@ inline std::vector<std::string> renderVideoOverlayAss(
                 7, std::min(3, holdFill / 2)));
     }
 
-    // Five evenly spaced hints reflect the current physical mappings.
-    badge(32, 32, "A");
-    text(70, 675, 7, 14, primaryText,
-         state.paused ? "PLAY" : "PAUSE");
-    badge(164, 42, "L/R", 12);
-    text(212, 675, 7, 14, primaryText, "SEEK");
-    badge(300, 32, "Y");
-    text(338, 675, 7, 12, primaryText, "VIEW");
-    badge(430, 32, "B");
-    text(468, 675, 7, 14, primaryText, "EXIT");
-    badge(552, 42, "SEL", 10);
-    text(602, 675, 7, 12, primaryText, "HOLD HOME");
+    // Playback controls retain their established KiddOS badge styling. MPV
+    // seeks with the D-pad. TV's shoulder buttons change episodes, so that
+    // action is shown only for television and never mislabeled as seeking.
+    if (state.metadata.kind == "TELEVISION") {
+        badge(32, 32, "A");
+        text(70, 675, 7, 14, primaryText,
+             state.paused ? "PLAY" : "PAUSE");
+        badge(164, 46, "D-PAD", 9);
+        text(218, 675, 7, 12, primaryText, "SEEK");
+        badge(300, 32, "Y");
+        text(338, 675, 7, 12, primaryText, "VIEW");
+        badge(430, 42, "SEL", 10);
+        text(480, 675, 7, 12, primaryText, "HOLD TO EXIT");
+        badge(570, 40, "L/R", 10);
+        text(618, 675, 7, 10, primaryText, "EPISODE");
+    } else {
+        badge(32, 32, "A");
+        text(70, 675, 7, 14, primaryText,
+             state.paused ? "PLAY" : "PAUSE");
+        badge(164, 46, "D-PAD", 9);
+        text(218, 675, 7, 12, primaryText, "SEEK");
+        badge(300, 32, "Y");
+        text(338, 675, 7, 12, primaryText, "VIEW");
+        badge(430, 42, "SEL", 10);
+        text(480, 675, 7, 12, primaryText, "HOLD TO EXIT");
+    }
     return events;
 }
 
@@ -392,7 +397,9 @@ class MpvVideoOverlay {
 public:
     using Clock = std::chrono::steady_clock;
 
-    explicit MpvVideoOverlay(VideoOverlayMetadata metadata = {});
+    explicit MpvVideoOverlay(
+        VideoOverlayMetadata metadata = {},
+        VideoPresentation initial = VideoPresentation::Fit);
     MpvVideoOverlay(const MpvVideoOverlay&) = delete;
     MpvVideoOverlay& operator=(const MpvVideoOverlay&) = delete;
     ~MpvVideoOverlay();

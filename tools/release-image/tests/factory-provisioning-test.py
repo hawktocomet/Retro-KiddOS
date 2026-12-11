@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 import shutil
 import stat
@@ -61,6 +62,21 @@ def storage_default_test() -> None:
         for name in ("gb.cfg", "gbc.cfg", "handheld-lcd.glslp"):
             shutil.copyfile(ROOT / "device/working-ui/retroarch-profiles" / name,
                             profiles / name)
+        joypads = storage / "joypads"
+        joypads.mkdir()
+        for name in ("GO-Super Gamepad.cfg", "GO-Super Gamepad_SDL.cfg"):
+            keys = [
+                f'input_{action}{suffix} = "nul"'
+                for action in BUILDER.RETROARCH_HOTKEY_ACTIONS
+                for suffix in ("", "_axis", "_btn", "_mbtn")
+            ]
+            keys.append('input_menu_toggle_gamepad_combo = "0"')
+            keys.extend([
+                'input_b_btn = "0"', 'input_a_btn = "1"',
+                'input_x_btn = "2"', 'input_y_btn = "3"',
+                'input_select_btn = "12"', 'input_start_btn = "13"',
+            ])
+            (joypads / name).write_text("\n".join(keys) + "\n")
         (config / "wifi-enabled.conf").chmod(0o600)
         (config / "home-timezone.conf").chmod(0o600)
         cache = storage / ".cache"
@@ -109,15 +125,50 @@ def retroarch_progress_default_test() -> None:
         profiles = rootfs / "etc/retroarch-joypad-autoconfig"
         profiles.mkdir(parents=True)
         for name in ("GO-Super Gamepad.cfg", "GO-Super Gamepad_SDL.cfg"):
-            (profiles / name).write_text(
-                'input_r2_btn = "7"\n'
-                'input_toggle_fast_forward_btn = "7"\n'
-            )
+            inherited = [
+                'input_r2_btn = "7"',
+                'input_b_btn = "0"', 'input_a_btn = "1"',
+                'input_x_btn = "2"', 'input_y_btn = "3"',
+                'input_select_btn = "12"', 'input_start_btn = "13"',
+            ]
+            for action in BUILDER.RETROARCH_HOTKEY_ACTIONS:
+                for suffix in ("", "_axis", "_btn", "_mbtn"):
+                    inherited.append(f'input_{action}{suffix} = "2"')
+            inherited.append('input_menu_toggle_gamepad_combo = "2"')
+            (profiles / name).write_text("\n".join(inherited) + "\n")
 
         storage = root / "storage"
         BUILDER.copy_defaults(rootfs, storage)
         BUILDER.patch_retroarch(rootfs)
         BUILDER.patch_storage_progress_config(storage)
+        deployed_joypads = storage / "joypads"
+        deployed_joypads.mkdir()
+        for name in ("GO-Super Gamepad.cfg", "GO-Super Gamepad_SDL.cfg"):
+            deployed = deployed_joypads / name
+            shutil.copyfile(profiles / name, deployed)
+            for action in BUILDER.RETROARCH_HOTKEY_ACTIONS:
+                for suffix in ("", "_axis", "_btn", "_mbtn"):
+                    require(
+                        BUILDER.retroarch_config_value(
+                            deployed, f"input_{action}{suffix}"
+                        ) == "nul",
+                        f"factory hotkey sanitization missed {action}{suffix}",
+                    )
+            require(
+                BUILDER.retroarch_config_value(
+                    deployed, "input_menu_toggle_gamepad_combo"
+                ) == "0",
+                "factory hotkey sanitization retained a menu combo",
+            )
+            for key, expected in (
+                ("input_b_btn", "0"), ("input_a_btn", "1"),
+                ("input_x_btn", "2"), ("input_y_btn", "3"),
+                ("input_select_btn", "12"), ("input_start_btn", "13"),
+            ):
+                require(
+                    BUILDER.retroarch_config_value(deployed, key) == expected,
+                    f"factory hotkey sanitization changed gameplay mapping {key}",
+                )
         copied = storage / ".config/retroarch/retroarch.cfg"
         require(
             BUILDER.retroarch_config_value(copied, "savestate_directory") ==
@@ -249,6 +300,14 @@ def development_source_snapshot_test() -> None:
                 "development source snapshot omitted the approved Home badge")
         require("device/working-ui/assets/bezels/kiddos-minimal-bezel.png" in names,
                 "development source snapshot omitted the original gameplay bezel")
+        bezel_manifest = json.loads((ROOT / "design/kiddos-bezels/viewports.json")
+                                    .read_text(encoding="utf-8"))
+        for entry in bezel_manifest.values():
+            require(f"design/kiddos-bezels/{entry['png']}" in names,
+                    f"development source snapshot omitted an approved bezel: {entry['png']}")
+            for theme_asset in entry.get("theme_assets", {}).values():
+                require(f"design/kiddos-bezels/{theme_asset}" in names,
+                        f"development source snapshot omitted a themed bezel: {theme_asset}")
         require("device/working-ui/ui/HomeHeaderLayout.hpp" in names,
                 "development source snapshot omitted the current Home layout")
         require("device/working-ui/ui/SharedHeader.cpp" in names and

@@ -16,12 +16,19 @@ from pathlib import Path
 import shutil
 import sys
 
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from gameplay_bezels import theme_runtime_filename
+
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 WORKSPACE = REPOSITORY.parent / "Build-Workspace"
 RELEASE_DIRECTORY = REPOSITORY / "build/factory-release/20261209-final-stabilization-aa217b0"
 RELEASE_IMAGE_NAME = "kiddos-owned-boot-2026-12-07.img"
 RELEASE_TEMPLATE_NAME = "GAMES.template.exfat"
+GAMEPLAY_BEZEL_CATALOG = json.loads(
+    (REPOSITORY / "design/kiddos-bezels/viewports.json").read_text(
+        encoding="utf-8"))
 REQUIRED_GAMES_RUNTIME_FILES = (
     ".kiddos/kiddos-ui",
     ".kiddos/retropixel-server",
@@ -32,7 +39,15 @@ REQUIRED_GAMES_RUNTIME_FILES = (
     ".kiddos-ui-assets/music.png",
     ".kiddos-ui-assets/tv-shows.png",
     ".kiddos-ui-assets/kiddos-home-badge.png",
+    ".kiddos-ui-assets/platform-icons.png",
     ".kiddos-ui-assets/kiddos-minimal-bezel.png",
+) + tuple(
+    f".kiddos-ui-assets/kiddos-bezel-{key}.png"
+    for key in GAMEPLAY_BEZEL_CATALOG
+) + tuple(
+    f".kiddos-ui-assets/{theme_runtime_filename(key, theme_name)}"
+    for key, definition in GAMEPLAY_BEZEL_CATALOG.items()
+    for theme_name in definition.get("theme_assets", {})
 )
 
 SLOT_ITEMS = (

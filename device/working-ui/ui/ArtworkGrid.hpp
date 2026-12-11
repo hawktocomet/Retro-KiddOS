@@ -36,6 +36,11 @@ void drawArtworkTileCategoryIcon(SDL_Renderer* renderer,
                                  const ArtworkTileRect& tile,
                                  SDL_Texture* categoryIcon,
                                  SDL_Color badgeColor = {12, 18, 42, 220});
+void drawArtworkTilePlatformIcon(SDL_Renderer* renderer,
+                                 const ArtworkTileRect& tile,
+                                 SDL_Texture* platformIconSheet,
+                                 int platformIconIndex,
+                                 SDL_Color badgeColor = {12, 18, 42, 220});
 void drawArtworkGrid(SDL_Renderer* renderer,
                      SDL_Texture* const artwork[4],
                      const ArtworkTileCaption captions[4],

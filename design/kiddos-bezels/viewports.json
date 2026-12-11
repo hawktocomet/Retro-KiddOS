@@ -1,0 +1,256 @@
+{
+  "gb": {
+    "png": "gb.png",
+    "overlay": "gb.cfg",
+    "canvas": [
+      720,
+      720
+    ],
+    "viewport": {
+      "x": 0,
+      "y": 36,
+      "width": 720,
+      "height": 648
+    },
+    "theme_assets": {
+      "Blue": "themes/Blue/gb.png",
+      "Purple": "themes/Purple/gb.png",
+      "Green": "themes/Green/gb.png",
+      "Pink": "themes/Pink/gb.png",
+      "Red": "themes/Red/gb.png",
+      "Orange": "themes/Orange/gb.png",
+      "Teal": "themes/Teal/gb.png",
+      "Graphite": "themes/Graphite/gb.png"
+    }
+  },
+  "gbc": {
+    "png": "gbc.png",
+    "overlay": "gbc.cfg",
+    "canvas": [
+      720,
+      720
+    ],
+    "viewport": {
+      "x": 0,
+      "y": 36,
+      "width": 720,
+      "height": 648
+    },
+    "theme_assets": {
+      "Blue": "themes/Blue/gbc.png",
+      "Purple": "themes/Purple/gbc.png",
+      "Green": "themes/Green/gbc.png",
+      "Pink": "themes/Pink/gbc.png",
+      "Red": "themes/Red/gbc.png",
+      "Orange": "themes/Orange/gbc.png",
+      "Teal": "themes/Teal/gbc.png",
+      "Graphite": "themes/Graphite/gbc.png"
+    }
+  },
+  "gba": {
+    "png": "gba.png",
+    "overlay": "gba.cfg",
+    "canvas": [
+      720,
+      720
+    ],
+    "viewport": {
+      "x": 0,
+      "y": 120,
+      "width": 720,
+      "height": 480
+    },
+    "theme_assets": {
+      "Blue": "themes/Blue/gba.png",
+      "Purple": "themes/Purple/gba.png",
+      "Green": "themes/Green/gba.png",
+      "Pink": "themes/Pink/gba.png",
+      "Red": "themes/Red/gba.png",
+      "Orange": "themes/Orange/gba.png",
+      "Teal": "themes/Teal/gba.png",
+      "Graphite": "themes/Graphite/gba.png"
+    }
+  },
+  "nes": {
+    "png": "nes.png",
+    "overlay": "nes.cfg",
+    "canvas": [
+      720,
+      720
+    ],
+    "viewport": {
+      "x": 0,
+      "y": 90,
+      "width": 720,
+      "height": 540
+    },
+    "theme_assets": {
+      "Blue": "themes/Blue/nes.png",
+      "Purple": "themes/Purple/nes.png",
+      "Green": "themes/Green/nes.png",
+      "Pink": "themes/Pink/nes.png",
+      "Red": "themes/Red/nes.png",
+      "Orange": "themes/Orange/nes.png",
+      "Teal": "themes/Teal/nes.png",
+      "Graphite": "themes/Graphite/nes.png"
+    }
+  },
+  "snes": {
+    "png": "snes.png",
+    "overlay": "snes.cfg",
+    "canvas": [
+      720,
+      720
+    ],
+    "viewport": {
+      "x": 0,
+      "y": 90,
+      "width": 720,
+      "height": 540
+    },
+    "theme_assets": {
+      "Blue": "themes/Blue/snes.png",
+      "Purple": "themes/Purple/snes.png",
+      "Green": "themes/Green/snes.png",
+      "Pink": "themes/Pink/snes.png",
+      "Red": "themes/Red/snes.png",
+      "Orange": "themes/Orange/snes.png",
+      "Teal": "themes/Teal/snes.png",
+      "Graphite": "themes/Graphite/snes.png"
+    }
+  },
+  "mastersystem": {
+    "png": "mastersystem.png",
+    "overlay": "mastersystem.cfg",
+    "canvas": [
+      720,
+      720
+    ],
+    "viewport": {
+      "x": 0,
+      "y": 90,
+      "width": 720,
+      "height": 540
+    }
+  },
+  "genesis": {
+    "png": "genesis.png",
+    "overlay": "genesis.cfg",
+    "canvas": [
+      720,
+      720
+    ],
+    "viewport": {
+      "x": 0,
+      "y": 90,
+      "width": 720,
+      "height": 540
+    },
+    "theme_assets": {
+      "Blue": "themes/Blue/genesis.png",
+      "Purple": "themes/Purple/genesis.png",
+      "Green": "themes/Green/genesis.png",
+      "Pink": "themes/Pink/genesis.png",
+      "Red": "themes/Red/genesis.png",
+      "Orange": "themes/Orange/genesis.png",
+      "Teal": "themes/Teal/genesis.png",
+      "Graphite": "themes/Graphite/genesis.png"
+    }
+  },
+  "ngp": {
+    "png": "ngp.png",
+    "overlay": "ngp.cfg",
+    "canvas": [
+      720,
+      720
+    ],
+    "viewport": {
+      "x": 0,
+      "y": 18,
+      "width": 720,
+      "height": 684
+    },
+    "theme_assets": {
+      "Blue": "themes/Blue/ngp.png",
+      "Purple": "themes/Purple/ngp.png",
+      "Green": "themes/Green/ngp.png",
+      "Pink": "themes/Pink/ngp.png",
+      "Red": "themes/Red/ngp.png",
+      "Orange": "themes/Orange/ngp.png",
+      "Teal": "themes/Teal/ngp.png",
+      "Graphite": "themes/Graphite/ngp.png"
+    }
+  },
+  "ngpc": {
+    "png": "ngpc.png",
+    "overlay": "ngpc.cfg",
+    "canvas": [
+      720,
+      720
+    ],
+    "viewport": {
+      "x": 0,
+      "y": 18,
+      "width": 720,
+      "height": 684
+    },
+    "theme_assets": {
+      "Blue": "themes/Blue/ngpc.png",
+      "Purple": "themes/Purple/ngpc.png",
+      "Green": "themes/Green/ngpc.png",
+      "Pink": "themes/Pink/ngpc.png",
+      "Red": "themes/Red/ngpc.png",
+      "Orange": "themes/Orange/ngpc.png",
+      "Teal": "themes/Teal/ngpc.png",
+      "Graphite": "themes/Graphite/ngpc.png"
+    }
+  },
+  "arcade-horizontal": {
+    "png": "arcade-horizontal.png",
+    "overlay": "arcade-horizontal.cfg",
+    "canvas": [
+      720,
+      720
+    ],
+    "viewport": {
+      "x": 0,
+      "y": 90,
+      "width": 720,
+      "height": 540
+    },
+    "theme_assets": {
+      "Blue": "themes/Blue/arcade-horizontal.png",
+      "Purple": "themes/Purple/arcade-horizontal.png",
+      "Green": "themes/Green/arcade-horizontal.png",
+      "Pink": "themes/Pink/arcade-horizontal.png",
+      "Red": "themes/Red/arcade-horizontal.png",
+      "Orange": "themes/Orange/arcade-horizontal.png",
+      "Teal": "themes/Teal/arcade-horizontal.png",
+      "Graphite": "themes/Graphite/arcade-horizontal.png"
+    }
+  },
+  "arcade-vertical": {
+    "png": "arcade-vertical.png",
+    "overlay": "arcade-vertical.cfg",
+    "canvas": [
+      720,
+      720
+    ],
+    "viewport": {
+      "x": 90,
+      "y": 0,
+      "width": 540,
+      "height": 720
+    },
+    "theme_assets": {
+      "Blue": "themes/Blue/arcade-vertical.png",
+      "Purple": "themes/Purple/arcade-vertical.png",
+      "Green": "themes/Green/arcade-vertical.png",
+      "Pink": "themes/Pink/arcade-vertical.png",
+      "Red": "themes/Red/arcade-vertical.png",
+      "Orange": "themes/Orange/arcade-vertical.png",
+      "Teal": "themes/Teal/arcade-vertical.png",
+      "Graphite": "themes/Graphite/arcade-vertical.png"
+    }
+  }
+}

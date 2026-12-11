@@ -98,6 +98,13 @@ int main() {
     check(!Policy::allowsMuteToggle(policy.pocketed()) &&
           Policy::allowsMuteToggle(false),
           "inward-rocker mute is disabled only while pocketed");
+    check(Policy::allowsSelectHold(false) &&
+          !Policy::allowsSelectHold(true),
+          "Select hold-to-Home is disabled only during Pocket Mode");
+    check(Policy::needsServiceSession(false, true, true) &&
+          !Policy::needsServiceSession(false, false, true) &&
+          !Policy::needsServiceSession(true, true, false),
+          "Pocket Mode retains hardware switch handling after music exits");
 
     check(policy.observePowerKey(1, start + 1s) == Policy::Action::None &&
           policy.observePowerKey(0, start + 1250ms) ==

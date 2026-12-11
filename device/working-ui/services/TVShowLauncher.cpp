@@ -2,6 +2,7 @@
 // Copyright (C) 2026 hawktocomet
 
 #include "TVShowLauncher.hpp"
+#include "MediaDisplayProfileStore.hpp"
 #include "MediaPlaybackGamepad.hpp"
 #include "MpvLaunchArguments.hpp"
 #include "VideoPlaybackOverlay.hpp"
@@ -278,12 +279,19 @@ bool launchTVShow(const TVShow& show,
         readSavedEpisode(statePath),
         static_cast<int>(show.episodes.size()) - 1);
 
+    KiddosDisplay::Scaling scaling = KiddosDisplay::Scaling::Fit;
+    if (!MediaDisplayProfileStore().scalingForCategory("tvshows", scaling))
+        std::fprintf(stderr,
+            "KiddOS: TV scaling preference unavailable; using Fit\n");
+    const VideoPresentation initialPresentation = scaling;
+
     const std::string suffix = std::to_string(getpid());
     const fs::path playlistPath = fs::path("/tmp") /
         ("kiddos-tv-" + suffix + ".m3u");
     const std::string socketPath = "/tmp/kiddos-tv-" + suffix + ".sock";
-    VideoPresentationButton presentationButton;
-    MpvVideoOverlay videoOverlay(tvOverlayMetadata(show, startIndex));
+    VideoPresentationButton presentationButton(initialPresentation);
+    MpvVideoOverlay videoOverlay(
+        tvOverlayMetadata(show, startIndex), initialPresentation);
     videoOverlay.setPlaylistIndex(startIndex);
 
     if (!writePlaylist(show, playlistPath)) {
@@ -309,7 +317,7 @@ bool launchTVShow(const TVShow& show,
             _exit(126);
 
         auto arguments = tvMpvLaunchArguments(
-            playlistPath.string(), socketPath, startIndex);
+            playlistPath.string(), socketPath, startIndex, scaling);
         char programName[] = "mpv";
         std::vector<char*> argv;
         argv.reserve(arguments.size() + 2);
@@ -361,9 +369,9 @@ bool launchTVShow(const TVShow& show,
     while (!quitting) {
         const auto holdNow = KiddosInput::SelectHoldPolicy::Clock::now();
         if (selectHold.pollHomeRequest(holdNow)) quitting = true;
+        const auto holdOverlay = selectHold.overlayState(holdNow);
         videoOverlay.setSelectHoldProgress(
-            selectHold.selectDown() && !selectHold.triggered(),
-            selectHold.progressPercent(holdNow),
+            holdOverlay.visible, holdOverlay.percent,
             MpvVideoOverlay::Clock::now());
         if (quitting) break;
         if (reapChild()) break;
@@ -406,11 +414,6 @@ bool launchTVShow(const TVShow& show,
                 const auto action = playbackControls.handleEvent(
                     event, MediaPlaybackControls::Clock::now());
                 const auto inputNow = MpvVideoOverlay::Clock::now();
-                if (action == MediaPlaybackAction::ExitPlayback) {
-                    quitting = true;
-                    playbackControls.clearHeldSeek();
-                    break;
-                }
                 if (action != MediaPlaybackAction::None)
                     videoOverlay.activity(inputNow, playbackControls.hasHeldSeek());
                 if (ipcReady) {

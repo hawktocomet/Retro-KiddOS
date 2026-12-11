@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string_view>
 
 namespace KiddosUI {
 
@@ -77,6 +78,39 @@ constexpr ArtworkTileRect artworkCategoryIconRect(
     const ArtworkTileRect& tile) {
     const auto badge = artworkCategoryBadgeRect(tile);
     return {badge.x + 10, badge.y + 10, 48, 48};
+}
+
+// Platform badges mirror the existing category badge at the tile's
+// top-right corner. The icon sheet is 5 columns by 2 rows of 48-pixel cells.
+constexpr ArtworkTileRect artworkPlatformBadgeRect(
+    const ArtworkTileRect& tile) {
+    return {tile.x + tile.width - 80, tile.y + 12, 68, 68};
+}
+
+constexpr ArtworkTileRect artworkPlatformIconRect(
+    const ArtworkTileRect& tile) {
+    const auto badge = artworkPlatformBadgeRect(tile);
+    return {badge.x + 10, badge.y + 10, 48, 48};
+}
+
+constexpr int artworkPlatformIconIndex(std::string_view platform,
+                                      bool arcadeVertical = false) {
+    if (platform == "gb") return 0;
+    if (platform == "gbc") return 1;
+    if (platform == "gba") return 2;
+    if (platform == "nes") return 3;
+    if (platform == "snes") return 4;
+    if (platform == "genesis") return 5;
+    if (platform == "ngp") return 6;
+    if (platform == "ngpc") return 7;
+    if (platform == "arcade") return arcadeVertical ? 9 : 8;
+    return -1;
+}
+
+constexpr ArtworkTileRect artworkPlatformIconSourceRect(int index) {
+    return index < 0 || index >= 10
+        ? ArtworkTileRect{0, 0, 0, 0}
+        : ArtworkTileRect{(index % 5) * 48, (index / 5) * 48, 48, 48};
 }
 
 } // namespace KiddosUI

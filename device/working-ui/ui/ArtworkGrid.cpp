@@ -147,6 +147,22 @@ void drawArtworkTileCategoryIcon(SDL_Renderer* renderer,
     SDL_RenderCopy(renderer, categoryIcon, nullptr, &icon);
 }
 
+void drawArtworkTilePlatformIcon(SDL_Renderer* renderer,
+                                 const ArtworkTileRect& tile,
+                                 SDL_Texture* platformIconSheet,
+                                 int platformIconIndex,
+                                 SDL_Color badgeColor) {
+    if (!renderer || !platformIconSheet || platformIconIndex < 0 ||
+        platformIconIndex >= 10)
+        return;
+    const auto badge = toSDLRect(artworkPlatformBadgeRect(tile));
+    drawRoundedBadge(renderer, badge, 17, badgeColor);
+    const auto destination = toSDLRect(artworkPlatformIconRect(tile));
+    const auto source = toSDLRect(
+        artworkPlatformIconSourceRect(platformIconIndex));
+    SDL_RenderCopy(renderer, platformIconSheet, &source, &destination);
+}
+
 void drawArtworkGrid(SDL_Renderer* renderer,
                      SDL_Texture* const artwork[4],
                      const ArtworkTileCaption captions[4],

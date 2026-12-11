@@ -2,8 +2,10 @@
 // Copyright (C) 2026 hawktocomet
 
 #include "GameLaunchProfile.hpp"
+#include "RetroArchHotkeyPolicy.hpp"
 
 #include <array>
+#include <iomanip>
 #include <sstream>
 #include <string_view>
 
@@ -17,15 +19,19 @@ std::string trim(std::string value) {
     return value.substr(first, last - first + 1);
 }
 
-bool isManagedKey(const std::string& line, bool manageCoreOptionMode) {
-    static constexpr std::array<std::string_view, 31> keys = {
+bool isManagedKey(const std::string& line, bool manageCoreOptionMode,
+                  bool manageViewportBias) {
+    static constexpr std::array<std::string_view, 36> keys = {
         "savestate_auto_load", "savestate_auto_save",
         "savestate_auto_index", "savestate_directory",
         "sort_savestates_enable", "block_sram_overwrite",
         "cheat_database_path", "apply_cheats_after_load",
         "stdin_cmd_enable", "input_exit_emulator",
         "input_exit_emulator_axis", "input_exit_emulator_btn",
-        "input_exit_emulator_mbtn", "core_options_path",
+        "input_exit_emulator_mbtn", "input_pause_toggle_axis",
+        "input_pause_toggle_btn", "input_pause_toggle_mbtn",
+        "input_enable_hotkey_btn",
+        "joypad_autoconfig_dir", "core_options_path",
         "input_overlay_enable", "input_overlay",
         "input_overlay_auto_scale", "input_overlay_opacity",
         "input_overlay_scale", "input_overlay_hide_in_menu",
@@ -38,6 +44,11 @@ bool isManagedKey(const std::string& line, bool manageCoreOptionMode) {
     const auto equal = line.find('=');
     if (equal == std::string::npos) return false;
     const auto key = trim(line.substr(0, equal));
+    if (isNativeHotkeyConfigKey(key)) return true;
+    if (manageViewportBias &&
+        (key == "video_viewport_bias_x" ||
+         key == "video_viewport_bias_y"))
+        return true;
     if (manageCoreOptionMode &&
         (key == "global_core_options" || key == "game_specific_options"))
         return true;
@@ -64,14 +75,27 @@ std::string buildRuntimeProfileConfig(
     const AssistanceLaunch& assistance,
     const GameDisplayProfile* displayProfile,
     const std::string& coreOptionsPath,
-    const std::string& overlayConfigPath) {
+    const std::string& overlayConfigPath,
+    const std::string& joypadAutoconfigDir,
+    const GameplayViewportResolution* viewport) {
     const GameDisplayProfile display = displayProfile
         ? *displayProfile : GameDisplayProfile{};
+    const bool resolvedViewport = viewport &&
+        viewport->viewport.x >= 0 && viewport->viewport.y >= 0 &&
+        viewport->viewport.width > 0 && viewport->viewport.height > 0 &&
+        viewport->viewport.x <= 720 - viewport->viewport.width &&
+        viewport->viewport.y <= 720 - viewport->viewport.height;
+    const GameViewport fallbackViewport{0, 0, 720, 720};
+    const auto& activeViewport = resolvedViewport
+        ? viewport->viewport : fallbackViewport;
+    const bool preserveAspectRatio = resolvedViewport &&
+        viewport->preserveAspectRatio;
     std::istringstream input(baseProfile);
     std::ostringstream output;
     std::string line;
     while (std::getline(input, line)) {
-        if (!isManagedKey(line, !coreOptionsPath.empty()))
+        if (!isManagedKey(line, !coreOptionsPath.empty(),
+                          resolvedViewport))
             output << line << '\n';
     }
 
@@ -86,24 +110,27 @@ std::string buildRuntimeProfileConfig(
            << "savestate_auto_index = \"false\"\n"
            << "block_sram_overwrite = \"true\"\n";
     output << "stdin_cmd_enable = \"true\"\n";
-    output << "input_exit_emulator = \"nul\"\n"
-           << "input_exit_emulator_axis = \"nul\"\n"
-           << "input_exit_emulator_btn = \"nul\"\n"
-           << "input_exit_emulator_mbtn = \"nul\"\n";
+    output << disabledNativeHotkeyConfig()
+           << "joypad_autoconfig_dir = \""
+           << escapeConfig(joypadAutoconfigDir) << "\"\n";
 
-    const bool aspectCorrected = display.bezelEnabled ||
-        display.screenSize != GameScreenSize::FillSquare;
-    const bool integerScale =
-        display.screenSize == GameScreenSize::IntegerScaling;
-    const bool fillSquare = !display.bezelEnabled &&
-        display.screenSize == GameScreenSize::FillSquare;
+    std::string viewportAspectRatio;
+    if (preserveAspectRatio) {
+        // The shared resolver gives both launch and preview the exact final
+        // viewport. Its ratio preserves the selected platform's proportions.
+        std::ostringstream ratio;
+        ratio << std::fixed << std::setprecision(6)
+              << static_cast<double>(activeViewport.width) /
+                     activeViewport.height;
+        viewportAspectRatio = ratio.str();
+    }
     output << "core_options_path = \""
            << escapeConfig(coreOptionsPath) << "\"\n"
            << "input_overlay_enable = \""
-           << (display.bezelEnabled ? "true" : "false") << "\"\n"
+           << (overlayConfigPath.empty() ? "false" : "true") << "\"\n"
            << "input_overlay = \""
            << escapeConfig(overlayConfigPath) << "\"\n"
-           << "input_overlay_auto_scale = \"true\"\n"
+           << "input_overlay_auto_scale = \"false\"\n"
            << "input_overlay_opacity = \"1.0\"\n"
            << "input_overlay_scale = \"1.0\"\n"
            << "input_overlay_hide_in_menu = \"true\"\n"
@@ -112,21 +139,29 @@ std::string buildRuntimeProfileConfig(
            << (display.effect == GameScreenEffect::Clean ? "false" : "true")
            << "\"\n"
            << "video_scale_integer = \""
-           << (integerScale ? "true" : "false") << "\"\n"
+           << "false\"\n"
            << "video_force_aspect = \""
-           << (aspectCorrected ? "true" : "false") << "\"\n"
-           << "video_aspect_ratio_auto = \""
-           << (aspectCorrected ? "true" : "false") << "\"\n"
+           << (preserveAspectRatio ? "true" : "false") << "\"\n"
+           << "video_aspect_ratio_auto = \"false\"\n"
            << "video_aspect_ratio = \""
-           << (fillSquare ? "1.000000" : "-1.000000") << "\"\n"
+           << (preserveAspectRatio ? viewportAspectRatio : "1.000000")
+           << "\"\n"
            << "aspect_ratio_index = \""
-           << (fillSquare ? "23" : "0") << "\"\n"
-           << "custom_viewport_x = \"0\"\n"
-           << "custom_viewport_y = \"0\"\n"
+           << "23\"\n"
+           << "custom_viewport_x = \""
+           << activeViewport.x << "\"\n"
+           << "custom_viewport_y = \""
+           << activeViewport.y << "\"\n"
            << "custom_viewport_width = \""
-           << (fillSquare ? "720" : "0") << "\"\n"
+           << activeViewport.width << "\"\n"
            << "custom_viewport_height = \""
-           << (fillSquare ? "720" : "0") << "\"\n";
+           << activeViewport.height << "\"\n";
+    if (resolvedViewport) {
+        // Blue's RetroArch 1.20 GL driver needs a 1.0 viewport anchor to
+        // render catalog-defined viewports at their exact physical position.
+        output << "video_viewport_bias_x = \"1.000000\"\n"
+               << "video_viewport_bias_y = \"1.000000\"\n";
+    }
     if (!coreOptionsPath.empty())
         output << "global_core_options = \"true\"\n"
                << "game_specific_options = \"false\"\n";

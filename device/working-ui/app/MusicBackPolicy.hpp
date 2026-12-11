@@ -8,7 +8,7 @@
 namespace KiddosApp {
 
 enum class MusicBackDestination {
-    Home,
+    StayOnNowPlaying,
     NowPlaying,
     MusicCollection
 };
@@ -16,12 +16,12 @@ enum class MusicBackDestination {
 constexpr MusicBackDestination musicBackDestination(
     KiddosNavigation::Screen screen, bool trackListOpenedFromNowPlaying) {
     if (screen == KiddosNavigation::Screen::NowPlaying)
-        return MusicBackDestination::Home;
+        return MusicBackDestination::StayOnNowPlaying;
     if (screen == KiddosNavigation::Screen::MusicPlaylist)
         return trackListOpenedFromNowPlaying
             ? MusicBackDestination::NowPlaying
             : MusicBackDestination::MusicCollection;
-    return MusicBackDestination::Home;
+    return MusicBackDestination::StayOnNowPlaying;
 }
 
 } // namespace KiddosApp

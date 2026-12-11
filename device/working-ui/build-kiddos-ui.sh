@@ -4,7 +4,8 @@
 
 build_kiddos() {
     local SCRIPT_DIR PROJECT_ROOT WORKSPACE
-    local BUILD SDL CONFIG SYS OUT
+    local BUILD SDL CONFIG SYS OUT GENERATED
+    local BEZEL_MANIFEST BEZEL_GENERATOR
     local -a SOURCES
     local STAMP TMP NEXT BACKUP
     local path lib
@@ -59,6 +60,8 @@ build_kiddos() {
         "$SCRIPT_DIR/services/GameAssistanceStore.cpp"
         "$SCRIPT_DIR/services/GameVisualStyleStore.cpp"
         "$SCRIPT_DIR/services/GameDisplayProfileStore.cpp"
+        "$SCRIPT_DIR/services/MediaDisplayProfileStore.cpp"
+        "$SCRIPT_DIR/services/GameplayViewportResolver.cpp"
         "$SCRIPT_DIR/services/GameLaunchProfile.cpp"
         "$SCRIPT_DIR/services/BatteryService.cpp"
         "$SCRIPT_DIR/services/DeviceInfoService.cpp"
@@ -66,6 +69,9 @@ build_kiddos() {
         "$SCRIPT_DIR/services/PowerService.cpp"
     )
     BUILD="$WORKSPACE/build/arm64"
+    GENERATED="$BUILD/generated"
+    BEZEL_MANIFEST="$PROJECT_ROOT/design/kiddos-bezels/viewports.json"
+    BEZEL_GENERATOR="$PROJECT_ROOT/tools/release-image/generate-gameplay-bezel-catalog.py"
     SDL="$WORKSPACE/build/deps/SDL2-2.30.3"
     CONFIG="$BUILD/sdl2-config/include-config-release/SDL2"
     SYS="$WORKSPACE/build/device-sysroot/usr/lib"
@@ -77,7 +83,7 @@ build_kiddos() {
     BACKUP="$BUILD/kiddos-ui.pre-build-$STAMP"
 
     echo "===== CHECKING BUILD INPUTS ====="
-    for path in "${SOURCES[@]}" \
+    for path in "${SOURCES[@]}" "$BEZEL_MANIFEST" "$BEZEL_GENERATOR" \
         "$SDL/include" "$CONFIG/SDL_config.h" \
         "$SYS/libSDL2-2.0.so.0.3000.3" \
         "$SYS/libSDL2_image-2.0.so.0.800.2" \
@@ -97,8 +103,14 @@ build_kiddos() {
         return 1
     fi
 
-    if ! mkdir -p "$BUILD"; then
+    if ! mkdir -p "$BUILD" "$GENERATED"; then
         echo "ERROR: Cannot create build directory."
+        return 1
+    fi
+
+    if ! python3 "$BEZEL_GENERATOR" --manifest "$BEZEL_MANIFEST" \
+        --output "$GENERATED/GameplayBezelCatalog.hpp" --all; then
+        echo "ERROR: Could not generate gameplay bezel catalog from viewports.json."
         return 1
     fi
 
@@ -114,6 +126,7 @@ build_kiddos() {
         -DKIDDOS_VERSION=\"0.1.0\" \
         -I"$SDL/include" \
         -I"$CONFIG" \
+        -I"$GENERATED" \
         -I/usr/include/SDL2 \
         "${SOURCES[@]}" \
         -L"$SYS" \

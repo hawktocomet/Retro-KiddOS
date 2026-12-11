@@ -5,12 +5,15 @@
 #include "../app/ParentCenter.hpp"
 #include "../services/GamePlatform.hpp"
 #include "../services/GameDisplayProfileStore.hpp"
+#include "../services/GameplayViewportResolver.hpp"
 #include "../services/DeviceInfoService.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -272,6 +275,9 @@ void drawParentLibrary(UI& ui, const ParentCenterController& parentCenter) {
         labels.emplace_back(std::string("MASTER EASY MODE: ") +
             (parentCenter.easyMode() ? "ON" : "OFF"));
         labels.emplace_back("GAME VISUAL SETTINGS");
+    } else if (parentCenter.category() == KiddosLibrary::Category::Movies ||
+               parentCenter.category() == KiddosLibrary::Category::TVShows) {
+        labels.emplace_back("PLAYBACK SCALING");
     }
 
     int y = 170;
@@ -508,8 +514,8 @@ void drawParentSystemVisualStyles(
         const char* effectLabels[] = {
             "Clean", "Soft", "LCD Grid", "Scanlines", "Light CRT"
         };
-        const char* sizeLabels[] = {
-            "Maximum Fit", "Integer Scaling", "Fill Square Screen"
+        const char* scalingLabels[] = {
+            "Fit", "Stretch"
         };
         const char* paletteLabels[] = {
             "GBC Colorized", "Classic Green", "Grayscale"
@@ -517,13 +523,28 @@ void drawParentSystemVisualStyles(
         std::array<std::string, 4> values = {
             profile.bezelEnabled ? "On" : "Off",
             effectLabels[static_cast<int>(profile.effect)],
-            sizeLabels[static_cast<int>(profile.screenSize)],
-            paletteLabels[static_cast<int>(profile.gameBoyPalette)]
+            profile.bezelEnabled ? "Fixed by bezel"
+                : scalingLabels[static_cast<int>(profile.screenScaling)],
+            KiddosGames::GameDisplayProfileStore::supportsGameBoyPalette(
+                platform->id)
+                ? paletteLabels[static_cast<int>(profile.gameBoyPalette)]
+                : platform->id == "arcade"
+                    ? (profile.arcadeOrientation ==
+                            KiddosGames::ArcadeOrientation::Vertical
+                        ? "Vertical" : "Horizontal")
+                    : ""
         };
-        const int rowCount = KiddosGames::GameDisplayProfileStore::
-            supportsGameBoyPalette(platform->id) ? 4 : 3;
-        const char* labels[] = {"BEZEL", "SCREEN EFFECT", "SCREEN SIZE",
-                                "GAME BOY PALETTE"};
+        const bool supportsPalette =
+            KiddosGames::GameDisplayProfileStore::supportsGameBoyPalette(
+                platform->id);
+        const bool supportsArcadeOrientation = platform->id == "arcade";
+        const int rowCount = supportsPalette || supportsArcadeOrientation
+            ? 4 : 3;
+        const char* labels[] = {
+            "BEZEL", "SCREEN EFFECT", "SCREEN SCALING",
+            supportsArcadeOrientation ? "ARCADE ORIENTATION" :
+                                        "GAME BOY PALETTE"
+        };
         for (int row = 0; row < rowCount; ++row) {
             const int y = 184 + row * 82;
             SDL_Rect box{32, y, 332, 68};
@@ -535,6 +556,11 @@ void drawParentSystemVisualStyles(
                        ui.palette.muted);
             drawTextAt(r, ui.labelFont, values[static_cast<std::size_t>(row)],
                        52, y + 33, ui.palette.text);
+            if (row == 2 && profile.bezelEnabled)
+                drawTextAt(r, ui.footerFont,
+                    std::string("Saved: ") +
+                        scalingLabels[static_cast<int>(profile.screenScaling)],
+                    52, y + 54, ui.palette.muted);
         }
 
         const SDL_Rect card{382, 168, 306, 322};
@@ -548,27 +574,20 @@ void drawParentSystemVisualStyles(
         SDL_SetRenderDrawColor(r, ui.palette.background.r,
             ui.palette.background.g, ui.palette.background.b, 255);
         drawParentRoundedRect(r, displayArea, 8);
-        int viewportWidth = displayArea.w;
-        int viewportHeight = displayArea.h;
-        if (profile.screenSize != KiddosGames::GameScreenSize::FillSquare) {
-            float nativeAspect = 4.0f / 3.0f;
-            if (platform->id == "gb" || platform->id == "gbc")
-                nativeAspect = 10.0f / 9.0f;
-            else if (platform->id == "gba" || platform->id == "ngp" ||
-                     platform->id == "ngpc")
-                nativeAspect = 3.0f / 2.0f;
-            if (nativeAspect >= 1.0f) {
-                viewportHeight = std::max(1, static_cast<int>(
-                    displayArea.w / nativeAspect));
-            } else {
-                viewportWidth = std::max(1, static_cast<int>(
-                    displayArea.h * nativeAspect));
-            }
-        }
-        const SDL_Rect viewport{
-            displayArea.x + (displayArea.w - viewportWidth) / 2,
-            displayArea.y + (displayArea.h - viewportHeight) / 2,
-            viewportWidth, viewportHeight};
+        KiddosGames::GameplayViewportResolution previewResolution;
+        const bool previewViewportValid =
+            KiddosGames::resolveGameplayViewport(
+                platform->id, profile, previewResolution,
+                displayArea.w, displayArea.h, ui.palette.name);
+        const SDL_Rect viewport = previewViewportValid
+            ? SDL_Rect{displayArea.x + previewResolution.viewport.x,
+                       displayArea.y + previewResolution.viewport.y,
+                       previewResolution.viewport.width,
+                       previewResolution.viewport.height}
+            : SDL_Rect{displayArea.x, displayArea.y, 0, 0};
+        if (!previewViewportValid)
+            drawTextAt(r, ui.footerFont, "VIEWPORT UNAVAILABLE",
+                430, 338, ui.palette.warning);
         SDL_Color sceneSky{22, 39, 54, 255};
         SDL_Color sceneSun{255, 202, 77, 255};
         SDL_Color sceneBack{73, 173, 116, 255};
@@ -639,16 +658,23 @@ void drawParentSystemVisualStyles(
         }
         SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
 
-        if (profile.bezelEnabled) {
-            if (!ui.gameDisplayBezelPreview) {
-                const char* previewPath = std::getenv(
-                    "KIDDOS_BEZEL_PREVIEW_PATH");
-                const std::string path = previewPath && *previewPath
-                    ? previewPath
-                    : "/storage/roms/.kiddos-ui-assets/kiddos-minimal-bezel.png";
+        if (previewResolution.bezelApplied) {
+            const char* previewRoot = std::getenv(
+                "KIDDOS_BEZEL_PREVIEW_ROOT");
+            const std::string path = previewRoot && *previewRoot
+                ? (std::filesystem::path(previewRoot) /
+                    previewResolution.bezelSourceAssetName).string()
+                : "/storage/roms/.kiddos-ui-assets/" +
+                    previewResolution.bezelAssetName;
+            if (ui.gameDisplayBezelPreviewPath != path) {
+                if (ui.gameDisplayBezelPreview)
+                    SDL_DestroyTexture(ui.gameDisplayBezelPreview);
+                ui.gameDisplayBezelPreview = nullptr;
+                ui.gameDisplayBezelPreviewPath = path;
+            }
+            if (!ui.gameDisplayBezelPreview)
                 ui.gameDisplayBezelPreview =
                     IMG_LoadTexture(r, path.c_str());
-            }
             if (ui.gameDisplayBezelPreview) {
                 SDL_RenderCopy(r, ui.gameDisplayBezelPreview, nullptr,
                                &displayArea);
@@ -660,18 +686,97 @@ void drawParentSystemVisualStyles(
         const std::string effectName = "Effect: " + values[1];
         drawTextAt(r, ui.footerFont, effectName, 408, 504,
                    ui.palette.accent);
+        const char* bezelFitLabel = platform->id == "arcade"
+            ? (profile.arcadeOrientation ==
+                    KiddosGames::ArcadeOrientation::Vertical
+                ? "Manifest vertical viewport"
+                : "Manifest horizontal viewport")
+            : "Manifest viewport";
         drawTextAt(r, ui.footerFont,
-            profile.screenSize == KiddosGames::GameScreenSize::FillSquare
-                ? "1:1 display" : "Aspect kept",
+            previewResolution.bezelApplied ? bezelFitLabel
+                : profile.screenScaling ==
+                    KiddosDisplay::Scaling::Stretch
+                    ? "Stretch; fills 720 x 720"
+                    : "Fit; proportions kept",
             408, 528, ui.palette.muted);
-        if (profile.screenSize == KiddosGames::GameScreenSize::IntegerScaling)
-            drawTextAt(r, ui.footerFont, "Integer multiples",
-                408, 552, ui.palette.muted);
 
         drawTextAt(r, ui.footerFont,
             "UP/DOWN SELECT   LEFT/RIGHT CHANGE   A NEXT   B BACK",
             42, 626, ui.palette.muted);
     }
+    drawHardwareNotice(ui);
+    SDL_RenderPresent(r);
+}
+
+void drawParentMediaDisplay(
+    UI& ui, const ParentCenterController& parentCenter) {
+    SDL_Renderer* r = ui.renderer;
+    drawSimplePanel(ui);
+    drawSharedHeader(ui, KiddosUI::HeaderContext::Adjust);
+    const bool movies = parentCenter.mediaDisplayCategory() ==
+        KiddosLibrary::Category::Movies;
+    drawTextAt(r, ui.headingFont,
+        movies ? "MOVIE DISPLAY" : "TV DISPLAY",
+        42, 104, ui.palette.text);
+    drawTextAt(r, ui.footerFont,
+        movies ? "SAVED FOR MOVIES" : "SAVED FOR TV SHOWS",
+        42, 146, ui.palette.accent);
+
+    const auto scaling = parentCenter.mediaDisplayScaling();
+    const auto choice = [&](const SDL_Rect& rect, KiddosDisplay::Scaling mode,
+                            const char* label, const char* detail) {
+        const SDL_Color fill = scaling == mode
+            ? ui.palette.selection : ui.palette.panel;
+        SDL_SetRenderDrawColor(r, fill.r, fill.g, fill.b, 255);
+        drawParentRoundedRect(r, rect, 12);
+        drawTextAt(r, ui.parentLibraryFont, label,
+            rect.x + 20, rect.y + 15, ui.palette.text);
+        drawTextAt(r, ui.footerFont, detail,
+            rect.x + 20, rect.y + 46, ui.palette.muted);
+    };
+    choice({42, 208, 246, 78}, KiddosDisplay::Scaling::Fit,
+           "FIT", "Keep shape; no cropping");
+    choice({42, 304, 246, 78}, KiddosDisplay::Scaling::Stretch,
+           "STRETCH", "Fill the square screen");
+
+    const SDL_Rect previewCard{316, 168, 372, 328};
+    SDL_SetRenderDrawColor(r, ui.palette.panel.r, ui.palette.panel.g,
+        ui.palette.panel.b, 255);
+    drawParentRoundedRect(r, previewCard, 14);
+    drawTextAt(r, ui.footerFont, "16:9 VIDEO PREVIEW",
+        424, 180, ui.palette.muted);
+    const SDL_Rect displayArea{340, 212, 324, 244};
+    SDL_SetRenderDrawColor(r, ui.palette.background.r,
+        ui.palette.background.g, ui.palette.background.b, 255);
+    drawParentRoundedRect(r, displayArea, 8);
+    const auto content = KiddosDisplay::resolveScaling(
+        scaling, 16.0 / 9.0, displayArea.w, displayArea.h);
+    const SDL_Rect video{displayArea.x + content.x,
+        displayArea.y + content.y, content.width, content.height};
+    SDL_SetRenderDrawColor(r, 36, 95, 145, 255);
+    SDL_RenderFillRect(r, &video);
+    SDL_SetRenderDrawColor(r, 247, 197, 74, 255);
+    const SDL_Rect sun{video.x + video.w * 3 / 4,
+        video.y + video.h / 7,
+        std::max(4, video.w / 16), std::max(4, video.h / 12)};
+    SDL_RenderFillRect(r, &sun);
+    SDL_SetRenderDrawColor(r, 59, 149, 93, 255);
+    const SDL_Rect horizon{video.x, video.y + video.h * 3 / 5,
+        video.w, video.h * 2 / 5};
+    SDL_RenderFillRect(r, &horizon);
+    SDL_SetRenderDrawColor(r, 53, 112, 171, 255);
+    const SDL_Rect foreground{video.x + video.w / 2,
+        video.y + video.h * 2 / 3, video.w / 2, video.h / 3};
+    SDL_RenderFillRect(r, &foreground);
+
+    drawTextAt(r, ui.footerFont,
+        scaling == KiddosDisplay::Scaling::Fit
+            ? "Largest centered picture; proportions kept"
+            : "Stretch fills 720 x 720; no content cropped",
+        340, 468, ui.palette.muted);
+    drawTextAt(r, ui.footerFont,
+        "LEFT/RIGHT CHOOSE   A SAVE   B BACK",
+        174, 626, ui.palette.muted);
     drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }

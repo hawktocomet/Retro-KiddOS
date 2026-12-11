@@ -2,6 +2,7 @@
 // Copyright (C) 2026 hawktocomet
 
 #include "UI.hpp"
+#include "SelectHoldOverlay.hpp"
 #include "../services/ThemeSettingsStore.hpp"
 #include "ArtworkGrid.hpp"
 #include "HomeHeaderLayout.hpp"
@@ -148,6 +149,26 @@ static bool loadHomeIcons(UI& ui) {
     }
     std::fprintf(stderr, "KiddOS: All four CC0 home icons loaded\n");
     return true;
+}
+
+static void loadPlatformIcons(UI& ui) {
+    constexpr const char* path =
+        "/storage/roms/.kiddos-ui-assets/platform-icons.png";
+    ui.platformIcons = IMG_LoadTexture(ui.renderer, path);
+    int width = 0;
+    int height = 0;
+    if (!ui.platformIcons ||
+        SDL_QueryTexture(ui.platformIcons, nullptr, nullptr,
+                         &width, &height) != 0 ||
+        width != 240 || height != 96) {
+        std::fprintf(stderr,
+            "KiddOS: platform icon sheet unavailable or invalid: %s\n",
+            ui.platformIcons ? SDL_GetError() : IMG_GetError());
+        if (ui.platformIcons) SDL_DestroyTexture(ui.platformIcons);
+        ui.platformIcons = nullptr;
+        return;
+    }
+    SDL_SetTextureBlendMode(ui.platformIcons, SDL_BLENDMODE_BLEND);
 }
 
 Text makeText(SDL_Renderer* r, TTF_Font* f, const char* value, SDL_Color color) {
@@ -435,6 +456,13 @@ int artworkPageOffset(const UI& ui) {
 }
 
 void drawHardwareNotice(UI& ui) {
+    if (ui.selectHoldOverlayActive)
+        KiddosUI::drawSelectHoldOverlay(ui.renderer, ui.footerFont,
+            ui.selectHoldOverlayPercent, ui.palette.panel,
+            ui.palette.accent, ui.palette.text);
+
+    if (ui.selectHoldOverlayActive) return;
+
     if (ui.hardwareNotice.empty() ||
         SDL_TICKS_PASSED(SDL_GetTicks(), ui.hardwareNoticeUntil))
         return;
@@ -691,6 +719,7 @@ void closeUI(UI& ui) {
     for (int i = 0; i < 9; ++i) {
         if (ui.parentMenuIcons[i]) SDL_DestroyTexture(ui.parentMenuIcons[i]);
     }
+    if (ui.platformIcons) SDL_DestroyTexture(ui.platformIcons);
     for (int i = 0; i < 4; ++i) {
         destroyText(ui.slotLabels[i]);
         destroyText(ui.movieLabels[i]);
@@ -945,6 +974,7 @@ bool openUI(UI& ui) {
         closeUI(ui);
         return false;
     }
+    loadPlatformIcons(ui);
 
     if (!loadControllerIcons(ui)) {
         closeUI(ui);

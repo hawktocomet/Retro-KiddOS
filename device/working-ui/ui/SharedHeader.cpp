@@ -217,6 +217,19 @@ void drawHeaderHint(UI& ui, const HeaderHint& hint, int row,
                  button.y + (button.h - ui.headerHintButtons[row].h) / 2);
     } else if (hint.icon == HeaderHintIcon::Pocket) {
         drawPocketHintIcon(renderer, moveIconX, rowY, ui.palette.accent);
+    } else if (hint.icon == HeaderHintIcon::LR) {
+        if (ui.headerHintValues[row] != hint.label ||
+            !ui.headerHintButtons[row].texture) {
+            destroyText(ui.headerHintButtons[row]);
+            ui.headerHintButtons[row] = makeText(renderer, ui.footerFont,
+                "L/R", ui.palette.background);
+        }
+        const SDL_Rect button{moveIconX - 1, rowY + 2, 31, 26};
+        KiddosUI::drawArtworkRoundedFill(renderer, button,
+                                          ui.palette.accent, 7);
+        drawText(renderer, ui.headerHintButtons[row],
+                 button.x + button.w / 2,
+                 button.y + (button.h - ui.headerHintButtons[row].h) / 2);
     } else if (hint.icon != HeaderHintIcon::None) {
         const char* letter = hint.icon == HeaderHintIcon::B ? "B" :
             hint.icon == HeaderHintIcon::X ? "X" : "A";
@@ -264,9 +277,10 @@ void drawSharedHeader(UI& ui, KiddosUI::HeaderContext context) {
     if (ui.sharedHeaderTheme != ui.themeIndex)
         refreshHeaderTexts(ui);
 
-    const int contextId = static_cast<int>(context);
+    const int contextId = static_cast<int>(context) * 2 +
+        (ui.musicPocketed ? 1 : 0);
     if (ui.sharedHeaderContext != contextId) {
-        const auto hints = KiddosUI::headerHints(context);
+        const auto hints = KiddosUI::headerHints(context, ui.musicPocketed);
         ui.headerHintValues[0].clear();
         ui.headerHintValues[1].clear();
         destroyText(ui.headerHintLabels[0]);
@@ -331,7 +345,7 @@ void drawSharedHeader(UI& ui, KiddosUI::HeaderContext context) {
     drawText(ui.renderer, ui.headerClockText, clockCenterX, clockY);
     drawText(ui.renderer, ui.headerClockPeriod, clockCenterX, clockPeriodY);
 
-    const auto hints = KiddosUI::headerHints(context);
+    const auto hints = KiddosUI::headerHints(context, ui.musicPocketed);
     drawHeaderHint(ui, hints.first, 0, moveRowY,
                    context == KiddosUI::HeaderContext::Home);
     drawHeaderHint(ui, hints.second, 1, selectRowY,

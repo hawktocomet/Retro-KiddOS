@@ -8,5 +8,9 @@ c++ -std=c++17 -Wall -Wextra -Werror \
     "$SCRIPT_DIR/game_assistance_store_test.cpp" \
     "$PROJECT_DIR/services/GameAssistanceStore.cpp" \
     -o "$OUTPUT"
-"$OUTPUT" "$PROJECT_DIR/cheat-data"
+if [[ -n "${KIDDOS_BUBBLE_BOBBLE_ROM:-}" ]]; then
+    "$OUTPUT" "$PROJECT_DIR/cheat-data" "$KIDDOS_BUBBLE_BOBBLE_ROM"
+else
+    "$OUTPUT" "$PROJECT_DIR/cheat-data"
+fi
 echo "Game assistance store tests passed"

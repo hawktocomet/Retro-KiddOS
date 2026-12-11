@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "DisplayScaling.hpp"
+
 #include <filesystem>
 #include <string>
 #include <utility>
@@ -18,14 +20,15 @@ enum class GameScreenEffect {
     LightweightCrt
 };
 
-enum class GameScreenSize { MaximumFit, IntegerScaling, FillSquare };
 enum class GameBoyPalette { GbcColorized, ClassicGreen, Grayscale };
+enum class ArcadeOrientation { Horizontal, Vertical };
 
 struct GameDisplayProfile {
     bool bezelEnabled = false;
     GameScreenEffect effect = GameScreenEffect::LcdGrid;
-    GameScreenSize screenSize = GameScreenSize::FillSquare;
+    KiddosDisplay::Scaling screenScaling = KiddosDisplay::Scaling::Stretch;
     GameBoyPalette gameBoyPalette = GameBoyPalette::GbcColorized;
+    ArcadeOrientation arcadeOrientation = ArcadeOrientation::Horizontal;
 };
 
 struct GameDisplayPlatform {
@@ -43,8 +46,9 @@ public:
     static GameDisplayProfile defaultsFor(const std::string& platform);
     static bool supportsGameBoyPalette(const std::string& platform);
     static const char* effectName(GameScreenEffect value);
-    static const char* sizeName(GameScreenSize value);
+    static const char* scalingName(KiddosDisplay::Scaling value);
     static const char* paletteName(GameBoyPalette value);
+    static const char* arcadeOrientationName(ArcadeOrientation value);
     static const char* shaderPath(GameScreenEffect value);
     static std::string gameBoyCoreOptions(GameBoyPalette value);
     static std::string overrideGameBoyCoreOptions(
@@ -52,6 +56,7 @@ public:
 
     bool profileForPlatform(const std::string& platform,
                             GameDisplayProfile& profile) const;
+    bool migrateLegacyScalingPreferences() const;
     bool setProfileForPlatform(const std::string& platform,
                                const GameDisplayProfile& profile) const;
 

@@ -24,6 +24,10 @@ namespace {
 // filename-only matches are deliberately excluded.
 std::vector<CheatCatalogEntry> defaultCatalog() {
     return {
+    {"Bubble Bobble (USA, Europe)", "gb",
+     "11c49d405eef2174d9c14682204bb458", "Gambatte",
+     "gambatte_libretro.so",
+     "Nintendo - Game Boy/Bubble Bobble (USA, Europe).cht"},
     {"Captain America and the Avengers (USA)", "gb",
      "dd5d45d9f8722f8ded9ab85097daa4e5", "Gambatte",
      "gambatte_libretro.so",

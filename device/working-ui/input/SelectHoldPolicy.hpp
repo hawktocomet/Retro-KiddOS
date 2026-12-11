@@ -11,6 +11,35 @@
 
 namespace KiddosInput {
 
+struct SelectHoldOverlayState {
+    bool visible = false;
+    unsigned percent = 0;
+};
+
+// A Select key already held across Pocket Mode must be released before a
+// later press can begin a new Home hold.
+class SelectHoldEventGate {
+public:
+    void update(bool enabled, bool selectDown) noexcept {
+        if (!enabled) {
+            ignoreUntilRelease_ = selectDown;
+        } else if (ignoreUntilRelease_ && !selectDown) {
+            ignoreUntilRelease_ = false;
+        }
+    }
+
+    bool ignoreEvent(int value) noexcept {
+        if (!ignoreUntilRelease_) return false;
+        if (value == 0) ignoreUntilRelease_ = false;
+        return true;
+    }
+
+    bool waitingForRelease() const noexcept { return ignoreUntilRelease_; }
+
+private:
+    bool ignoreUntilRelease_ = false;
+};
+
 class SelectHoldPolicy {
 public:
     using Clock = std::chrono::steady_clock;
@@ -18,6 +47,8 @@ public:
 
     static constexpr int selectEventCode = BTN_TRIGGER_HAPPY1;
     static constexpr auto holdDuration = std::chrono::milliseconds(2000);
+    static constexpr auto overlayActivationDelay =
+        std::chrono::milliseconds(300);
 
     void reset() noexcept {
         selectDown_ = false;
@@ -42,7 +73,11 @@ public:
         // Ignore kernel repeats: they neither restart nor rearm the hold.
     }
 
-    bool pollHomeRequest(TimePoint now) noexcept {
+    bool pollHomeRequest(TimePoint now, bool enabled = true) noexcept {
+        if (!enabled) {
+            reset();
+            return false;
+        }
         if (!selectDown_ || triggered_ || now - pressedAt_ < holdDuration)
             return false;
         triggered_ = true;
@@ -52,6 +87,11 @@ public:
     bool selectDown() const noexcept { return selectDown_; }
     bool triggered() const noexcept { return triggered_; }
 
+    bool overlayActive(TimePoint now) const noexcept {
+        return selectDown_ && !triggered_ && now >= pressedAt_ &&
+            now - pressedAt_ >= overlayActivationDelay;
+    }
+
     unsigned progressPercent(TimePoint now) const noexcept {
         if (!selectDown_ || now <= pressedAt_) return 0;
         const auto elapsed = now - pressedAt_;
@@ -59,6 +99,15 @@ public:
         return static_cast<unsigned>(
             std::chrono::duration_cast<std::chrono::milliseconds>(elapsed)
                 .count() * 100 / holdDuration.count());
+    }
+
+    // Shared presentation state keeps every screen on the same activation
+    // delay, release cancellation, and progress reset behavior.
+    SelectHoldOverlayState overlayState(TimePoint now,
+                                       bool enabled = true) const noexcept {
+        if (!enabled) return {};
+        const bool visible = overlayActive(now);
+        return {visible, visible ? progressPercent(now) : 0U};
     }
 
 private:

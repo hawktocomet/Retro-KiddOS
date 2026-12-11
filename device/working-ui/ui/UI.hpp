@@ -28,8 +28,10 @@ struct UI {
     SDL_Texture* images[4] = {};
     SDL_Texture* homeArtwork[4] = {};
     SDL_Texture* homeIcons[4] = {};
+    SDL_Texture* platformIcons = nullptr;
     SDL_Texture* homeBrandingBadge = nullptr;
     SDL_Texture* gameDisplayBezelPreview = nullptr;
+    std::string gameDisplayBezelPreviewPath;
     SDL_Surface* homeBrandingBadgeSource = nullptr;
     SDL_Texture* homeSelectionFrame = nullptr;
     SDL_Texture* controllerMoveIcon = nullptr;
@@ -45,6 +47,9 @@ struct UI {
     std::string headerClockValue, headerClockPeriodValue;
     std::string headerWifiStateValue, headerBatteryPercentValue;
     std::string headerHintValues[2];
+    bool selectHoldOverlayActive = false;
+    unsigned selectHoldOverlayPercent = 0;
+    bool musicPocketed = false;
     int sharedHeaderTheme = -1;
     int sharedHeaderContext = -1;
     int headerBatteryColorState = -2;
@@ -173,6 +178,8 @@ void drawParentDeviceInfo(
     UI& ui, const KiddosServices::DeviceInformation& information);
 void drawParentItemList(UI& ui, const ParentCenterController& parentCenter);
 void drawParentSystemVisualStyles(
+    UI& ui, const ParentCenterController& parentCenter);
+void drawParentMediaDisplay(
     UI& ui, const ParentCenterController& parentCenter);
 void drawParentContentOrder(UI& ui,
                             const ParentCenterController& parentCenter);

@@ -70,8 +70,8 @@ for index in "${!themes[@]}"; do
     render_preview "movie-$slug" "My Neighbor Totoro" MOVIE "" 1380 6840 \
         playing fit "$MEDIA_ROOT/movies/Totoro.mp4" \
         "$MEDIA_ROOT/movies/Totoro.png" 4 "$index"
-    render_preview "tv-$slug" "Pokemon Master Journeys" TV \
-        "SEASON 01  /  EPISODE 01" 412 1380 paused crop \
+    render_preview "tv-$slug" "Pokemon Master Journeys" TELEVISION \
+        "SEASON 01  /  EPISODE 01" 412 1380 paused stretch \
         "$MEDIA_ROOT/tvshows/Pokemon Master Journeys/Season 01/S01E01.mp4" \
         "$MEDIA_ROOT/tvshows/Pokemon Master Journeys/poster.png" 4 "$index"
 done
@@ -87,7 +87,8 @@ renderVideoOverlayAss() event generator used by the MPV IPC overlay, with all
 eight palettes loaded from ui/ThemePalette.hpp. Each frame uses the existing
 private Totoro/Pokemon sample footage, corresponding poster and the deployed
 KiddOS Tabler movement icon, tinted with that palette's accent. The host render
-plays no audio and writes all output only to Build-Workspace.
+plays no audio and writes all output only to Build-Workspace. Movie previews
+show Fit and TV previews show Stretch.
 
 Typography uses Cabin-Regular.ttf from the validated KiddOS runtime rootfs:
 $FONT_DIR/Cabin-Regular.ttf

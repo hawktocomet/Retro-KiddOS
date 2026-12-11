@@ -5,12 +5,35 @@
 #include "../ui/ArtworkGrid.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
 
 #include "../services/GameCatalog.hpp"
+#include "../services/GameDisplayProfileStore.hpp"
+
+namespace {
+
+bool arcadeVerticalIconPreference() {
+    static bool loaded = false;
+    static bool vertical = false;
+    static std::uint32_t checkedAt = 0;
+    const std::uint32_t now = SDL_GetTicks();
+    if (!loaded || static_cast<std::uint32_t>(now - checkedAt) >= 1000) {
+        KiddosGames::GameDisplayProfile profile;
+        KiddosGames::GameDisplayProfileStore store;
+        if (store.profileForPlatform("arcade", profile))
+            vertical = profile.arcadeOrientation ==
+                KiddosGames::ArcadeOrientation::Vertical;
+        checkedAt = now;
+        loaded = true;
+    }
+    return vertical;
+}
+
+} // namespace
 
 void drawUI(UI& ui, int selected) {
     SDL_Renderer* r = ui.renderer;
@@ -29,6 +52,24 @@ void drawUI(UI& ui, int selected) {
         static_cast<int>(games.size()), slide,
         {ui.palette.background.r, ui.palette.background.g,
          ui.palette.background.b, 220});
+    if (ui.platformIcons) {
+        const bool arcadeVertical = arcadeVerticalIconPreference();
+        for (int cell = 0; cell < KiddosUI::kArtworkGridPageSize; ++cell) {
+            const int gameIndex = pageStart + cell;
+            if (gameIndex < 0 || gameIndex >= static_cast<int>(games.size()))
+                continue;
+            KiddosUI::ArtworkTileRect tile =
+                KiddosUI::artworkGridTileRect(cell);
+            tile.x += slide;
+            const int iconIndex = KiddosUI::artworkPlatformIconIndex(
+                games[static_cast<std::size_t>(gameIndex)].platform,
+                arcadeVertical);
+            KiddosUI::drawArtworkTilePlatformIcon(
+                r, tile, ui.platformIcons, iconIndex,
+                {ui.palette.background.r, ui.palette.background.g,
+                 ui.palette.background.b, 220});
+        }
+    }
     drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }

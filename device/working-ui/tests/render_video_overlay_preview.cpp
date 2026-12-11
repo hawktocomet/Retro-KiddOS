@@ -52,7 +52,6 @@ int main(int argc, char** argv) {
     state.paused = std::string(argv[7]) == "paused";
     const std::string mode = argv[8];
     if (mode == "stretch") state.presentation = KiddosServices::VideoPresentation::Stretch;
-    else if (mode == "crop") state.presentation = KiddosServices::VideoPresentation::Crop;
     else if (mode != "fit") {
         std::cerr << "invalid presentation mode\n";
         return 2;

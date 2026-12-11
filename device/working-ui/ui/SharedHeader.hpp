@@ -34,7 +34,7 @@ enum class HeaderContext {
     ForgetWifi
 };
 
-enum class HeaderHintIcon { Move, A, B, X, SelectHold, Pocket, None };
+enum class HeaderHintIcon { Move, A, B, X, LR, SelectHold, Pocket, None };
 
 struct HeaderHint {
     HeaderHintIcon icon;
@@ -46,8 +46,8 @@ struct HeaderHints {
     HeaderHint second;
 };
 
-constexpr HeaderHint selectHomeHint{HeaderHintIcon::SelectHold,
-                                    "HOLD HOME"};
+constexpr HeaderHint moveHint{HeaderHintIcon::Move, "MOVE"};
+constexpr HeaderHint selectHint{HeaderHintIcon::A, "SELECT"};
 constexpr HeaderHint noHint{HeaderHintIcon::None, ""};
 
 constexpr HeaderHints headerHints(HeaderContext context) {
@@ -55,51 +55,43 @@ constexpr HeaderHints headerHints(HeaderContext context) {
     // repeat controls already shown in the screen content (such as playback).
     switch (context) {
         case HeaderContext::Home:
-            return {noHint, noHint};
         case HeaderContext::Games:
-            return {selectHomeHint, noHint};
         case HeaderContext::Movies:
-            return {selectHomeHint, noHint};
         case HeaderContext::TVShows:
-            return {selectHomeHint, noHint};
         case HeaderContext::Music:
-            return {selectHomeHint, noHint};
         case HeaderContext::MusicPlaylist:
-            return {selectHomeHint, noHint};
-        case HeaderContext::NowPlaying:
-            return {{HeaderHintIcon::B, "EXIT"},
-                    {HeaderHintIcon::Pocket, "Pocket Mode"}};
         case HeaderContext::GameInfo:
-            return {selectHomeHint, noHint};
         case HeaderContext::ParentSlots:
-            return {selectHomeHint, noHint};
         case HeaderContext::ParentContentOrder:
-            return {selectHomeHint, noHint};
         case HeaderContext::ParentSystemVisualStyles:
-        case HeaderContext::ParentDeviceInfo:
-            return {selectHomeHint, noHint};
         case HeaderContext::ParentAppearance:
-            return {selectHomeHint, noHint};
+        case HeaderContext::ParentDeviceInfo:
         case HeaderContext::ParentGameAssistance:
-            return {selectHomeHint, noHint};
         case HeaderContext::ConfirmReset:
-            return {selectHomeHint, noHint};
-        case HeaderContext::Adjust:
-            return {selectHomeHint, noHint};
-        case HeaderContext::Confirm:
-            return {selectHomeHint, noHint};
-        case HeaderContext::PinEntry:
-            return {selectHomeHint, noHint};
-        case HeaderContext::WifiSettings:
-            return {selectHomeHint, noHint};
-        case HeaderContext::WifiPassword:
-            return {selectHomeHint, noHint};
-        case HeaderContext::ForgetWifi:
-            return {selectHomeHint, noHint};
         case HeaderContext::Navigation:
+        case HeaderContext::Adjust:
+        case HeaderContext::Confirm:
+        case HeaderContext::PinEntry:
+        case HeaderContext::WifiSettings:
+        case HeaderContext::WifiPassword:
+        case HeaderContext::ForgetWifi:
+            return {moveHint, selectHint};
+        case HeaderContext::NowPlaying:
+            return {{HeaderHintIcon::SelectHold, "HOLD TO EXIT"},
+                    {HeaderHintIcon::Pocket, "Pocket Mode"}};
         default:
-            return {selectHomeHint, noHint};
+            return {moveHint, selectHint};
     }
+}
+
+constexpr HeaderHints headerHints(HeaderContext context, bool pocketed) {
+    if (!pocketed) return headerHints(context);
+    if (context == HeaderContext::NowPlaying ||
+        context == HeaderContext::MusicPlaylist) {
+        return {{HeaderHintIcon::LR, "TRACKS"},
+                {HeaderHintIcon::Pocket, "WAKE SCREEN"}};
+    }
+    return {noHint, {HeaderHintIcon::Pocket, "WAKE SCREEN"}};
 }
 
 struct BadgePixel {

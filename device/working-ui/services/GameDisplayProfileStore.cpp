@@ -10,6 +10,7 @@
 #include <fcntl.h>
 #include <fstream>
 #include <iomanip>
+#include <iterator>
 #include <map>
 #include <set>
 #include <sstream>
@@ -32,10 +33,16 @@ bool parseEffect(const std::string& value, GameScreenEffect& result) {
     return true;
 }
 
-bool parseSize(const std::string& value, GameScreenSize& result) {
-    if (value == "maximum-fit") result = GameScreenSize::MaximumFit;
-    else if (value == "integer") result = GameScreenSize::IntegerScaling;
-    else if (value == "fill-square") result = GameScreenSize::FillSquare;
+bool parseScaling(const std::string& value, KiddosDisplay::Scaling& result,
+                  bool* legacyInteger = nullptr) {
+    if (value == "maximum-fit" || value == "fit")
+        result = KiddosDisplay::Scaling::Fit;
+    else if (value == "integer") {
+        result = KiddosDisplay::Scaling::Fit;
+        if (legacyInteger) *legacyInteger = true;
+    }
+    else if (value == "fill-square" || value == "stretch")
+        result = KiddosDisplay::Scaling::Stretch;
     else return false;
     return true;
 }
@@ -48,6 +55,14 @@ bool parsePalette(const std::string& value, GameBoyPalette& result) {
     return true;
 }
 
+bool parseArcadeOrientation(const std::string& value,
+                           ArcadeOrientation& result) {
+    if (value == "horizontal") result = ArcadeOrientation::Horizontal;
+    else if (value == "vertical") result = ArcadeOrientation::Vertical;
+    else return false;
+    return true;
+}
+
 bool validProfile(const std::string& platform,
                   const GameDisplayProfile& profile) {
     return !platform.empty() &&
@@ -56,12 +71,13 @@ bool validProfile(const std::string& platform,
          profile.effect == GameScreenEffect::LcdGrid ||
          profile.effect == GameScreenEffect::Scanlines ||
          profile.effect == GameScreenEffect::LightweightCrt) &&
-        (profile.screenSize == GameScreenSize::MaximumFit ||
-         profile.screenSize == GameScreenSize::IntegerScaling ||
-         profile.screenSize == GameScreenSize::FillSquare) &&
+        (profile.screenScaling == KiddosDisplay::Scaling::Fit ||
+         profile.screenScaling == KiddosDisplay::Scaling::Stretch) &&
         (profile.gameBoyPalette == GameBoyPalette::GbcColorized ||
          profile.gameBoyPalette == GameBoyPalette::ClassicGreen ||
-         profile.gameBoyPalette == GameBoyPalette::Grayscale);
+         profile.gameBoyPalette == GameBoyPalette::Grayscale) &&
+        (profile.arcadeOrientation == ArcadeOrientation::Horizontal ||
+         profile.arcadeOrientation == ArcadeOrientation::Vertical);
 }
 
 bool loadProfiles(const std::filesystem::path& path, Profiles& output) {
@@ -86,11 +102,14 @@ bool loadProfiles(const std::filesystem::path& path, Profiles& output) {
     std::ifstream input(path);
     std::string magic;
     bool ok = static_cast<bool>(std::getline(input, magic)) &&
-              magic == "KIDDOS_GAME_DISPLAY_PROFILES_V1";
+        (magic == "KIDDOS_GAME_DISPLAY_PROFILES_V1" ||
+         magic == "KIDDOS_GAME_DISPLAY_PROFILES_V2");
+    const bool hasArcadeOrientation =
+        magic == "KIDDOS_GAME_DISPLAY_PROFILES_V2";
     Profiles loaded;
     std::string record;
     while (ok && input >> record) {
-        std::string platform, bezel, effect, size, palette;
+        std::string platform, bezel, effect, size, palette, orientation;
         GameDisplayProfile profile;
         if (record != "platform" ||
             !(input >> std::quoted(platform) >> std::quoted(bezel) >>
@@ -98,8 +117,15 @@ bool loadProfiles(const std::filesystem::path& path, Profiles& output) {
               std::quoted(palette)) ||
             (bezel != "on" && bezel != "off") ||
             !parseEffect(effect, profile.effect) ||
-            !parseSize(size, profile.screenSize) ||
+            !parseScaling(size, profile.screenScaling) ||
             !parsePalette(palette, profile.gameBoyPalette)) {
+            ok = false;
+            break;
+        }
+        if (hasArcadeOrientation &&
+            (!(input >> std::quoted(orientation)) ||
+             !parseArcadeOrientation(orientation,
+                                    profile.arcadeOrientation))) {
             ok = false;
             break;
         }
@@ -112,8 +138,6 @@ bool loadProfiles(const std::filesystem::path& path, Profiles& output) {
             });
         if (known == GameDisplayProfileStore::platforms().end() ||
             !validProfile(platform, profile) ||
-            (profile.bezelEnabled &&
-             profile.screenSize == GameScreenSize::FillSquare) ||
             (!GameDisplayProfileStore::supportsGameBoyPalette(platform) &&
              profile.gameBoyPalette != GameBoyPalette::GbcColorized) ||
             !loaded.emplace(platform, profile).second)
@@ -153,13 +177,11 @@ bool saveProfiles(const std::filesystem::path& path,
     }
 
     std::ostringstream contents;
-    contents << "KIDDOS_GAME_DISPLAY_PROFILES_V1\n";
+    contents << "KIDDOS_GAME_DISPLAY_PROFILES_V2\n";
     for (const auto& platform : GameDisplayProfileStore::platforms()) {
         const auto found = profiles.find(platform.id);
         if (found == profiles.end() ||
             !validProfile(platform.id, found->second) ||
-            (found->second.bezelEnabled &&
-             found->second.screenSize == GameScreenSize::FillSquare) ||
             (!GameDisplayProfileStore::supportsGameBoyPalette(platform.id) &&
              found->second.gameBoyPalette != GameBoyPalette::GbcColorized)) {
             (void)flock(lock, LOCK_UN);
@@ -171,10 +193,13 @@ bool saveProfiles(const std::filesystem::path& path,
                  << std::quoted(profile.bezelEnabled ? "on" : "off") << ' '
                  << std::quoted(GameDisplayProfileStore::effectName(
                         profile.effect)) << ' '
-                 << std::quoted(GameDisplayProfileStore::sizeName(
-                        profile.screenSize)) << ' '
+                 << std::quoted(GameDisplayProfileStore::scalingName(
+                        profile.screenScaling)) << ' '
                  << std::quoted(GameDisplayProfileStore::paletteName(
-                        profile.gameBoyPalette)) << '\n';
+                        profile.gameBoyPalette)) << ' '
+                 << std::quoted(GameDisplayProfileStore::
+                        arcadeOrientationName(profile.arcadeOrientation))
+                 << '\n';
     }
 
     const std::string temporary = path.string() + ".tmp." +
@@ -221,7 +246,7 @@ GameDisplayProfile GameDisplayProfileStore::defaultsFor(
     // KiddOS currently launches the approved LCD shader for every supported
     // core, and the square fill is the existing handheld configuration.
     result.effect = GameScreenEffect::LcdGrid;
-    result.screenSize = GameScreenSize::FillSquare;
+    result.screenScaling = KiddosDisplay::Scaling::Stretch;
     result.gameBoyPalette = GameBoyPalette::GbcColorized;
     if (!supportsGameBoyPalette(platform))
         result.gameBoyPalette = GameBoyPalette::GbcColorized;
@@ -244,11 +269,10 @@ const char* GameDisplayProfileStore::effectName(GameScreenEffect value) {
     return "clean";
 }
 
-const char* GameDisplayProfileStore::sizeName(GameScreenSize value) {
+const char* GameDisplayProfileStore::scalingName(KiddosDisplay::Scaling value) {
     switch (value) {
-        case GameScreenSize::MaximumFit: return "maximum-fit";
-        case GameScreenSize::IntegerScaling: return "integer";
-        case GameScreenSize::FillSquare: return "fill-square";
+        case KiddosDisplay::Scaling::Fit: return "maximum-fit";
+        case KiddosDisplay::Scaling::Stretch: return "fill-square";
     }
     return "maximum-fit";
 }
@@ -260,6 +284,15 @@ const char* GameDisplayProfileStore::paletteName(GameBoyPalette value) {
         case GameBoyPalette::Grayscale: return "grayscale";
     }
     return "gbc";
+}
+
+const char* GameDisplayProfileStore::arcadeOrientationName(
+    ArcadeOrientation value) {
+    switch (value) {
+        case ArcadeOrientation::Horizontal: return "horizontal";
+        case ArcadeOrientation::Vertical: return "vertical";
+    }
+    return "horizontal";
 }
 
 const char* GameDisplayProfileStore::shaderPath(GameScreenEffect value) {
@@ -346,13 +379,31 @@ bool GameDisplayProfileStore::profileForPlatform(
     return true;
 }
 
+bool GameDisplayProfileStore::migrateLegacyScalingPreferences() const {
+    std::error_code error;
+    if (!std::filesystem::exists(path_, error)) return !error;
+
+    Profiles profiles;
+    if (!loadProfiles(path_, profiles)) return false;
+
+    std::ifstream input(path_);
+    if (!input) return false;
+    std::string contents((std::istreambuf_iterator<char>(input)),
+                         std::istreambuf_iterator<char>());
+    if (!input.eof() && input.fail()) return false;
+    if (contents.find("\"integer\"") == std::string::npos) return true;
+
+    // parseScaling maps the obsolete integer token to Fit. Rewriting
+    // the complete profile atomically preserves bezel, effects, palettes and
+    // arcade orientation while removing the obsolete value.
+    return saveProfiles(path_, profiles);
+}
+
 bool GameDisplayProfileStore::setProfileForPlatform(
     const std::string& platform, const GameDisplayProfile& profile) const {
     if (std::none_of(platforms().begin(), platforms().end(),
             [&](const auto& entry) { return entry.id == platform; }) ||
         !validProfile(platform, profile) ||
-        (profile.bezelEnabled &&
-         profile.screenSize == GameScreenSize::FillSquare) ||
         (!supportsGameBoyPalette(platform) &&
          profile.gameBoyPalette != GameBoyPalette::GbcColorized))
         return false;

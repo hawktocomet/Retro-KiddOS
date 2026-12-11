@@ -29,8 +29,10 @@ public:
     SelectHoldMonitor(const SelectHoldMonitor&) = delete;
     SelectHoldMonitor& operator=(const SelectHoldMonitor&) = delete;
 
-    bool pollHomeRequest(Clock::time_point now = Clock::now()) {
-        if (fd_ < 0) tryOpenDevice();
+    bool pollHomeRequest(Clock::time_point now = Clock::now(),
+                         bool enabled = true) {
+        if (!enabled) policy_.reset();
+        if (fd_ < 0) tryOpenDevice(enabled);
         if (fd_ >= 0) {
             input_event event{};
             while (true) {
@@ -48,22 +50,47 @@ public:
                     else if (event.value == 0)
                         pressed_.reset(event.code);
                 }
-                policy_.observeEvent(event, now);
+                if (event.type == EV_KEY &&
+                    event.code == SelectHoldPolicy::selectEventCode) {
+                    if (!enabled) {
+                        continue;
+                    }
+                    if (eventGate_.ignoreEvent(event.value)) continue;
+                }
+                if (enabled) policy_.observeEvent(event, now);
             }
         }
-        return policy_.pollHomeRequest(now);
+        if (!enabled) {
+            policy_.reset();
+            eventGate_.update(false,
+                pressed_.test(SelectHoldPolicy::selectEventCode));
+            return false;
+        }
+        eventGate_.update(true,
+            pressed_.test(SelectHoldPolicy::selectEventCode));
+        return policy_.pollHomeRequest(now, enabled);
     }
 
     bool available() const noexcept { return fd_ >= 0; }
     bool selectDown() const noexcept { return policy_.selectDown(); }
     bool triggered() const noexcept { return policy_.triggered(); }
+    bool overlayActive(Clock::time_point now = Clock::now()) const noexcept {
+        return policy_.overlayActive(now);
+    }
     bool anyButtonDown() const noexcept { return pressed_.any(); }
     unsigned progressPercent(Clock::time_point now = Clock::now()) const {
         return policy_.progressPercent(now);
     }
+    SelectHoldOverlayState overlayState(
+        Clock::time_point now = Clock::now(),
+        bool enabled = true) const noexcept {
+        return policy_.overlayState(now, enabled);
+    }
+
+    void resetHold() noexcept { policy_.reset(); }
 
 private:
-    void tryOpenDevice() {
+    void tryOpenDevice(bool enabled) {
         const auto now = Clock::now();
         if (now < nextDiscovery_) return;
         nextDiscovery_ = now + std::chrono::seconds(1);
@@ -91,7 +118,10 @@ private:
                              (1UL << (code % wordBits))) != 0)
                             pressed_.set(code);
                     }
-                    if (pressed_.test(SelectHoldPolicy::selectEventCode)) {
+                    eventGate_.update(enabled,
+                        pressed_.test(SelectHoldPolicy::selectEventCode));
+                    if (enabled && !eventGate_.waitingForRelease() &&
+                        pressed_.test(SelectHoldPolicy::selectEventCode)) {
                         input_event select{};
                         select.type = EV_KEY;
                         select.code = SelectHoldPolicy::selectEventCode;
@@ -117,6 +147,7 @@ private:
     int fd_ = -1;
     Clock::time_point nextDiscovery_{};
     SelectHoldPolicy policy_;
+    SelectHoldEventGate eventGate_;
     std::bitset<KEY_MAX + 1> pressed_;
 };
 

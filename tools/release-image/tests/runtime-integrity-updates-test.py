@@ -77,6 +77,12 @@ def main() -> None:
         factory_files = {
             ".kiddos/kiddos-ui": (b"factory-ui-v3", 0o755),
             ".kiddos-ui-assets/kiddos-home-badge.png": (b"factory-badge", 0o644),
+            ".kiddos-ui-assets/platform-icons.png": (b"factory-platform-icons", 0o644),
+            ".kiddos-ui-assets/kiddos-bezel-gb.png": (b"factory-gb-bezel", 0o644),
+            ".kiddos-ui-assets/kiddos-bezel-arcade-horizontal.png": (
+                b"factory-arcade-horizontal-bezel", 0o644),
+            ".kiddos-ui-assets/kiddos-bezel-arcade-vertical.png": (
+                b"factory-arcade-vertical-bezel", 0o644),
             ".kiddos/retropixel-server": (b"factory-hardware", 0o755),
         }
         factory_entries = []
@@ -113,6 +119,14 @@ def main() -> None:
         generation_one_files = {
             ".kiddos/kiddos-ui": (b"authorized-ui-v1", 0o755),
             ".kiddos-ui-assets/kiddos-home-badge.png": (b"authorized-badge-v1", 0o644),
+            ".kiddos-ui-assets/platform-icons.png": (b"authorized-platform-icons-v1", 0o644),
+            ".kiddos-ui-assets/kiddos-bezel-gb.png": (b"authorized-gb-bezel-v1", 0o644),
+            ".kiddos-ui-assets/kiddos-bezel-arcade-horizontal.png": (
+                b"authorized-arcade-horizontal-v1", 0o644),
+            ".kiddos-ui-assets/kiddos-bezel-arcade-vertical.png": (
+                b"authorized-arcade-vertical-v1", 0o644),
+            ".kiddos-ui-assets/kiddos-bezel-gb-pink.png": (
+                b"authorized-gb-pink-theme-v1", 0o644),
         }
         generation_one_entries = stage_generation(
             update_root, "dev-one", generation_one_files
@@ -141,12 +155,14 @@ def main() -> None:
         active.parent.chmod(0o700)
         run([], env)
         assert (live / ".kiddos/kiddos-ui").read_bytes() == b"authorized-ui-v1"
+        assert (live / ".kiddos-ui-assets/kiddos-bezel-gb-pink.png").read_bytes() == \
+            b"authorized-gb-pink-theme-v1"
 
         # Corrupted live copies recover atomically from their verified generation.
         for relative in generation_one_files:
             (live / relative).write_bytes(b"corrupted live file")
         output = run([], env)
-        assert "authorized updates 2; recovered 2" in output
+        assert "authorized updates 7; recovered 7" in output
         for relative, (expected, _) in generation_one_files.items():
             assert (live / relative).read_bytes() == expected
 
@@ -168,7 +184,7 @@ def main() -> None:
         })
         (live / ".kiddos/kiddos-ui").write_bytes(b"interrupted live write")
         output = run([], env)
-        assert "authorized updates 2; recovered 1" in output
+        assert "authorized updates 7; recovered 1" in output
         assert (live / ".kiddos/kiddos-ui").read_bytes() == b"authorized-ui-v1"
 
         # Unapproved runtime targets are rejected before the active pointer changes.
@@ -183,6 +199,14 @@ def main() -> None:
         generation_two_files = {
             ".kiddos/kiddos-ui": (b"authorized-ui-v2", 0o755),
             ".kiddos-ui-assets/kiddos-home-badge.png": (b"authorized-badge-v2", 0o644),
+            ".kiddos-ui-assets/platform-icons.png": (b"authorized-platform-icons-v2", 0o644),
+            ".kiddos-ui-assets/kiddos-bezel-gb.png": (b"authorized-gb-bezel-v2", 0o644),
+            ".kiddos-ui-assets/kiddos-bezel-arcade-horizontal.png": (
+                b"authorized-arcade-horizontal-v2", 0o644),
+            ".kiddos-ui-assets/kiddos-bezel-arcade-vertical.png": (
+                b"authorized-arcade-vertical-v2", 0o644),
+            ".kiddos-ui-assets/kiddos-bezel-gb-pink.png": (
+                b"authorized-gb-pink-theme-v2", 0o644),
         }
         generation_two_entries = stage_generation(
             update_root, "dev-two", generation_two_files
@@ -202,6 +226,19 @@ def main() -> None:
         run([], env)
         for relative, (expected, _) in generation_one_files.items():
             assert (live / relative).read_bytes() == expected
+        assert (live / ".kiddos-ui-assets/kiddos-bezel-gb-pink.png").read_bytes() == \
+            b"authorized-gb-pink-theme-v1"
+
+        # The immutable update policy intentionally accepts flat UI assets,
+        # while rejecting theme-organized nested destinations.
+        nested_entries = stage_generation(update_root, "dev-nested", {
+            ".kiddos-ui-assets/themes/Pink/gb.png":
+                (b"nested-theme-bezel", 0o644)
+        })
+        nested_candidate = candidate(active, "dev-nested", nested_entries)
+        nested_error = run(["--validate-update", str(nested_candidate)],
+                           env, expect=1)
+        assert "runtime path is not updateable" in nested_error
 
         # Returning to the immutable baseline is also a supported rollback.
         run(["--rollback-update", "ABSENT"], env)
@@ -209,6 +246,10 @@ def main() -> None:
         run([], env)
         assert (live / ".kiddos/kiddos-ui").read_bytes() == b"factory-ui-v3"
         assert (live / ".kiddos-ui-assets/kiddos-home-badge.png").read_bytes() == b"factory-badge"
+        assert (live / ".kiddos-ui-assets/platform-icons.png").read_bytes() == b"factory-platform-icons"
+        assert (live / ".kiddos-ui-assets/kiddos-bezel-gb.png").read_bytes() == b"factory-gb-bezel"
+        assert (live / ".kiddos-ui-assets/kiddos-bezel-arcade-horizontal.png").read_bytes() == b"factory-arcade-horizontal-bezel"
+        assert (live / ".kiddos-ui-assets/kiddos-bezel-arcade-vertical.png").read_bytes() == b"factory-arcade-vertical-bezel"
 
         # Re-select the known good v1 update before testing corrupt payload
         # fallback; this models the transaction's fail-safe state.
@@ -217,8 +258,8 @@ def main() -> None:
 
         # Corrupt update payload disables the whole override generation and
         # restores the immutable factory executable and badge.
-        update_badge = update_root / "dev-one/.kiddos-ui-assets/kiddos-home-badge.png"
-        update_badge.write_bytes(b"corrupted update package")
+        update_bezel = update_root / "dev-one/.kiddos-ui-assets/kiddos-bezel-gb.png"
+        update_bezel.write_bytes(b"corrupted update package")
         (live / ".kiddos/kiddos-ui").write_bytes(b"untrusted live ui")
         (live / ".kiddos-ui-assets/kiddos-home-badge.png").write_bytes(
             b"untrusted live badge"
@@ -235,7 +276,7 @@ def main() -> None:
         run([], env)
         assert (live / ".kiddos/kiddos-ui").read_bytes() == b"factory-ui-v3"
 
-    print("PASS: authorized generations, corrupt files, incomplete staging, invalid payloads and rollback")
+    print("PASS: authorized UI and bezel generations, corrupt files, incomplete staging, invalid payloads and rollback")
 
 
 if __name__ == "__main__":
