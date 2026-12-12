@@ -7,8 +7,10 @@
   seeking. Graceful app shutdown also saves Story progress.
 - Added SD-card setup and single-file/multi-chapter examples to the contract
   and working UI guide.
-- Host test suites and desktop/ARM64 builds passed. Physical handheld
-  verification remains pending; no device deployment was performed.
+- Host test suites and desktop/ARM64 builds passed. The owner subsequently
+  confirmed all eight physical Story acceptance criteria on Blue, including
+  the corrected Now Playing D-pad hint layout. Runtime provenance and the
+  ARM64 checksum are recorded in the Christmas runtime acceptance addendum.
 
 ## 2026-11-29 — Music inactivity dimming deployment fix
 

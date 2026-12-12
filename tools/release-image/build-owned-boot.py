@@ -89,7 +89,7 @@ EXPECTED = {
     "kernel": "3d93a7e8a2bd3e5b5a378ec8e0fcb841a85e9af1f95f62307bf41dc6629329be",
     "aircrack": "2c151d52a9cf120653cdd04e58cacaa497f5ce0c12cda22714771f4948d136cf",
     "dtb": "72a9e2edb56ddf5f1fb9d96c67278597683b1a5944fbdfa9462f0c3cfd1bd782",
-    "ui": "ae9a0eefce8cec506f4ddb52de13d888ab4587cf3308b667fd0f9c073eea5be1",
+    "ui": "6ad86f3cc308569f6447a3f255d7a9bbe2ce03393617d689753aa29d76e5fcf0",
     "hardware": "b7798907ca044ea1cad9e130900a4dc0ccd0524729adfc4de2435eb5e24f8c24",
 }
 EXPECTED_DEVICE_TREE = "7a01e72f7f87d2db9052c5cd3a7336645b4813f1"

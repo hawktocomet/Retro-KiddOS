@@ -1,5 +1,8 @@
 # Christmas Release Build and Parity Handoff — December 12, 2026
 
+> Post-build Story playback acceptance and current runtime component provenance
+> are recorded in the [audiobook runtime acceptance addendum](2026-12-12-audiobook-runtime-acceptance.md).
+
 ## Result
 
 The compact, content-free Christmas package is built and host-validated. The
@@ -152,13 +155,16 @@ stable by-id path and require a clean preflight before adding `--apply`.
 
 ## Source control
 
-Factory branch contains accepted source commits through `4bcaa12`; its source
-and tests are committed. MediaManager branch
+At the factory image build, the source branch contained accepted source
+commits through `4bcaa12`; its source and tests were committed. The runtime
+branch subsequently advanced through the audiobook candidate recorded below.
+The MediaManager branch
 `ux/dynamic-managed-devices-2026-12-08` contains compact-tool commits `cc346f4`
 (`cc346f4838f0d22b2822bd3b8a896b6f0a691d36`) and `9584fee`
-(`9584fee6efddbdb4b812db841df5d7c5cf0a3eef`). Both branches are locally ahead of their remotes; nothing was
-force-pushed or merged. Build outputs remain ignored artifacts. Unrelated
-untracked evidence/test files were not staged.
+(`9584fee6efddbdb4b812db841df5d7c5cf0a3eef`). The source-control status in
+this original image-build handoff is historical; the later audiobook source
+integration and publication are recorded separately. Build outputs remain
+ignored artifacts. Unrelated untracked evidence/test files were not staged.
 
 ## Tomorrow's physical acceptance gates
 
@@ -182,3 +188,18 @@ check:
    selected media and progress.
 
 Do not mark any of these passed until the owner confirms physical testing.
+
+## Post-build Story runtime acceptance — December 12, 2026
+
+The owner subsequently confirmed physical acceptance of the Story-enabled
+runtime on Blue: all eight audiobook acceptance criteria passed, including
+the Now Playing D-pad seek hint's separation from the pause button. The
+accepted source candidate is `5ab4bfcbafb1eb30447904bbefcae5db6943c501`.
+This post-build feature acceptance does not change the historical factory
+image, compact package, or their checksums above. Their embedded UI remains
+the pre-audiobook `ae9a0eefce8cec506f4ddb52de13d888ab4587cf3308b667fd0f9c073eea5be1`
+component; no image or compact package was rebuilt.
+
+The current runtime source, accepted ARM64 executable checksum, manual Story
+playlist setup, Purple deployment command, and rollback procedure are in the
+[audiobook runtime acceptance addendum](2026-12-12-audiobook-runtime-acceptance.md).
