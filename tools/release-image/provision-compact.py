@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Provision a signature-free removable KiddOS card or a marked virtual disk."""
+"""Provision a verified removable KiddOS card or marked virtual disk."""
 
 from __future__ import annotations
 

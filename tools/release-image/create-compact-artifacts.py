@@ -271,6 +271,9 @@ def build(source: Path, release_manifest: Path, runtime_inventory: Path,
         os_validation = verify_os_core(core_raw, source, release_data, scratch.path)
         games_validation = verify_games(games_raw, runtime_inventory)
         runtime_data = json.loads(Path(runtime_inventory).read_text(encoding="utf-8"))
+        builder_commit = subprocess.check_output(
+            ["git", "-C", ROOT, "rev-parse", "HEAD"], text=True
+        ).strip()
         log.append(f"compact OS checks passed: {os_validation}")
         log.append(f"GAMES checks passed: {games_validation}")
 
@@ -290,6 +293,9 @@ def build(source: Path, release_manifest: Path, runtime_inventory: Path,
             "status": "host-virtual-validation-candidate; physical-acceptance-pending",
             "source_commit": release_data["commit"],
             "source_image_sha256": SOURCE_IMAGE_SHA256,
+            "builder_commit": builder_commit,
+            "builder_script_sha256": digest(Path(__file__).resolve()),
+            "provisioner_script_sha256": digest(Path(__file__).resolve().with_name("provision-compact.py")),
             "components": {"compact_os": core_artifact, "games_template": games_artifact},
             "geometry": {
                 "sector_bytes": SECTOR, "mbr_disk_identifier": DISK_ID,
