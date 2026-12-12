@@ -81,6 +81,7 @@ RETROARCH_HOTKEY_ACTIONS = (
     "volume_down", "volume_up",
 )
 INTERMEDIATE_DEVELOPMENT_IMAGE_NAME = "kiddos-intermediate-development-2026-12-09.img"
+CHRISTMAS_RELEASE_IMAGE_NAME = "kiddos-christmas-release-2026-12-11.img"
 DISK_ID = 0xC2D0771B
 
 EXPECTED = {
@@ -88,10 +89,10 @@ EXPECTED = {
     "kernel": "3d93a7e8a2bd3e5b5a378ec8e0fcb841a85e9af1f95f62307bf41dc6629329be",
     "aircrack": "2c151d52a9cf120653cdd04e58cacaa497f5ce0c12cda22714771f4948d136cf",
     "dtb": "72a9e2edb56ddf5f1fb9d96c67278597683b1a5944fbdfa9462f0c3cfd1bd782",
-    "ui": "e88c5b7ea09c1e0d5510163e3fc68738ec13aaaefa010ec133bdc7dc4cacddd5",
+    "ui": "ae9a0eefce8cec506f4ddb52de13d888ab4587cf3308b667fd0f9c073eea5be1",
     "hardware": "b7798907ca044ea1cad9e130900a4dc0ccd0524729adfc4de2435eb5e24f8c24",
 }
-EXPECTED_DEVICE_TREE = "cd0ce81cb539a7cc00df328422b2b2ce64002e2d"
+EXPECTED_DEVICE_TREE = "7a01e72f7f87d2db9052c5cd3a7336645b4813f1"
 AIRCRACK_VERSION = "v5.3.9_28540.20180627"
 AIRCRACK_SRCVERSION = "533BB7E5866E52F63B9ACCB"
 KERNEL_RELEASE = "4.4.189"
@@ -1951,7 +1952,7 @@ def write_manifest(out: Path, image: Path, compressed: Path,
     }
     lines = [
         ("product=KiddOS-intermediate-development 2026-12-09"
-         if development_intermediate else "product=KiddOS-owned-boot 2026-12-07"),
+         if development_intermediate else "product=KiddOS Christmas release 2026-12-11"),
         f"image_variant={'intermediate-development' if development_intermediate else 'release'}",
         f"branch={branch}",
         f"commit={source_commit}",
@@ -2143,7 +2144,7 @@ def build(output_arg: Path, *, development_intermediate: bool = False) -> None:
                     kernel = build_dir / "KERNEL.kiddos"
                     image = out / (
                         INTERMEDIATE_DEVELOPMENT_IMAGE_NAME
-                        if development_intermediate else "kiddos-owned-boot-2026-12-07.img"
+                        if development_intermediate else CHRISTMAS_RELEASE_IMAGE_NAME
                     )
                     compressed_image = Path(str(image) + ".gz")
                     games_template = out / "GAMES.template.exfat"
