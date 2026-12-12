@@ -20,6 +20,7 @@ struct MusicTransportLayout {
     static constexpr int progressY = 614;
     static constexpr int progressHeight = 8;
     static constexpr int elapsedY = 627;
+    static constexpr int storySeekHintY = 622;
     static constexpr int centerY = 670;
     static constexpr int buttonSize = 42;
     static constexpr int glyphY = 695;

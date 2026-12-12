@@ -31,6 +31,13 @@ int main() {
     assert(KiddosUI::MusicTransportLayout::glyphY >=
         KiddosUI::MusicTransportLayout::centerY +
             KiddosUI::MusicTransportLayout::buttonSize / 2);
+    assert(KiddosUI::MusicTransportLayout::storySeekHintY >=
+        KiddosUI::MusicTransportLayout::progressY +
+            KiddosUI::MusicTransportLayout::progressHeight);
+    assert(KiddosUI::MusicTransportLayout::storySeekHintY +
+        KiddosUI::MusicTransportLayout::textLineHeight + 5 <=
+        KiddosUI::MusicTransportLayout::centerY -
+            KiddosUI::MusicTransportLayout::buttonSize / 2);
     const KiddosUI::TextRegion title{
         KiddosUI::MusicTransportLayout::titleX,
         KiddosUI::MusicTransportLayout::titleY,

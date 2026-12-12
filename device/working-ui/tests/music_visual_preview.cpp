@@ -223,6 +223,16 @@ int main(int argc, char** argv) {
     const std::string controlsPath = std::string(argv[2]) + "/phase45a-transport-icons.png";
     save(renderer, surface, controlsPath);
 
+    Text storySeekHint = makePreviewText(renderer, footer,
+        "D-PAD 15s BACK / FORWARD", palette.muted);
+    drawPreviewTextAt(renderer, storySeekHint,
+        360 - storySeekHint.w / 2,
+        KiddosUI::MusicTransportLayout::storySeekHintY);
+    const std::string storyControlsPath =
+        std::string(argv[2]) + "/phase45a-story-transport-icons.png";
+    save(renderer, surface, storyControlsPath);
+    if (storySeekHint.texture) SDL_DestroyTexture(storySeekHint.texture);
+
     for (int i = 0; i < 5; ++i) {
         if (covers[static_cast<std::size_t>(i)])
             SDL_DestroyTexture(covers[static_cast<std::size_t>(i)]);
@@ -233,6 +243,7 @@ int main(int argc, char** argv) {
     TTF_CloseFont(heading); TTF_CloseFont(titleFont); TTF_CloseFont(footer);
     SDL_DestroyRenderer(renderer); SDL_FreeSurface(surface);
     IMG_Quit(); TTF_Quit(); SDL_Quit();
-    std::printf("Rendered %s and %s\n", listPath.c_str(), controlsPath.c_str());
+    std::printf("Rendered %s, %s, and %s\n", listPath.c_str(),
+        controlsPath.c_str(), storyControlsPath.c_str());
     return 0;
 }

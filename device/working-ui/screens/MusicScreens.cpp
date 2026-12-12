@@ -292,7 +292,8 @@ void drawNowPlaying(UI& ui) {
     if (ui.musicStoryMode) {
         Text seekHint = makeText(r, ui.footerFont,
             "D-PAD 15s BACK / FORWARD", ui.palette.muted);
-        drawText(r, seekHint, 360, 650);
+        drawText(r, seekHint, 360,
+                 KiddosUI::MusicTransportLayout::storySeekHintY);
         destroyText(seekHint);
     }
     drawHardwareNotice(ui);
