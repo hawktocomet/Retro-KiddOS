@@ -19,6 +19,14 @@ struct GameViewport {
 struct GameplayViewportResolution {
     GameViewport viewport;
     bool preserveAspectRatio = false;
+    // Arcade cores report each title's display geometry at runtime. In Fit
+    // mode the launcher must use RetroArch's Core Provided aspect ratio
+    // instead of imposing one global Arcade orientation.
+    bool coreProvidedAspectRatio = false;
+    // Arcade bezel openings have a fixed viewport ratio while arcade titles
+    // can report different native ratios. This pass fits OriginalAspect
+    // inside that viewport before the selected screen effect is applied.
+    bool aspectFitShader = false;
     bool bezelApplied = false;
     std::string bezelAssetName;
     std::string bezelSourceAssetName;

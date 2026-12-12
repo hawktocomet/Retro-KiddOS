@@ -188,7 +188,7 @@ int main() {
           "Movies scaling persists independently from TV Shows");
 
     check(parent.openGameDisplaySettings(),
-          "arcade orientation uses the existing per-platform visual settings screen");
+          "Arcade display settings use the existing per-platform editor");
     parent.moveGameDisplayPlatform(8);
     check(parent.selectedGameDisplayPlatform() &&
           parent.selectedGameDisplayPlatform()->id == "arcade" &&
@@ -198,28 +198,30 @@ int main() {
     parent.moveGameDisplaySelection(1);
     check(parent.gameDisplaySettingSelection() == 2,
           "Arcade scaling is initially available before bezel mode");
+    parent.moveGameDisplaySelection(1);
+    check(parent.gameDisplaySettingSelection() == 2,
+          "Arcade has no fourth orientation setting");
+    check(parent.adjustGameDisplaySetting(1) &&
+          parent.gameDisplayProfile().screenScaling ==
+              KiddosDisplay::Scaling::Fit,
+          "Arcade retains Fit as its saved scaling preference");
     parent.moveGameDisplaySelection(-2);
     check(parent.gameDisplaySettingSelection() == 0 &&
           parent.adjustGameDisplaySetting(1),
           "Arcade bezel can be enabled without changing saved scaling");
     parent.moveGameDisplaySelection(1);
     parent.moveGameDisplaySelection(1);
-    check(parent.gameDisplaySettingSelection() == 3 &&
-          parent.gameDisplayProfile().arcadeOrientation ==
-              KiddosGames::ArcadeOrientation::Horizontal,
-          "bezel mode skips scaling and exposes horizontal/vertical orientation");
-    check(parent.adjustGameDisplaySetting(1) &&
-          parent.gameDisplayProfile().arcadeOrientation ==
-              KiddosGames::ArcadeOrientation::Vertical,
-          "vertical arcade orientation persists independently from scaling");
+    check(parent.gameDisplaySettingSelection() == 1,
+          "bezel mode skips scaling and exposes no orientation selector");
     check(parent.backGameDisplayLevel() &&
           parent.openGameDisplaySettings(),
-          "arcade orientation remains saved after leaving its editor");
+          "Arcade display settings remain saved after leaving the editor");
     parent.moveGameDisplayPlatform(8);
     check(parent.selectGameDisplayPlatform() &&
-          parent.gameDisplayProfile().arcadeOrientation ==
-              KiddosGames::ArcadeOrientation::Vertical,
-          "reopening the Arcade profile restores its selected orientation");
+          parent.gameDisplayProfile().bezelEnabled &&
+          parent.gameDisplayProfile().screenScaling ==
+              KiddosDisplay::Scaling::Fit,
+          "reopening Arcade restores its bezel and saved Fit preference");
 
     fs::remove_all(root);
     return failures == 0 ? 0 : 1;

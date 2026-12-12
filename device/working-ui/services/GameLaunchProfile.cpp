@@ -90,6 +90,8 @@ std::string buildRuntimeProfileConfig(
         ? viewport->viewport : fallbackViewport;
     const bool preserveAspectRatio = resolvedViewport &&
         viewport->preserveAspectRatio;
+    const bool coreProvidedAspectRatio = resolvedViewport &&
+        viewport->coreProvidedAspectRatio && preserveAspectRatio;
     std::istringstream input(baseProfile);
     std::ostringstream output;
     std::string line;
@@ -115,7 +117,12 @@ std::string buildRuntimeProfileConfig(
            << escapeConfig(joypadAutoconfigDir) << "\"\n";
 
     std::string viewportAspectRatio;
-    if (preserveAspectRatio) {
+    if (coreProvidedAspectRatio) {
+        // Core Provided (index 22 on the installed RetroArch 1.20) reads the
+        // ratio reported by the loaded libretro core. The numeric Config
+        // ratio is ignored in this mode, but keep a valid value in the file.
+        viewportAspectRatio = "1.000000";
+    } else if (preserveAspectRatio) {
         // The shared resolver gives both launch and preview the exact final
         // viewport. Its ratio preserves the selected platform's proportions.
         std::ostringstream ratio;
@@ -136,18 +143,21 @@ std::string buildRuntimeProfileConfig(
            << "input_overlay_hide_in_menu = \"true\"\n"
            << "input_overlay_show_inputs = \"false\"\n"
            << "video_shader_enable = \""
-           << (display.effect == GameScreenEffect::Clean ? "false" : "true")
+           << (display.effect == GameScreenEffect::Clean &&
+                       !(resolvedViewport && viewport->aspectFitShader)
+                   ? "false" : "true")
            << "\"\n"
            << "video_scale_integer = \""
            << "false\"\n"
            << "video_force_aspect = \""
            << (preserveAspectRatio ? "true" : "false") << "\"\n"
-           << "video_aspect_ratio_auto = \"false\"\n"
+           << "video_aspect_ratio_auto = \""
+           << (coreProvidedAspectRatio ? "true" : "false") << "\"\n"
            << "video_aspect_ratio = \""
            << (preserveAspectRatio ? viewportAspectRatio : "1.000000")
            << "\"\n"
            << "aspect_ratio_index = \""
-           << "23\"\n"
+           << (coreProvidedAspectRatio ? "22" : "23") << "\"\n"
            << "custom_viewport_x = \""
            << activeViewport.x << "\"\n"
            << "custom_viewport_y = \""
@@ -159,8 +169,10 @@ std::string buildRuntimeProfileConfig(
     if (resolvedViewport) {
         // Blue's RetroArch 1.20 GL driver needs a 1.0 viewport anchor to
         // render catalog-defined viewports at their exact physical position.
-        output << "video_viewport_bias_x = \"1.000000\"\n"
-               << "video_viewport_bias_y = \"1.000000\"\n";
+        const char* viewportBias = coreProvidedAspectRatio
+            ? "0.500000" : "1.000000";
+        output << "video_viewport_bias_x = \"" << viewportBias << "\"\n"
+               << "video_viewport_bias_y = \"" << viewportBias << "\"\n";
     }
     if (!coreOptionsPath.empty())
         output << "global_core_options = \"true\"\n"

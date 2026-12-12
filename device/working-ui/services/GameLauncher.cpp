@@ -8,6 +8,7 @@
 #include "GameAssistanceStore.hpp"
 #include "GameDisplayProfileStore.hpp"
 #include "GameLaunchProfile.hpp"
+#include "ArcadeAspectFitShader.hpp"
 #include "RetroArchJoypadAutoconfig.hpp"
 #include "RetroArchLaunchArguments.hpp"
 #include "../ui/SelectHoldOverlay.hpp"
@@ -24,6 +25,7 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <string>
+#include <utility>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -308,7 +310,8 @@ bool createRuntimeProfile(const std::string& baseProfile,
                           std::string& overlayConfigPath,
                           std::string& overlayAssetsDirectory,
                           std::string& joypadAutoconfigDir,
-                          bool& selectHoldOverlayReady) {
+                          bool& selectHoldOverlayReady,
+                          std::string& shaderPath) {
     KiddosGames::GameDisplayProfile effectiveDisplay = display;
     std::ifstream input(baseProfile);
     if (!input) return false;
@@ -368,6 +371,22 @@ bool createRuntimeProfile(const std::string& baseProfile,
                     theme.name))
                 return false;
             bezelPath.clear();
+        }
+    }
+    if (viewport.aspectFitShader) {
+        std::string fittedShaderPath;
+        if (!KiddosGames::writeArcadeAspectFitShaderPreset(
+                overlayDirectory, shaderPath, fittedShaderPath)) {
+            std::fprintf(stderr,
+                "KiddOS: Arcade aspect-fit shader could not be prepared; continuing with native core aspect and no bezel\n");
+            effectiveDisplay.bezelEnabled = false;
+            if (!KiddosGames::resolveGameplayViewport(
+                    platform, effectiveDisplay, viewport, 720, 720,
+                    theme.name))
+                return false;
+            bezelPath.clear();
+        } else {
+            shaderPath = std::move(fittedShaderPath);
         }
     }
     std::array<std::string, KiddosUI::kSelectHoldOverlayFrameCount> pages{};
@@ -547,7 +566,7 @@ bool launchGame(const Game& game,
                               game.platform, theme, runtimeProfile,
                               coreOptionsPath, overlayConfigPath,
                               overlayAssetsDirectory, joypadAutoconfigDir,
-                              selectHoldOverlayReady)) {
+                              selectHoldOverlayReady, shaderPath)) {
         std::error_code cleanupError;
         if (!coreOptionsPath.empty())
             std::filesystem::remove(coreOptionsPath, cleanupError);

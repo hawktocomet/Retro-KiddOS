@@ -55,12 +55,8 @@ bool parsePalette(const std::string& value, GameBoyPalette& result) {
     return true;
 }
 
-bool parseArcadeOrientation(const std::string& value,
-                           ArcadeOrientation& result) {
-    if (value == "horizontal") result = ArcadeOrientation::Horizontal;
-    else if (value == "vertical") result = ArcadeOrientation::Vertical;
-    else return false;
-    return true;
+bool validLegacyArcadeOrientation(const std::string& value) {
+    return value == "horizontal" || value == "vertical";
 }
 
 bool validProfile(const std::string& platform,
@@ -75,9 +71,7 @@ bool validProfile(const std::string& platform,
          profile.screenScaling == KiddosDisplay::Scaling::Stretch) &&
         (profile.gameBoyPalette == GameBoyPalette::GbcColorized ||
          profile.gameBoyPalette == GameBoyPalette::ClassicGreen ||
-         profile.gameBoyPalette == GameBoyPalette::Grayscale) &&
-        (profile.arcadeOrientation == ArcadeOrientation::Horizontal ||
-         profile.arcadeOrientation == ArcadeOrientation::Vertical);
+         profile.gameBoyPalette == GameBoyPalette::Grayscale);
 }
 
 bool loadProfiles(const std::filesystem::path& path, Profiles& output) {
@@ -124,8 +118,7 @@ bool loadProfiles(const std::filesystem::path& path, Profiles& output) {
         }
         if (hasArcadeOrientation &&
             (!(input >> std::quoted(orientation)) ||
-             !parseArcadeOrientation(orientation,
-                                    profile.arcadeOrientation))) {
+             !validLegacyArcadeOrientation(orientation))) {
             ok = false;
             break;
         }
@@ -197,9 +190,11 @@ bool saveProfiles(const std::filesystem::path& path,
                         profile.screenScaling)) << ' '
                  << std::quoted(GameDisplayProfileStore::paletteName(
                         profile.gameBoyPalette)) << ' '
-                 << std::quoted(GameDisplayProfileStore::
-                        arcadeOrientationName(profile.arcadeOrientation))
-                 << '\n';
+                 // Keep the V2 record shape so the previous rollback
+                 // executable can continue to read this file. Orientation
+                 // is no longer a preference; all Arcade artwork uses the
+                 // accepted horizontal bezel.
+                 << std::quoted("horizontal") << '\n';
     }
 
     const std::string temporary = path.string() + ".tmp." +
@@ -286,15 +281,6 @@ const char* GameDisplayProfileStore::paletteName(GameBoyPalette value) {
     return "gbc";
 }
 
-const char* GameDisplayProfileStore::arcadeOrientationName(
-    ArcadeOrientation value) {
-    switch (value) {
-        case ArcadeOrientation::Horizontal: return "horizontal";
-        case ArcadeOrientation::Vertical: return "vertical";
-    }
-    return "horizontal";
-}
-
 const char* GameDisplayProfileStore::shaderPath(GameScreenEffect value) {
     switch (value) {
         case GameScreenEffect::Clean: return "";
@@ -379,7 +365,7 @@ bool GameDisplayProfileStore::profileForPlatform(
     return true;
 }
 
-bool GameDisplayProfileStore::migrateLegacyScalingPreferences() const {
+bool GameDisplayProfileStore::migrateLegacyPreferences() const {
     std::error_code error;
     if (!std::filesystem::exists(path_, error)) return !error;
 
@@ -391,11 +377,16 @@ bool GameDisplayProfileStore::migrateLegacyScalingPreferences() const {
     std::string contents((std::istreambuf_iterator<char>(input)),
                          std::istreambuf_iterator<char>());
     if (!input.eof() && input.fail()) return false;
-    if (contents.find("\"integer\"") == std::string::npos) return true;
+    const bool hasIntegerScaling =
+        contents.find("\"integer\"") != std::string::npos;
+    const bool hasVerticalArcadePreference =
+        contents.find("\"vertical\"") != std::string::npos;
+    if (!hasIntegerScaling && !hasVerticalArcadePreference) return true;
 
-    // parseScaling maps the obsolete integer token to Fit. Rewriting
-    // the complete profile atomically preserves bezel, effects, palettes and
-    // arcade orientation while removing the obsolete value.
+    // parseScaling maps the obsolete integer token to Fit. The V2 parser
+    // ignores the old orientation value and saveProfiles writes the accepted
+    // horizontal token. Rewriting atomically preserves bezel, effects,
+    // palettes, and scaling preferences unrelated to these migrations.
     return saveProfiles(path_, profiles);
 }
 

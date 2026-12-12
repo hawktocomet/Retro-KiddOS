@@ -21,14 +21,12 @@ enum class GameScreenEffect {
 };
 
 enum class GameBoyPalette { GbcColorized, ClassicGreen, Grayscale };
-enum class ArcadeOrientation { Horizontal, Vertical };
 
 struct GameDisplayProfile {
     bool bezelEnabled = false;
     GameScreenEffect effect = GameScreenEffect::LcdGrid;
     KiddosDisplay::Scaling screenScaling = KiddosDisplay::Scaling::Stretch;
     GameBoyPalette gameBoyPalette = GameBoyPalette::GbcColorized;
-    ArcadeOrientation arcadeOrientation = ArcadeOrientation::Horizontal;
 };
 
 struct GameDisplayPlatform {
@@ -48,7 +46,6 @@ public:
     static const char* effectName(GameScreenEffect value);
     static const char* scalingName(KiddosDisplay::Scaling value);
     static const char* paletteName(GameBoyPalette value);
-    static const char* arcadeOrientationName(ArcadeOrientation value);
     static const char* shaderPath(GameScreenEffect value);
     static std::string gameBoyCoreOptions(GameBoyPalette value);
     static std::string overrideGameBoyCoreOptions(
@@ -56,7 +53,7 @@ public:
 
     bool profileForPlatform(const std::string& platform,
                             GameDisplayProfile& profile) const;
-    bool migrateLegacyScalingPreferences() const;
+    bool migrateLegacyPreferences() const;
     bool setProfileForPlatform(const std::string& platform,
                                const GameDisplayProfile& profile) const;
 

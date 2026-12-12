@@ -64,7 +64,10 @@ Do not treat these as Christmas release blockers or start their implementation
 tonight:
 
 - Desktop Media Manager development.
-- Independent reproducible factory image development.
+- Independent factory image infrastructure development. A one-time Christmas
+  release image and compact package are being produced with the existing,
+  pinned build and provisioning tools under the owner's explicit
+  authorization; this does not start a new factory-image program.
 - Kernel, DTB, wireless driver, and permanent wireless power-management work.
 - Multiplayer.
 - Additional platform support.
@@ -83,8 +86,10 @@ factory research without extending it during Christmas stabilization.
 - Use only the validated persistent runtime update path for a necessary Blue
   component correction. Confirm the current file hash, retain rollback, verify
   the installed hash, runtime integrity, services, storage, Wi-Fi, and SSH.
-- Do not reboot Blue, build an image, create candidate-v4, write an SD card, or
-  alter Purple or Green without separate owner authorization.
+- Blue remains read-only. The owner has explicitly authorized one fresh,
+  content-free Christmas image build and provisioning of the identified
+  permanent 32 GB card only after full host validation. No other card write,
+  reboot, candidate-v4, or change to Purple or Green is authorized.
 - Do not bypass immutable runtime protection. If a component is outside the
   authorized update scope, record the dependency and leave it unchanged.
 - Keep at least 15 GiB free on the host. Do not copy private ROMs or media into
@@ -98,8 +103,9 @@ factory research without extending it during Christmas stabilization.
 
 Only the following physical checks remain outstanding:
 
-1. Exercise representative gameplay on every supported platform, including
-   vertical Arcade orientation.
+1. Exercise representative gameplay on every supported platform. Do not
+   repeat the physically accepted Arcade Fit/Stretch and bezel alignment
+   checks absent a regression.
 2. Complete full-length movie and full TV episode playback endurance checks.
 3. Verify cold boot, audio and preference persistence, and normal wireless
    reconnect.
@@ -108,3 +114,5 @@ Only the following physical checks remain outstanding:
 
 The consolidated procedure and automated/physical evidence boundaries are in
 [`2026-12-11-christmas-release-stabilization.md`](overnight/2026-12-11-christmas-release-stabilization.md).
+The physically accepted Arcade presentation simplification is recorded in
+[`2026-12-11-arcade-presentation-simplification.md`](overnight/2026-12-11-arcade-presentation-simplification.md).

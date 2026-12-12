@@ -77,7 +77,7 @@ constexpr HeaderHints headerHints(HeaderContext context) {
         case HeaderContext::ForgetWifi:
             return {moveHint, selectHint};
         case HeaderContext::NowPlaying:
-            return {{HeaderHintIcon::SelectHold, "HOLD TO EXIT"},
+            return {{HeaderHintIcon::SelectHold, "HOLD EXIT"},
                     {HeaderHintIcon::Pocket, "Pocket Mode"}};
         default:
             return {moveHint, selectHint};

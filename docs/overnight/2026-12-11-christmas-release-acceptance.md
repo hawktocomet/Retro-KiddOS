@@ -8,21 +8,19 @@ Automated evidence does not substitute for those checks.
 ## Physical tests still required
 
 1. **Platform coverage:** representative short gameplay and controls on GB,
-   GBC, GBA, NES, SNES, Genesis/Mega Drive, NGP, NGPC, and horizontal Arcade;
-   include the existing Save/Resume and Select-hold behavior without repeating
-   previously accepted checks unless a regression appears.
-2. **Vertical Arcade:** launch a verified vertical set and confirm orientation,
-   Fit/Stretch, bezel viewport, controls, and safe return to Home.
-3. **Media endurance:** complete one full-length movie and one unaltered full
+   GBC, GBA, NES, SNES, Genesis/Mega Drive, NGP, NGPC, and Arcade; include
+   Save/Resume and Select-hold behavior without repeating accepted checks
+   unless a regression appears.
+2. **Media endurance:** complete one full-length movie and one unaltered full
    TV episode through KiddOS, confirming audio, resume/progress, and no thermal,
    decoder, or storage failure.
-4. **Cold boot and persistence:** perform normal shutdown and cold boot; check
+3. **Cold boot and persistence:** perform normal shutdown and cold boot; check
    Home, saved audio/brightness/theme/Wi-Fi preferences, game progress and
    media checkpoints, storage mount/health, and safe shutdown.
-5. **Wireless:** confirm normal Wi-Fi reconnect after cold boot. Gameplay-time
+4. **Wireless:** confirm normal Wi-Fi reconnect after cold boot. Gameplay-time
    wireless drops correlated with display teardown remain a known hardware
    issue; the permanent kernel-level correction is deferred.
-6. **Independent device qualification:** prepare and qualify Blue and Purple
+5. **Independent device qualification:** prepare and qualify Blue and Purple
    separately with their own selected content, settings, credentials, saves,
    and progress. Do not treat Blue's test library or one device's acceptance
    as proof for Purple.
@@ -81,6 +79,11 @@ the Select-hold exception), Movie, and TV playback. Music Pocket Mode passed
 all eight checks; Blue's 50-game box art passed. Game Assistance is also
 accepted as recorded above. These checks are separate from the remaining
 platform and endurance qualification.
+
+The owner also physically accepted the Arcade presentation simplification on
+Blue at runtime generation `20261211-163639-195078`: portrait and landscape
+Fit within the horizontal bezel opening, Stretch, and saved scaling preference
+restoration. Do not repeat these checks absent a regression.
 
 ## Evidence boundary
 

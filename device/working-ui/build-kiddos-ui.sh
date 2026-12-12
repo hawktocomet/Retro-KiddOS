@@ -62,6 +62,7 @@ build_kiddos() {
         "$SCRIPT_DIR/services/GameDisplayProfileStore.cpp"
         "$SCRIPT_DIR/services/MediaDisplayProfileStore.cpp"
         "$SCRIPT_DIR/services/GameplayViewportResolver.cpp"
+        "$SCRIPT_DIR/services/ArcadeAspectFitShader.cpp"
         "$SCRIPT_DIR/services/GameLaunchProfile.cpp"
         "$SCRIPT_DIR/services/BatteryService.cpp"
         "$SCRIPT_DIR/services/DeviceInfoService.cpp"

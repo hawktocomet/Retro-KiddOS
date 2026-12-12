@@ -528,22 +528,15 @@ void drawParentSystemVisualStyles(
             KiddosGames::GameDisplayProfileStore::supportsGameBoyPalette(
                 platform->id)
                 ? paletteLabels[static_cast<int>(profile.gameBoyPalette)]
-                : platform->id == "arcade"
-                    ? (profile.arcadeOrientation ==
-                            KiddosGames::ArcadeOrientation::Vertical
-                        ? "Vertical" : "Horizontal")
-                    : ""
+                : ""
         };
         const bool supportsPalette =
             KiddosGames::GameDisplayProfileStore::supportsGameBoyPalette(
                 platform->id);
-        const bool supportsArcadeOrientation = platform->id == "arcade";
-        const int rowCount = supportsPalette || supportsArcadeOrientation
-            ? 4 : 3;
+        const int rowCount = supportsPalette ? 4 : 3;
         const char* labels[] = {
             "BEZEL", "SCREEN EFFECT", "SCREEN SCALING",
-            supportsArcadeOrientation ? "ARCADE ORIENTATION" :
-                                        "GAME BOY PALETTE"
+            "GAME BOY PALETTE"
         };
         for (int row = 0; row < rowCount; ++row) {
             const int y = 184 + row * 82;
@@ -588,6 +581,20 @@ void drawParentSystemVisualStyles(
         if (!previewViewportValid)
             drawTextAt(r, ui.footerFont, "VIEWPORT UNAVAILABLE",
                 430, 338, ui.palette.warning);
+        SDL_Rect gameplayPreviewViewport = viewport;
+        const bool portraitArcadeFit =
+            platform->id == "arcade" && profile.bezelEnabled &&
+            profile.screenScaling == KiddosDisplay::Scaling::Fit;
+        if (portraitArcadeFit) {
+            const auto portrait = KiddosDisplay::resolveScaling(
+                KiddosDisplay::Scaling::Fit, 3.0 / 4.0,
+                viewport.w, viewport.h);
+            gameplayPreviewViewport = {
+                viewport.x + portrait.x, viewport.y + portrait.y,
+                portrait.width, portrait.height};
+            SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
+            SDL_RenderFillRect(r, &viewport);
+        }
         SDL_Color sceneSky{22, 39, 54, 255};
         SDL_Color sceneSun{255, 202, 77, 255};
         SDL_Color sceneBack{73, 173, 116, 255};
@@ -614,22 +621,27 @@ void drawParentSystemVisualStyles(
             }
         }
         SDL_SetRenderDrawColor(r, sceneSky.r, sceneSky.g, sceneSky.b, 255);
-        SDL_RenderFillRect(r, &viewport);
+        SDL_RenderFillRect(r, &gameplayPreviewViewport);
 
-        const SDL_Rect sun{viewport.x + viewport.w * 3 / 4,
-            viewport.y + viewport.h / 7,
-            std::max(5, viewport.w / 14),
-            std::max(5, viewport.h / 12)};
+        const SDL_Rect sun{gameplayPreviewViewport.x +
+                gameplayPreviewViewport.w * 3 / 4,
+            gameplayPreviewViewport.y + gameplayPreviewViewport.h / 7,
+            std::max(5, gameplayPreviewViewport.w / 14),
+            std::max(5, gameplayPreviewViewport.h / 12)};
         SDL_SetRenderDrawColor(r, sceneSun.r, sceneSun.g, sceneSun.b, 255);
         SDL_RenderFillRect(r, &sun);
-        const SDL_Rect hillA{viewport.x + viewport.w / 10,
-            viewport.y + viewport.h * 3 / 5,
-            viewport.w * 4 / 5, viewport.h / 3};
+        const SDL_Rect hillA{gameplayPreviewViewport.x +
+                gameplayPreviewViewport.w / 10,
+            gameplayPreviewViewport.y + gameplayPreviewViewport.h * 3 / 5,
+            gameplayPreviewViewport.w * 4 / 5,
+            gameplayPreviewViewport.h / 3};
         SDL_SetRenderDrawColor(r, sceneBack.r, sceneBack.g, sceneBack.b, 255);
         SDL_RenderFillRect(r, &hillA);
-        const SDL_Rect hillB{viewport.x + viewport.w / 2,
-            viewport.y + viewport.h * 2 / 3,
-            viewport.w / 2, viewport.h / 4};
+        const SDL_Rect hillB{gameplayPreviewViewport.x +
+                gameplayPreviewViewport.w / 2,
+            gameplayPreviewViewport.y + gameplayPreviewViewport.h * 2 / 3,
+            gameplayPreviewViewport.w / 2,
+            gameplayPreviewViewport.h / 4};
         SDL_SetRenderDrawColor(r, sceneFront.r, sceneFront.g, sceneFront.b, 255);
         SDL_RenderFillRect(r, &hillB);
 
@@ -637,7 +649,7 @@ void drawParentSystemVisualStyles(
             SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
             SDL_SetRenderDrawColor(r, ui.palette.background.r,
                 ui.palette.background.g, ui.palette.background.b, 46);
-            SDL_RenderFillRect(r, &viewport);
+            SDL_RenderFillRect(r, &gameplayPreviewViewport);
         } else if (profile.effect == KiddosGames::GameScreenEffect::LcdGrid ||
                    profile.effect == KiddosGames::GameScreenEffect::Scanlines ||
                    profile.effect == KiddosGames::GameScreenEffect::LightweightCrt) {
@@ -647,13 +659,19 @@ void drawParentSystemVisualStyles(
                     ? 48 : 58);
             const int step = profile.effect ==
                     KiddosGames::GameScreenEffect::LightweightCrt ? 4 : 5;
-            for (int y = viewport.y + 2; y < viewport.y + viewport.h; y += step)
-                SDL_RenderDrawLine(r, viewport.x, y,
-                                   viewport.x + viewport.w - 1, y);
+            for (int y = gameplayPreviewViewport.y + 2;
+                 y < gameplayPreviewViewport.y + gameplayPreviewViewport.h;
+                 y += step)
+                SDL_RenderDrawLine(r, gameplayPreviewViewport.x, y,
+                    gameplayPreviewViewport.x +
+                        gameplayPreviewViewport.w - 1, y);
             if (profile.effect == KiddosGames::GameScreenEffect::LcdGrid) {
-                for (int x = viewport.x + 2; x < viewport.x + viewport.w; x += 5)
-                    SDL_RenderDrawLine(r, x, viewport.y,
-                                       x, viewport.y + viewport.h - 1);
+                for (int x = gameplayPreviewViewport.x + 2;
+                     x < gameplayPreviewViewport.x +
+                            gameplayPreviewViewport.w; x += 5)
+                    SDL_RenderDrawLine(r, x, gameplayPreviewViewport.y,
+                        x, gameplayPreviewViewport.y +
+                            gameplayPreviewViewport.h - 1);
             }
         }
         SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
@@ -687,10 +705,9 @@ void drawParentSystemVisualStyles(
         drawTextAt(r, ui.footerFont, effectName, 408, 504,
                    ui.palette.accent);
         const char* bezelFitLabel = platform->id == "arcade"
-            ? (profile.arcadeOrientation ==
-                    KiddosGames::ArcadeOrientation::Vertical
-                ? "Manifest vertical viewport"
-                : "Manifest horizontal viewport")
+            ? (profile.screenScaling == KiddosDisplay::Scaling::Fit
+                ? "Fit; native shape centered in opening"
+                : "Stretch; fills bezel opening")
             : "Manifest viewport";
         drawTextAt(r, ui.footerFont,
             previewResolution.bezelApplied ? bezelFitLabel

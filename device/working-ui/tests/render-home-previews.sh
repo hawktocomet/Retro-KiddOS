@@ -78,7 +78,6 @@ for screen in home games movies tv-shows music now-playing start-menu \
               game-visual-scanlines game-visual-lightweight-crt \
               game-visual-palette-gbc game-visual-palette-classic-green \
               game-visual-palette-grayscale game-visual-arcade-horizontal \
-              game-visual-arcade-vertical \
               game-visual-scaling-fit game-visual-scaling-stretch \
               movies-scaling-fit movies-scaling-stretch \
               tv-scaling-fit tv-scaling-stretch; do
@@ -92,12 +91,12 @@ for screen in home games movies tv-shows music now-playing start-menu \
         count=$((count + 1))
     done
 done
-(( count == 280 ))
+(( count == 272 ))
 sha256sum "${preview_files[@]}" > "$OUTPUT/SHA256SUMS"
 cat > "$OUTPUT/README.txt" <<EOF
 KiddOS shared header previews
 
-Two hundred eighty 720x720 previews cover thirty-five representative screens in all eight KiddOS
+Two hundred seventy-two 720x720 previews cover thirty-four representative screens in all eight KiddOS
 themes. They use the production shared header, Home renderer, system menu,
 Parent Center, Parent audio settings, Wi-Fi settings, music Now Playing
 renderer, artwork-grid renderer and KiddOS theme palettes. The four content
@@ -110,8 +109,9 @@ and separate Fit and Stretch configurations without a bezel. Movie and TV
 Parent Mode pages show both saved scaling choices with the same shared media
 scaling resolver used by MPV launch and presentation switching.
 Separate Game Boy preview sets show GBC, classic green and grayscale palettes.
-Arcade Game Visual Settings previews show both approved orientations with the
-matching viewport and bezel asset.
+Arcade Game Visual Settings previews show the accepted horizontal bezel and
+manifest viewport. Fit without a bezel delegates aspect ratio to the loaded
+RetroArch core so portrait Arcade games retain their native geometry.
 
 The Wi-Fi state is deliberately set to Off in every preview. The production
 clock uses the packaged timezone configuration and remains populated

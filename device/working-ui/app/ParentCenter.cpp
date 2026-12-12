@@ -61,7 +61,7 @@ KiddosLibrary::Category ParentCenterController::selectedCategory() const {
 bool ParentCenterController::initialize() {
     // Migrate legacy integer scaling values on a best-effort basis. A config
     // write failure must not prevent Home or Parent Mode from opening.
-    (void)gameDisplayProfileStore_.migrateLegacyScalingPreferences();
+    (void)gameDisplayProfileStore_.migrateLegacyPreferences();
     std::error_code error;
     bool slotsReady = false;
     if (std::filesystem::exists(slotsPath_, error)) {
@@ -230,7 +230,7 @@ void ParentCenterController::moveGameDisplaySelection(int delta) {
     if (!gameDisplayEditing_ || !platform || delta == 0) return;
     const bool hasExtendedSetting =
         KiddosGames::GameDisplayProfileStore::supportsGameBoyPalette(
-            platform->id) || platform->id == "arcade";
+            platform->id);
     const int last = hasExtendedSetting ? 3 : 2;
     int next = std::clamp(gameDisplaySettingSelection_ + delta, 0, last);
     if (gameDisplayProfile_.bezelEnabled && next == 2)
@@ -260,12 +260,6 @@ bool ParentCenterController::adjustGameDisplaySetting(int direction) {
                    supportsGameBoyPalette(platform->id)) {
         next.gameBoyPalette = static_cast<KiddosGames::GameBoyPalette>(step(
             static_cast<int>(next.gameBoyPalette), 3));
-    } else if (gameDisplaySettingSelection_ == 3 &&
-               platform->id == "arcade") {
-        next.arcadeOrientation =
-            next.arcadeOrientation == KiddosGames::ArcadeOrientation::Horizontal
-                ? KiddosGames::ArcadeOrientation::Vertical
-                : KiddosGames::ArcadeOrientation::Horizontal;
     } else {
         return false;
     }

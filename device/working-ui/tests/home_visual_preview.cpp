@@ -506,44 +506,29 @@ bool renderTheme(int themeIndex, const std::string& fontPath,
         const auto arcadePlatform = std::find_if(
             supportedVisualPlatforms.begin(), supportedVisualPlatforms.end(),
             [](const auto& platform) { return platform.id == "arcade"; });
-        const std::array<KiddosGames::ArcadeOrientation, 2>
-            arcadeOrientations = {
-                KiddosGames::ArcadeOrientation::Horizontal,
-                KiddosGames::ArcadeOrientation::Vertical
-            };
-        const std::array<const char*, 2> arcadeOrientationNames = {
-            "horizontal", "vertical"
-        };
         if (arcadePlatform == supportedVisualPlatforms.end()) {
             resourcesReady = false;
         } else {
             const auto arcadeIndex = static_cast<int>(
                 arcadePlatform - supportedVisualPlatforms.begin());
-            for (std::size_t index = 0;
-                 index < arcadeOrientations.size(); ++index) {
-                KiddosGames::GameDisplayProfile profile =
-                    KiddosGames::GameDisplayProfileStore::defaultsFor(
-                        "arcade");
-                profile.bezelEnabled = true;
-                profile.effect = KiddosGames::GameScreenEffect::Clean;
-                profile.screenScaling =
-                    KiddosDisplay::Scaling::Fit;
-                profile.arcadeOrientation = arcadeOrientations[index];
-                KiddosGames::GameDisplayProfileStore store(
-                    profileRoot / "game-display-profiles.conf");
-                resourcesReady = resourcesReady &&
-                    store.setProfileForPlatform("arcade", profile);
-                ParentCenterController editor("/tmp/kiddos-preview-roms",
-                                               profileRoot);
-                editor.openGameDisplaySettings();
-                editor.moveGameDisplayPlatform(arcadeIndex);
-                resourcesReady = resourcesReady &&
-                    editor.selectGameDisplayPlatform();
-                drawParentSystemVisualStyles(ui, editor);
-                resourcesReady = resourcesReady && saveNamed(
-                    std::string("game-visual-arcade-") +
-                    arcadeOrientationNames[index]);
-            }
+            KiddosGames::GameDisplayProfile profile =
+                KiddosGames::GameDisplayProfileStore::defaultsFor("arcade");
+            profile.bezelEnabled = true;
+            profile.effect = KiddosGames::GameScreenEffect::Clean;
+            profile.screenScaling = KiddosDisplay::Scaling::Fit;
+            KiddosGames::GameDisplayProfileStore store(
+                profileRoot / "game-display-profiles.conf");
+            resourcesReady = resourcesReady &&
+                store.setProfileForPlatform("arcade", profile);
+            ParentCenterController editor("/tmp/kiddos-preview-roms",
+                                           profileRoot);
+            editor.openGameDisplaySettings();
+            editor.moveGameDisplayPlatform(arcadeIndex);
+            resourcesReady = resourcesReady &&
+                editor.selectGameDisplayPlatform();
+            drawParentSystemVisualStyles(ui, editor);
+            resourcesReady = resourcesReady &&
+                saveNamed("game-visual-arcade-horizontal");
         }
 
         const KiddosUI::HeaderContext contexts[] = {
@@ -565,7 +550,19 @@ bool renderTheme(int themeIndex, const std::string& fontPath,
         for (const auto context : contexts) {
             drawSimplePanel(ui);
             drawSharedHeader(ui, context);
-            resourcesReady = resourcesReady && headerFits(ui, context);
+            const bool contextFits = headerFits(ui, context);
+            if (!contextFits) {
+                std::fprintf(stderr,
+                    "Shared-header preview validation failed for theme %d context %u: clock=%d period=%d hints=%d/%d wifi=%d battery=%d badge=%d\n",
+                    themeIndex, static_cast<unsigned>(context),
+                    ui.headerClockText.w, ui.headerClockPeriod.w,
+                    ui.headerHintLabels[0].w, ui.headerHintLabels[1].w,
+                    ui.headerWifiStateText.w,
+                    ui.headerBatteryPercentText.w,
+                    ui.homeBrandingBadgeSource
+                        ? ui.homeBrandingBadgeSource->w : 0);
+            }
+            resourcesReady = resourcesReady && contextFits;
         }
     }
     if (!resourcesReady)

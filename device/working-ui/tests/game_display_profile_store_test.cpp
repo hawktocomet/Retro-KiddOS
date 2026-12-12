@@ -89,14 +89,13 @@ int main() {
         }
     }
     assert(store.profileForPlatform("arcade", restored));
-    assert(restored.arcadeOrientation ==
-           KiddosGames::ArcadeOrientation::Horizontal);
+    assert(restored.screenScaling == KiddosDisplay::Scaling::Stretch);
     assert(store.profileForPlatform("gb", restored));
     assert(restored.bezelEnabled &&
            restored.effect == KiddosGames::GameScreenEffect::Scanlines &&
            restored.screenScaling == KiddosDisplay::Scaling::Fit &&
            restored.gameBoyPalette == KiddosGames::GameBoyPalette::Grayscale);
-    assert(store.migrateLegacyScalingPreferences());
+    assert(store.migrateLegacyPreferences());
     {
         std::ifstream migrated(path);
         const std::string contents((std::istreambuf_iterator<char>(migrated)),
@@ -114,12 +113,9 @@ int main() {
            restored.gameBoyPalette == KiddosGames::GameBoyPalette::Grayscale);
     assert(store.profileForPlatform("arcade", restored));
     restored.bezelEnabled = true;
-    restored.arcadeOrientation = KiddosGames::ArcadeOrientation::Vertical;
     assert(store.setProfileForPlatform("arcade", restored));
     assert(store.profileForPlatform("arcade", bezelFill));
-    assert(bezelFill.bezelEnabled &&
-           bezelFill.arcadeOrientation ==
-               KiddosGames::ArcadeOrientation::Vertical);
+    assert(bezelFill.bezelEnabled);
     assert(store.profileForPlatform("gb", restored));
     assert(restored.bezelEnabled &&
            restored.effect == KiddosGames::GameScreenEffect::Scanlines &&
@@ -132,8 +128,8 @@ int main() {
         assert(magic == "KIDDOS_GAME_DISPLAY_PROFILES_V2");
     }
 
-    // V2 migration also retains newer independent settings while changing
-    // only the obsolete scaling token.
+    // V2 migration converts a stored vertical Arcade preference to the
+    // fixed horizontal configuration without changing unrelated settings.
     {
         std::ofstream legacyV2(path, std::ios::trunc);
         legacyV2 << "KIDDOS_GAME_DISPLAY_PROFILES_V2\n";
@@ -150,10 +146,15 @@ int main() {
                             "\"gbc\" \"horizontal\"\n";
         }
     }
-    assert(store.migrateLegacyScalingPreferences());
     assert(store.profileForPlatform("arcade", restored));
-    assert(restored.arcadeOrientation ==
-           KiddosGames::ArcadeOrientation::Vertical);
+    assert(!restored.bezelEnabled &&
+           restored.effect == KiddosGames::GameScreenEffect::Clean &&
+           restored.screenScaling == KiddosDisplay::Scaling::Stretch);
+    assert(store.migrateLegacyPreferences());
+    assert(store.profileForPlatform("arcade", restored));
+    assert(!restored.bezelEnabled &&
+           restored.effect == KiddosGames::GameScreenEffect::Clean &&
+           restored.screenScaling == KiddosDisplay::Scaling::Stretch);
     assert(store.profileForPlatform("gb", restored));
     assert(restored.bezelEnabled &&
            restored.effect == KiddosGames::GameScreenEffect::Scanlines &&
@@ -164,7 +165,13 @@ int main() {
         const std::string contents((std::istreambuf_iterator<char>(migrated)),
                                    std::istreambuf_iterator<char>());
         assert(contents.find("\"integer\"") == std::string::npos);
-        assert(contents.find("\"vertical\"") != std::string::npos);
+        assert(contents.find("\"vertical\"") == std::string::npos);
+        assert(contents.find("platform \"arcade\" \"off\" \"clean\" "
+                             "\"fill-square\" \"gbc\" \"horizontal\"") !=
+               std::string::npos);
+        assert(contents.find("platform \"gb\" \"on\" \"scanlines\" "
+                             "\"maximum-fit\" \"grayscale\" \"horizontal\"") !=
+               std::string::npos);
     }
 
     {

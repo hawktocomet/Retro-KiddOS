@@ -9,6 +9,7 @@ int main() {
     KiddosGames::GameplayViewportResolution resolved;
     auto profile = KiddosGames::GameDisplayProfile{};
 
+    profile.bezelEnabled = false;
     profile.screenScaling = KiddosDisplay::Scaling::Fit;
     assert(KiddosGames::resolveGameplayViewport("gb", profile, resolved));
     assert(resolved.viewport.x == 0 && resolved.viewport.y == 36 &&
@@ -42,18 +43,39 @@ int main() {
         "mastersystem", profile, resolved, 720, 720, "Pink"));
     assert(resolved.bezelAssetName == "kiddos-bezel-mastersystem.png");
 
-    profile.arcadeOrientation = KiddosGames::ArcadeOrientation::Horizontal;
+    profile.bezelEnabled = false;
+    profile.screenScaling = KiddosDisplay::Scaling::Fit;
+    assert(KiddosGames::resolveGameplayViewport("arcade", profile, resolved));
+    assert(resolved.viewport.x == 0 && resolved.viewport.y == 0 &&
+           resolved.viewport.width == 720 && resolved.viewport.height == 720);
+    assert(resolved.preserveAspectRatio &&
+           resolved.coreProvidedAspectRatio && !resolved.bezelApplied);
+
+    // No global orientation is applied to Arcade Fit. RetroArch uses each
+    // loaded game's core-provided geometry, including portrait ratios.
+    profile.bezelEnabled = true;
     assert(KiddosGames::resolveGameplayViewport("arcade", profile, resolved));
     assert(resolved.viewport.x == 0 && resolved.viewport.y == 90 &&
            resolved.viewport.width == 720 && resolved.viewport.height == 540);
+    assert(resolved.bezelApplied && resolved.preserveAspectRatio &&
+           !resolved.coreProvidedAspectRatio && resolved.aspectFitShader);
     assert(resolved.bezelAssetName ==
            "kiddos-bezel-arcade-horizontal-blue.png");
-    profile.arcadeOrientation = KiddosGames::ArcadeOrientation::Vertical;
+    assert(resolved.bezelSourceAssetName ==
+           "themes/Blue/arcade-horizontal.png");
+
+    profile.screenScaling = KiddosDisplay::Scaling::Fit;
     assert(KiddosGames::resolveGameplayViewport("arcade", profile, resolved));
-    assert(resolved.viewport.x == 90 && resolved.viewport.y == 0 &&
-           resolved.viewport.width == 540 && resolved.viewport.height == 720);
-    assert(resolved.bezelAssetName ==
-           "kiddos-bezel-arcade-vertical-blue.png");
+    assert(resolved.bezelApplied && resolved.preserveAspectRatio &&
+           resolved.aspectFitShader &&
+           resolved.viewport.x == 0 && resolved.viewport.y == 90 &&
+           resolved.viewport.width == 720 && resolved.viewport.height == 540);
+    profile.screenScaling = KiddosDisplay::Scaling::Stretch;
+    assert(KiddosGames::resolveGameplayViewport("arcade", profile, resolved));
+    assert(resolved.bezelApplied && !resolved.preserveAspectRatio &&
+           !resolved.aspectFitShader &&
+           resolved.viewport.x == 0 && resolved.viewport.y == 90 &&
+           resolved.viewport.width == 720 && resolved.viewport.height == 540);
 
     assert(KiddosGames::resolveGameplayViewport(
         "gb", profile, resolved, 268, 268));
