@@ -29,10 +29,11 @@ P1_UUID = "1212-3801"
 P2_UUID = "66a1cba6-bd6c-4d85-8545-c508246ae2ee"
 P3_GUID = "2d5d765b-f0b0-4b5d-8e49-2dd77c6d5e5f"
 DISK_ID = "0xc2d0771b"
-SOURCE_IMAGE_SHA256 = "e0b4b14ad3326a9486781c597dbdf08ab7b04eee2bceaeb29edee1a5a17387af"
+FACTORY_SOURCE_COMMIT = "168510d8f1cafb6377516e14bebba615afbc6a8a"
+SOURCE_IMAGE_SHA256 = "e3268af46e859a65a13ab2ff5ee9c4f80be15aeca7a365ce6bf2866ef3ccaa36"
 KERNEL_SHA256 = "3d93a7e8a2bd3e5b5a378ec8e0fcb841a85e9af1f95f62307bf41dc6629329be"
-SYSTEM_SHA256 = "13d99894b83666a419d92d4b23e25daca9efe6f1a196d56696291d011d852222"
-GAMES_SHA256 = "f113bcc0767f90e75fb4a7ee5bdc3db8646f5ad5a4bca7a81cb038c3a0f2adb9"
+SYSTEM_SHA256 = "07373a841c47ab87a3ccab021d810cf2411a789d2fa2c78974b45aa770e89516"
+GAMES_SHA256 = "0acbbb7a93ec56d9528448bb2184e1a47e597d129b333a76d4c0e132b7e27fcb"
 CHUNK = 1024 * 1024
 MIN_MEMORY = 1024**3
 RUNTIME_DIRS = {
@@ -87,10 +88,15 @@ def validate_source(image: Path, manifest_path: Path) -> dict[str, str]:
         "kernel_sha256": KERNEL_SHA256,
         "system_squashfs_sha256": SYSTEM_SHA256,
         "games_partition_sha256": GAMES_SHA256,
+        "commit": FACTORY_SOURCE_COMMIT,
     }
     for key, value in expected.items():
         if manifest.get(key) != value:
             raise ValueError(f"Accepted source manifest has unexpected {key}")
+    if manifest.get("image_variant") != "release":
+        raise ValueError("Source image manifest is not a release build")
+    if manifest.get("personal_media_or_network_credentials") != "included:false":
+        raise ValueError("Source release manifest does not certify a content-free, credential-free image")
     if image.stat().st_size != 7_948_206_080:
         raise ValueError("Accepted source image has an unexpected size")
     actual = digest(image)
@@ -282,7 +288,7 @@ def build(source: Path, release_manifest: Path, runtime_inventory: Path,
         report = {
             "format": "KIDDOS_COMPACT_FACTORY_V1",
             "status": "host-virtual-validation-candidate; physical-acceptance-pending",
-            "source_commit": "faba14982c7dfaa7e21401961ab15bcec97c6781",
+            "source_commit": release_data["commit"],
             "source_image_sha256": SOURCE_IMAGE_SHA256,
             "components": {"compact_os": core_artifact, "games_template": games_artifact},
             "geometry": {

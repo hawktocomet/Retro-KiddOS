@@ -156,6 +156,53 @@ class CompactProvisionSafetyTests(unittest.TestCase):
                 {"tran": "usb", "rm": False, "serial": "USB123"},
             )
 
+    def test_existing_signatures_require_explicit_overwrite_authorization(self):
+        signatures = ("mmcblk0:dos", "mmcblk0p1:vfat", "mmcblk0p2:ext4")
+        with self.assertRaisesRegex(ValueError, "explicit overwrite authorization"):
+            PROVISION.validate_signature_policy(
+                signatures, allow_existing_signatures=False
+            )
+        PROVISION.validate_signature_policy(
+            signatures, allow_existing_signatures=True
+        )
+        PROVISION.validate_signature_policy((), allow_existing_signatures=False)
+
+    def test_signature_inventory_includes_parent_and_each_partition(self):
+        replies = iter(("dos\n", "vfat\n", "ext4\n", "exfat\n"))
+        inventory = {"children": [
+            {"path": "/dev/mmcblk0p1"}, {"path": "/dev/mmcblk0p2"},
+            {"path": "/dev/mmcblk0p3"},
+        ]}
+        with patch.object(PROVISION.subprocess, "run", side_effect=lambda *args, **kwargs: type(
+                "Result", (), {"returncode": 0, "stdout": next(replies)})()):
+            signatures = PROVISION.recognized_signatures(
+                Path("/dev/mmcblk0"), inventory
+            )
+        self.assertEqual(signatures, (
+            "mmcblk0:dos", "mmcblk0p1:vfat", "mmcblk0p2:ext4", "mmcblk0p3:exfat"
+        ))
+
+    def test_native_mmc_flushes_buffers_without_usb_poweroff(self):
+        with patch.object(PROVISION, "whole_disk_inventory", return_value={"tran": "mmc"}), \
+                patch.object(PROVISION.subprocess, "run") as run:
+            result = PROVISION.finish_safe_removal(Path("/dev/mmcblk0"))
+        self.assertIn("native MMC buffers flushed", result)
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[0], ["blockdev", "--flushbufs", "/dev/mmcblk0"])
+
+    def test_usb_removal_still_requires_udisks_poweroff_success(self):
+        with patch.object(PROVISION, "whole_disk_inventory", return_value={"tran": "usb"}), \
+                patch.object(PROVISION.subprocess, "run") as run:
+            result = PROVISION.finish_safe_removal(Path("/dev/sdz"))
+        self.assertEqual(result, "USB device power-off confirmed")
+        self.assertEqual(run.call_args.args[0], [
+            "udisksctl", "power-off", "--block-device", "/dev/sdz"
+        ])
+        with patch.object(PROVISION, "whole_disk_inventory", return_value={"tran": "usb"}), \
+                patch.object(PROVISION.subprocess, "run", side_effect=PROVISION.subprocess.CalledProcessError(1, "udisksctl")):
+            with self.assertRaises(PROVISION.subprocess.CalledProcessError):
+                PROVISION.finish_safe_removal(Path("/dev/sdz"))
+
     def test_internal_nvme_is_not_a_removable_target(self):
         with self.assertRaisesRegex(ValueError, "not reported as removable"):
             PROVISION.target_identity(
@@ -171,9 +218,9 @@ class CompactProvisionSafetyTests(unittest.TestCase):
 
     def test_production_target_must_be_explicit_by_id_link(self):
         with self.assertRaisesRegex(ValueError, "by-id"):
-            PROVISION.validate_signature_free_removable(Path("/dev/nvme0n1"))
+            PROVISION.validate_removable_target(Path("/dev/nvme0n1"))
         with self.assertRaisesRegex(ValueError, "by-id"):
-            PROVISION.validate_signature_free_removable(Path("/dev/sda"))
+            PROVISION.validate_removable_target(Path("/dev/sda"))
 
     def test_refreshed_partition_inventory_compares_lsblk_byte_sizes(self):
         size = PROVISION.MIN_CARD_BYTES

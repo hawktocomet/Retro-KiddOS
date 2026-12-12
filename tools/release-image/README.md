@@ -16,6 +16,23 @@ The default output is `build/factory-release/20261207-kiddos-owned-boot/`. Pass 
 
 The build is fixed-geometry and has no first-boot card expansion. It validates the assembled image, exact stock KERNEL bytes, the single `nosplash` command-line change, UUID references, full filesystem checks, EXT4 feature inventory, executable hashes, empty media catalogs, prebuilt configuration, unit ordering, systemd-time diagnostic fallback, and a complete compressed-image round trip. A successful host build does not establish physical bootability.
 
+## Compact card provisioning
+
+`create-compact-artifacts.py` accepts only the Factory image, component hashes,
+release commit, and content-free status pinned in its source. It emits a
+compact OS payload and a GAMES template; provisioning expands GAMES to the
+whole target capacity. Run `provision-compact.py` without `--apply` first to
+review the stable device identity, capacity, and detected existing signatures.
+Existing card contents require the explicit `--allow-existing-signatures`
+flag plus the exact `KIDDOS PROVISION <identity>` confirmation. The tool still
+requires a whole-card `/dev/disk/by-id` path, matching MMC CID/serial, 512-byte
+sectors, no mounted partitions, and a second identity check before opening the
+device. It verifies image data and filesystems from read-back.
+
+For native MMC readers the tool flushes block buffers and reports that the
+owner may remove the card after completion; it does not call USB-only UDisks
+power-off. USB targets still require UDisks power-off to succeed.
+
 ## Boot failure diagnostics
 
 Early systemd diagnostics run independently of KiddOS Home, persist under `/storage/.kiddos-diagnostics`, and use `RETROPIXEL:/KIDDOS-DIAGNOSTICS/` if systemd starts while STORAGE is unavailable. The byte-identical stock initramfs has no persistent pre-systemd FAT fallback; if boot stops before systemd starts, only visible output and volatile kernel messages remain. Journal and diagnostic logs are bounded and credential-filtered.

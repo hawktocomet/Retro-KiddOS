@@ -412,7 +412,35 @@ def target_identity(path: Path, device: Path, inventory: dict,
     raise ValueError("Selected device is not reported as removable USB/MMC/SD storage")
 
 
-def validate_signature_free_removable(path: Path) -> tuple[Path, int, str]:
+def recognized_signatures(device: Path, inventory: dict) -> tuple[str, ...]:
+    paths = [device]
+    paths.extend(Path(child["path"]) for child in inventory.get("children", [])
+                 if child.get("path"))
+    found = []
+    for candidate in paths:
+        probe = subprocess.run(
+            ["wipefs", "--noheadings", "--output", "TYPE", "--", str(candidate)],
+            capture_output=True, text=True, timeout=10,
+        )
+        if probe.returncode != 0:
+            raise ValueError(f"Could not safely inspect existing signatures on {candidate}")
+        found.extend(f"{candidate.name}:{line.strip()}" for line in probe.stdout.splitlines()
+                     if line.strip())
+    return tuple(sorted(found))
+
+
+def validate_signature_policy(signatures: tuple[str, ...], *,
+                              allow_existing_signatures: bool) -> None:
+    if signatures and not allow_existing_signatures:
+        raise ValueError(
+            "recognized existing partition/filesystem signatures are present; "
+            "explicit overwrite authorization is required"
+        )
+
+
+def validate_removable_target(path: Path, *,
+                              allow_existing_signatures: bool = False
+                              ) -> tuple[Path, int, str, tuple[str, ...]]:
     if path.parent != Path("/dev/disk/by-id") or not path.is_symlink():
         raise ValueError("Production target must be an explicit /dev/disk/by-id whole-disk link")
     device = path.resolve(strict=True)
@@ -431,11 +459,23 @@ def validate_signature_free_removable(path: Path) -> tuple[Path, int, str]:
     sector_size = int(subprocess.check_output(["blockdev", "--getss", str(device)], text=True).strip())
     if sector_size != SECTOR:
         raise ValueError("Only 512-byte logical-sector devices are supported")
-    probe = subprocess.run(["wipefs", "--noheadings", "--output", "TYPE", str(device)],
-                           capture_output=True, text=True, timeout=10)
-    if probe.returncode != 0 or probe.stdout.strip():
-        raise ValueError("Provisioning requires no recognized partition or filesystem signatures")
-    return device, size, identity
+    signatures = recognized_signatures(device, inventory)
+    validate_signature_policy(signatures,
+                              allow_existing_signatures=allow_existing_signatures)
+    return device, size, identity, signatures
+
+
+def finish_safe_removal(device: Path) -> str:
+    transport = str(whole_disk_inventory(device).get("tran") or "").casefold()
+    if transport in {"mmc", "sd"}:
+        subprocess.run(["blockdev", "--flushbufs", str(device)], check=True,
+                       capture_output=True, text=True, timeout=30)
+        return "native MMC buffers flushed; leave connected until host reports completion, then owner may remove"
+    if transport == "usb":
+        subprocess.run(["udisksctl", "power-off", "--block-device", str(device)],
+                       check=True, capture_output=True, text=True, timeout=45)
+        return "USB device power-off confirmed"
+    raise ValueError(f"No verified safe-removal procedure for transport {transport!r}")
 
 
 def make_final_mbr(fd: int, p3_sectors: int) -> bytes:
@@ -478,16 +518,19 @@ def audit_games(path: Path, inventory: dict, *, run_fsck=True) -> dict:
 
 
 def provision(target: Path, artifact_dir: Path, *, virtual: bool,
-              confirmation: str | None, apply: bool) -> dict:
+              confirmation: str | None, apply: bool,
+              allow_existing_signatures: bool = False) -> dict:
     manifest = verify_bundle(artifact_dir)
     stable_path = Path(target).absolute()
     if virtual:
         size = regular_target(stable_path)
         device = stable_path.resolve(strict=True)
         identity = f"VIRTUAL TEST {device.name}"
+        signatures = ()
         fd = None
     else:
-        device, size, identity = validate_signature_free_removable(stable_path)
+        device, size, identity, signatures = validate_removable_target(
+            stable_path, allow_existing_signatures=allow_existing_signatures)
         fd = None
     try:
         if size < MIN_CARD_BYTES or size % SECTOR:
@@ -495,7 +538,9 @@ def provision(target: Path, artifact_dir: Path, *, virtual: bool,
         p3_sectors = size // SECTOR - P3_START
         summary = {"target": str(target), "stable_identity": identity,
                    "capacity_bytes": size, "games_sectors": p3_sectors,
-                   "expected_minimum_card_bytes": MIN_CARD_BYTES}
+                   "expected_minimum_card_bytes": MIN_CARD_BYTES,
+                   "recognized_existing_signatures": list(signatures),
+                   "allow_existing_signatures": allow_existing_signatures}
         if not apply:
             summary["host_write_bytes"] = "computed during provisioning; no write estimate assumes zero-filled media"
             print(json.dumps(summary, indent=2))
@@ -505,11 +550,14 @@ def provision(target: Path, artifact_dir: Path, *, virtual: bool,
             raise ValueError(f"Destructive confirmation must exactly equal: {required_confirmation}")
         if not virtual and os.geteuid() != 0:
             raise PermissionError("Run this specific provisioning command with administrative privileges")
+        validate_signature_policy(signatures,
+                                  allow_existing_signatures=allow_existing_signatures)
         if virtual:
             fd = os.open(device, os.O_RDWR)
         else:
-            current_device, current_size, current_identity = validate_signature_free_removable(stable_path)
-            if (current_size, current_identity) != (size, identity):
+            current_device, current_size, current_identity, current_signatures = validate_removable_target(
+                stable_path, allow_existing_signatures=allow_existing_signatures)
+            if (current_size, current_identity, current_signatures) != (size, identity, signatures):
                 raise ValueError("Target identity or capacity changed after confirmation. Start again.")
             device = current_device
             fd = os.open(device, os.O_RDWR | getattr(os, "O_SYNC", 0) | getattr(os, "O_EXCL", 0))
@@ -625,10 +673,8 @@ def provision(target: Path, artifact_dir: Path, *, virtual: bool,
             if hash_fat_file(device, "SYSTEM", mtools_config) != manifest["validation"]["compact_os"]["system_sha256"]:
                 raise ValueError("Installed SYSTEM checksum mismatch")
             if not virtual:
-                subprocess.run(["udisksctl", "power-off", "--block-device", str(device)],
-                               check=True, capture_output=True, text=True, timeout=45)
                 summary["filesystem_check"] = "clean (physical target partitions)"
-                summary["safe_removal"] = "device power-off confirmed"
+                summary["safe_removal"] = finish_safe_removal(device)
             scratch.succeed()
             print(json.dumps(summary, indent=2))
             return summary
@@ -650,6 +696,8 @@ def main() -> int:
     parser.add_argument("--virtual", action="store_true", help="limit target to an explicitly marked test file")
     parser.add_argument("--create-virtual-bytes", type=int, help="create a sparse file under build/compact-test")
     parser.add_argument("--confirmation", help="exact identity phrase required for an applied write")
+    parser.add_argument("--allow-existing-signatures", action="store_true",
+                        help="explicitly permit overwriting existing card contents after target identity validation")
     parser.add_argument("--apply", action="store_true", help="write after identity and confirmation checks")
     args = parser.parse_args()
     if args.create_virtual_bytes is not None:
@@ -660,7 +708,8 @@ def main() -> int:
     if args.target is None:
         parser.error("--target is required")
     provision(args.target, args.artifacts, virtual=args.virtual,
-              confirmation=args.confirmation, apply=args.apply)
+              confirmation=args.confirmation, apply=args.apply,
+              allow_existing_signatures=args.allow_existing_signatures)
     return 0
 
 
