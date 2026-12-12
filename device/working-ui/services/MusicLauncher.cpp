@@ -22,6 +22,7 @@ namespace KiddosServices {
 namespace {
 pid_t musicPid = -1;
 bool paused = false;
+bool lastMusicExitWasNatural = false;
 std::string musicIpcPath;
 unsigned long nextRequestId = 1;
 
@@ -241,6 +242,7 @@ bool launchMusic(const MusicTrack& track, double startPositionSeconds) {
     musicPid = pid;
     musicIpcPath = ipcPath;
     paused = false;
+    lastMusicExitWasNatural = false;
     std::printf("KiddOS: now playing %s\n", track.title.c_str());
     std::fflush(stdout);
     return true;
@@ -319,6 +321,20 @@ bool resumeMusic() {
     return true;
 }
 
+bool seekMusic(double positionSeconds) {
+    if (musicPid <= 0 || !std::isfinite(positionSeconds) ||
+        positionSeconds < 0.0)
+        return false;
+    char value[64];
+    std::snprintf(value, sizeof(value), "%.3f", positionSeconds);
+    const std::string command =
+        std::string("{\"command\":[\"set_property\",\"time-pos\",") +
+        value + "],\"request_id\":" + std::to_string(nextRequestId++) + "}";
+    std::string response;
+    return sendMusicCommand(command, &response) &&
+        response.find("success") != std::string::npos;
+}
+
 bool queryMusicPlaybackState(MusicPlaybackState& state) {
     if (musicPid <= 0 || paused) return false;
     MusicPlaybackState next;
@@ -349,7 +365,18 @@ bool musicPlaying() {
     const pid_t result = waitpid(musicPid, &status, WNOHANG);
     if (result == 0) return true;
 
-    if (result == musicPid || (result < 0 && errno == ECHILD)) {
+    if (result == musicPid) {
+        lastMusicExitWasNatural = WIFEXITED(status) &&
+            WEXITSTATUS(status) == 0;
+        musicPid = -1;
+        paused = false;
+        if (!musicIpcPath.empty()) (void)unlink(musicIpcPath.c_str());
+        musicIpcPath.clear();
+        return false;
+    }
+
+    if (result < 0 && errno == ECHILD) {
+        lastMusicExitWasNatural = false;
         musicPid = -1;
         paused = false;
         if (!musicIpcPath.empty()) (void)unlink(musicIpcPath.c_str());
@@ -358,5 +385,9 @@ bool musicPlaying() {
     }
 
     return true;
+}
+
+bool musicEndedNaturally() {
+    return musicPid <= 0 && lastMusicExitWasNatural;
 }
 }

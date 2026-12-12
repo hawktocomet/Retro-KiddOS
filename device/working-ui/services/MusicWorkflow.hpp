@@ -4,6 +4,7 @@
 
 #include "../models/Models.hpp"
 #include "MusicLauncher.hpp"
+#include "StoryProgressStore.hpp"
 
 #include <string>
 #include <vector>
@@ -21,9 +22,12 @@ public:
 
     bool togglePause();
     bool updatePlaybackState();
+    bool checkpointProgress();
+    bool seekRelative(double seconds);
     void setLegacyPlaybackDefaults(bool shuffle);
     bool toggleShuffle();
-    bool shuffleEnabled() const { return shuffle_; }
+    bool shuffleEnabled() const;
+    bool storyMode() const;
     void stop();
 
     int currentPlaylistIndex() const { return currentPlaylist_; }
@@ -44,6 +48,9 @@ private:
     bool loadPlaybackOptions(int playlistIndex, bool& shuffle) const;
     bool savePlaybackOptions() const;
     void clearResumeBookmark(int playlistIndex) const;
+    bool saveStoryProgress(double positionSeconds, bool rewindPending);
+    void clearStoryProgress(int playlistIndex) const;
+    bool restartChangedStoryTrack();
     void clearPlayback();
 
     int currentPlaylist_ = -1;
@@ -54,6 +61,10 @@ private:
     bool shuffle_ = false;
     bool legacyShuffle_ = false;
     MusicPlaybackState playbackState_;
+    StoryProgressStore storyProgress_;
+    StoryFileIdentity storyTrackIdentity_;
+    bool storyRewindPending_ = false;
+    double storyRewindTarget_ = 0.0;
 };
 
 } // namespace KiddosServices

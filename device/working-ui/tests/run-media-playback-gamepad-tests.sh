@@ -19,9 +19,9 @@ for launcher in MovieLauncher.cpp TVShowLauncher.cpp; do
         exit 1
     fi
 done
-grep -q 'return {{HeaderHintIcon::SelectHold, "HOLD TO EXIT"}' \
+grep -q 'return {{HeaderHintIcon::SelectHold, "HOLD EXIT"}' \
     "$script_dir/../ui/SharedHeader.hpp" || {
-    echo "FAIL: music playback header does not advertise Select-hold exit" >&2
+    echo "FAIL: music playback header does not advertise the accepted HOLD EXIT hint" >&2
     exit 1
 }
 grep -q 'text(480, 675, 7, 12, primaryText, "HOLD TO EXIT")' \

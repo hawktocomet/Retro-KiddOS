@@ -1,5 +1,6 @@
 #include "MusicCatalog.hpp"
 #include "LibraryData.hpp"
+#include "MusicPlaylistConfig.hpp"
 #include "../models/Models.hpp"
 
 #include <cstdio>
@@ -32,6 +33,7 @@ bool loadMusic() {
         playlist.title = item.title;
         playlist.path = item.path;
         playlist.artwork = item.artwork;
+        playlist.playbackMode = readMusicPlaybackMode(item.path);
         for (const auto& path : item.files) {
             playlist.tracks.push_back({
                 std::filesystem::path(path).stem().string(), path

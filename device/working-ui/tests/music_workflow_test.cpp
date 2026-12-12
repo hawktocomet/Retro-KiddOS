@@ -4,6 +4,7 @@
 #include "../services/MusicWorkflow.hpp"
 #include "../services/MusicCatalog.hpp"
 #include "../services/MusicLauncher.hpp"
+#include "../services/StoryProgressStore.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -22,12 +23,16 @@ namespace {
 std::vector<KiddosMusicPlaylist> playlists;
 bool isPlaying = false;
 bool isPaused = false;
+bool endedNaturally = true;
 bool launchSucceeds = true;
+bool seekSucceeds = true;
 double position = 0.0;
 int launches = 0;
 int pauses = 0;
 int resumes = 0;
 int stops = 0;
+int seeks = 0;
+double lastSeekPosition = 0.0;
 int failures = 0;
 
 void check(bool condition, const char* description) {
@@ -42,9 +47,12 @@ MusicTrack track(const char* title, const char* path) {
 void resetPlayback() {
     isPlaying = false;
     isPaused = false;
+    endedNaturally = true;
     launchSucceeds = true;
+    seekSucceeds = true;
     position = 0.0;
-    launches = pauses = resumes = stops = 0;
+    launches = pauses = resumes = stops = seeks = 0;
+    lastSeekPosition = 0.0;
 }
 
 void setupCatalog() {
@@ -73,6 +81,16 @@ std::string stateId(const std::string& value) {
     std::ostringstream out;
     out << std::hex << std::setw(16) << std::setfill('0') << hash;
     return out.str();
+}
+
+std::filesystem::path makeAudioFile(const std::filesystem::path& directory,
+                                    const std::string& name,
+                                    const std::string& contents = "audio-data") {
+    std::filesystem::create_directories(directory);
+    const auto path = directory / name;
+    std::ofstream output(path, std::ios::binary | std::ios::trunc);
+    output << contents;
+    return path;
 }
 }
 
@@ -108,8 +126,16 @@ bool resumeMusic() {
     isPlaying = true;
     return true;
 }
+bool seekMusic(double positionSeconds) {
+    ++seeks;
+    lastSeekPosition = positionSeconds;
+    if ((!isPlaying && !isPaused) || !seekSucceeds) return false;
+    position = positionSeconds;
+    return true;
+}
 bool musicPaused() { return isPaused; }
 bool musicPlaying() { return isPlaying; }
+bool musicEndedNaturally() { return endedNaturally; }
 bool queryMusicPlaybackState(MusicPlaybackState& state) {
     if (!isPlaying && !isPaused) return false;
     state.positionSeconds = position;
@@ -122,6 +148,8 @@ bool queryMusicPlaybackState(MusicPlaybackState& state) {
 
 int main() {
     using KiddosServices::MusicWorkflow;
+    using KiddosServices::StoryProgress;
+    using KiddosServices::StoryProgressStore;
 
     setupCatalog();
     std::string stateDirectory = "/tmp/kiddos-music-workflow-test-XXXXXX";
@@ -351,6 +379,311 @@ int main() {
           shuffleValue == "0" && obsoleteRepeat.empty(),
           "legacy playlist preferences migrate to shuffle-only format");
     legacyOptionsWorkflow.stop();
+
+    const std::filesystem::path fixtureRoot =
+        std::filesystem::path(created) / "story-fixtures";
+    const auto singleFile = makeAudioFile(
+        fixtureRoot / "single", "Bedtime Story.mp3");
+    KiddosMusicPlaylist singleStory;
+    singleStory.title = "Bedtime Story";
+    singleStory.path = (fixtureRoot / "single").string();
+    singleStory.playbackMode = MusicPlaybackMode::Story;
+    singleStory.tracks = {{"Bedtime Story", singleFile.string()}};
+
+    StoryProgressStore storyStore(created);
+    playlists = {singleStory};
+    resetPlayback();
+    MusicWorkflow singleStoryWorkflow;
+    check(singleStoryWorkflow.resumePlaylist(0) &&
+          KiddosServices::lastStartPosition == 0.0,
+          "single-file Story audiobook starts at the beginning without saved progress");
+    check(!singleStoryWorkflow.shuffleEnabled() &&
+          !singleStoryWorkflow.toggleShuffle(),
+          "Story mode disables shuffle");
+    position = 4.0;
+    check(singleStoryWorkflow.checkpointProgress(),
+          "Story playback checkpoints its current position");
+    StoryProgress savedSingleStory;
+    check(storyStore.load(singleStory.path, savedSingleStory) &&
+          savedSingleStory.positionSeconds == 4.0,
+          "single-file progress is stored independently in a Story state file");
+    {
+        std::ofstream interrupted(
+            storyStore.pathForPlaylist(singleStory.path).string() +
+                ".tmp.interrupted");
+        interrupted << "partial checkpoint";
+    }
+    StoryProgress afterInterruptedWrite;
+    check(storyStore.load(singleStory.path, afterInterruptedWrite) &&
+          afterInterruptedWrite.positionSeconds == 4.0,
+          "an interrupted temporary write leaves the previous checkpoint readable");
+    singleStoryWorkflow.stop();
+
+    resetPlayback();
+    launchSucceeds = false;
+    MusicWorkflow interruptedStartup;
+    check(!interruptedStartup.resumePlaylist(0),
+          "failed Story launch leaves its rewind attempt recoverable");
+    StoryProgress interruptedStartupProgress;
+    check(storyStore.load(singleStory.path, interruptedStartupProgress) &&
+          interruptedStartupProgress.rewindPending &&
+          interruptedStartupProgress.positionSeconds == 0.0,
+          "interrupted startup durably records the clamped rewind target");
+
+    resetPlayback();
+    MusicWorkflow nearStartResume;
+    check(nearStartResume.resumePlaylist(0) &&
+          nearStartResume.currentTrackIndex() == 0 &&
+          KiddosServices::lastStartPosition == 0.0,
+          "resume within ten seconds rewinds only to the beginning");
+    StoryProgress clampedStory;
+    check(storyStore.load(singleStory.path, clampedStory) &&
+          !clampedStory.rewindPending && clampedStory.positionSeconds == 0.0,
+          "a successful startup consumes its one-time rewind marker");
+    const int launchesBeforeDuplicateResume = launches;
+    check(nearStartResume.resumePlaylist(0) &&
+          launches == launchesBeforeDuplicateResume &&
+          KiddosServices::lastStartPosition == 0.0,
+          "repeated initialization while the Story is active does not rewind again");
+    check(!nearStartResume.nextTrack() && nearStartResume.currentTrackIndex() == 0,
+          "a one-file Story has no next chapter or repeat");
+    isPlaying = false;
+    check(!nearStartResume.advanceIfFinished() &&
+          nearStartResume.currentPath().empty() &&
+          !std::filesystem::exists(storyStore.pathForPlaylist(singleStory.path)),
+          "natural completion clears single-file audiobook progress");
+
+    const auto chapterOne = makeAudioFile(
+        fixtureRoot / "chapters", "Chapter 01.mp3", "chapter-one");
+    const auto chapterTwo = makeAudioFile(
+        fixtureRoot / "chapters", "Chapter 02.mp3", "chapter-two");
+    const auto otherFile = makeAudioFile(
+        fixtureRoot / "other-story", "Story.mp3", "other-story");
+    KiddosMusicPlaylist chapterStory;
+    chapterStory.title = "Chapter Story";
+    chapterStory.path = (fixtureRoot / "chapters").string();
+    chapterStory.playbackMode = MusicPlaybackMode::Story;
+    chapterStory.tracks = {
+        {"Chapter 01", chapterOne.string()},
+        {"Chapter 02", chapterTwo.string()}
+    };
+    KiddosMusicPlaylist otherStory;
+    otherStory.title = "Other Story";
+    otherStory.path = (fixtureRoot / "other-story").string();
+    otherStory.playbackMode = MusicPlaybackMode::Story;
+    otherStory.tracks = {{"Story", otherFile.string()}};
+    playlists = {chapterStory, otherStory};
+
+    resetPlayback();
+    MusicWorkflow chapterWorkflow;
+    check(chapterWorkflow.resumePlaylist(0),
+          "multi-chapter Story starts with its first chapter");
+    position = 75.0;
+    check(chapterWorkflow.checkpointProgress(),
+          "multi-chapter Story records its active chapter and position");
+    chapterWorkflow.stop();
+
+    resetPlayback();
+    MusicWorkflow restartedChapterWorkflow;
+    check(restartedChapterWorkflow.resumePlaylist(0) &&
+          restartedChapterWorkflow.currentTrackIndex() == 0 &&
+          KiddosServices::lastStartPosition == 65.0,
+          "application restart resumes the saved chapter with a ten-second rewind");
+    restartedChapterWorkflow.stop();
+    check(storyStore.save(chapterStory.path, chapterOne.string(), 65.0, true),
+          "an interrupted resume retains its already-rewound target");
+
+    resetPlayback();
+    MusicWorkflow interruptedResume;
+    check(interruptedResume.resumePlaylist(0) &&
+          KiddosServices::lastStartPosition == 65.0,
+          "a pending rewind marker prevents cumulative rewind after interrupted resume");
+    StoryProgress recoveredResume;
+    check(storyStore.load(chapterStory.path, recoveredResume) &&
+          !recoveredResume.rewindPending &&
+          recoveredResume.positionSeconds == 65.0,
+          "successful recovery consumes the interrupted resume marker");
+    const int launchesBeforeDuplicateChapterResume = launches;
+    check(interruptedResume.resumePlaylist(0) &&
+          launches == launchesBeforeDuplicateChapterResume &&
+          KiddosServices::lastStartPosition == 65.0,
+          "repeated initialization does not relaunch or cumulatively rewind a Story");
+    position = 71.0;
+    check(interruptedResume.checkpointProgress(),
+          "progress after the rewind clears its one-time pending marker");
+    const int seekCountBeforeResume = seeks;
+    check(interruptedResume.togglePause() && interruptedResume.paused(),
+          "Story pause saves the current position immediately");
+    seekSucceeds = false;
+    check(!interruptedResume.togglePause() && interruptedResume.paused() &&
+          seeks == seekCountBeforeResume + 1 && lastSeekPosition == 61.0,
+          "failed Story resume retains its durable rewind target for retry");
+    StoryProgress failedSeekProgress;
+    check(storyStore.load(chapterStory.path, failedSeekProgress) &&
+          failedSeekProgress.rewindPending &&
+          failedSeekProgress.positionSeconds == 61.0,
+          "failed seek leaves an interrupted-resume marker");
+    seekSucceeds = true;
+    check(interruptedResume.togglePause() && interruptedResume.playing() &&
+          seeks == seekCountBeforeResume + 2 && lastSeekPosition == 61.0 &&
+          position == 61.0,
+          "retry seeks to the saved target without applying a second rewind");
+    StoryProgress resumedProgress;
+    check(storyStore.load(chapterStory.path, resumedProgress) &&
+          !resumedProgress.rewindPending && resumedProgress.positionSeconds == 61.0,
+          "successful paused resume consumes its rewind marker");
+    check(interruptedResume.updatePlaybackState() &&
+          seeks == seekCountBeforeResume + 2,
+          "playback-state refresh does not apply another rewind");
+    const int launchesBeforeBackgroundCheckpoint = launches;
+    position = 63.0;
+    check(interruptedResume.checkpointProgress() &&
+          interruptedResume.playing() && launches == launchesBeforeBackgroundCheckpoint,
+          "background checkpointing leaves Story audio playing without relaunch or rewind");
+    check(interruptedResume.nextTrack() &&
+          interruptedResume.currentTrackIndex() == 1 &&
+          KiddosServices::lastStartPosition == 0.0,
+          "chapter navigation advances sequentially to the next chapter at zero");
+    check(interruptedResume.seekRelative(15.0) &&
+          lastSeekPosition == 15.0,
+          "Story forward seek advances by fifteen seconds");
+    check(interruptedResume.seekRelative(-15.0) &&
+          lastSeekPosition == 0.0,
+          "Story backward seek clamps to the start of the chapter");
+    isPlaying = false;
+    check(!interruptedResume.advanceIfFinished() &&
+          interruptedResume.currentPath().empty() &&
+          !std::filesystem::exists(
+              storyStore.pathForPlaylist(chapterStory.path)),
+          "the final chapter completes naturally without repeating and clears progress");
+
+    resetPlayback();
+    MusicWorkflow failedStoryPlayback;
+    check(failedStoryPlayback.resumePlaylist(0),
+          "abnormal-completion test starts a chapter");
+    position = 19.0;
+    check(failedStoryPlayback.checkpointProgress(),
+          "abnormal-completion test saves its current position");
+    isPlaying = false;
+    endedNaturally = false;
+    check(!failedStoryPlayback.advanceIfFinished() &&
+          failedStoryPlayback.currentPath().empty(),
+          "an MPV playback error closes Now Playing without advancing chapters");
+    StoryProgress failedStoryProgress;
+    check(storyStore.load(chapterStory.path, failedStoryProgress) &&
+          failedStoryProgress.positionSeconds == 19.0,
+          "an abnormal end preserves the last Story checkpoint");
+
+    resetPlayback();
+    MusicWorkflow switchingStoryWorkflow;
+    check(switchingStoryWorkflow.resumePlaylist(0),
+          "playlist-switch test starts the first audiobook");
+    position = 21.0;
+    check(switchingStoryWorkflow.resumePlaylist(1),
+          "switching to another Story playlist starts that audiobook");
+    StoryProgress switchedOutStory;
+    check(storyStore.load(chapterStory.path, switchedOutStory) &&
+          switchedOutStory.trackPath == chapterOne.string() &&
+          switchedOutStory.positionSeconds == 21.0,
+          "switching playlists checkpoints the Story being left");
+    switchingStoryWorkflow.stop();
+
+    resetPlayback();
+    MusicWorkflow firstIndependentStory;
+    check(firstIndependentStory.resumePlaylist(0),
+          "first audiobook starts for independent-progress check");
+    position = 24.0;
+    check(firstIndependentStory.checkpointProgress(),
+          "first audiobook saves its own checkpoint");
+    firstIndependentStory.stop();
+    resetPlayback();
+    MusicWorkflow secondIndependentStory;
+    check(secondIndependentStory.resumePlaylist(1),
+          "second audiobook starts independently");
+    position = 48.0;
+    check(secondIndependentStory.checkpointProgress(),
+          "second audiobook saves its own checkpoint");
+    secondIndependentStory.stop();
+    check(std::filesystem::exists(
+              storyStore.pathForPlaylist(chapterStory.path)) &&
+          std::filesystem::exists(
+              storyStore.pathForPlaylist(otherStory.path)),
+          "different audiobooks keep separate progress files");
+    resetPlayback();
+    MusicWorkflow secondIndependentResume;
+    check(secondIndependentResume.resumePlaylist(1) &&
+          KiddosServices::lastStartPosition == 38.0,
+          "reopening one audiobook uses only that playlist's saved position");
+    secondIndependentResume.stop();
+
+    const auto changedFile = makeAudioFile(
+        fixtureRoot / "changed", "Changed.mp3", "original");
+    KiddosMusicPlaylist changedStory;
+    changedStory.title = "Changed Story";
+    changedStory.path = (fixtureRoot / "changed").string();
+    changedStory.playbackMode = MusicPlaybackMode::Story;
+    changedStory.tracks = {{"Changed", changedFile.string()}};
+    playlists = {changedStory};
+    resetPlayback();
+    MusicWorkflow changedBefore;
+    check(changedBefore.resumePlaylist(0),
+          "modified-content test starts the original audio file");
+    position = 39.0;
+    check(changedBefore.checkpointProgress(),
+          "modified-content test records a checkpoint");
+    changedBefore.stop();
+    {
+        std::ofstream replacement(changedFile, std::ios::binary | std::ios::app);
+        replacement << "replacement bytes";
+    }
+    resetPlayback();
+    MusicWorkflow changedAfter;
+    check(changedAfter.resumePlaylist(0) &&
+          KiddosServices::lastStartPosition == 0.0,
+          "replaced or modified audio safely starts from the beginning");
+    changedAfter.stop();
+    resetPlayback();
+    MusicWorkflow changedWhilePlaying;
+    check(changedWhilePlaying.resumePlaylist(0),
+          "changed-content runtime check starts the current audiobook file");
+    {
+        std::ofstream replacement(changedFile, std::ios::binary | std::ios::app);
+        replacement << "changed during playback";
+    }
+    check(!changedWhilePlaying.checkpointProgress() &&
+          changedWhilePlaying.currentPath() == changedFile.string() && isPlaying &&
+          KiddosServices::lastStartPosition == 0.0,
+          "a chapter replaced during playback restarts from zero with stale progress discarded");
+
+    const auto missingFile = makeAudioFile(
+        fixtureRoot / "missing", "Chapter 02.mp3", "missing-chapter");
+    const auto availableFile = makeAudioFile(
+        fixtureRoot / "missing", "Chapter 01.mp3", "available-chapter");
+    KiddosMusicPlaylist missingStory;
+    missingStory.title = "Missing Chapter Story";
+    missingStory.path = (fixtureRoot / "missing").string();
+    missingStory.playbackMode = MusicPlaybackMode::Story;
+    missingStory.tracks = {
+        {"Chapter 01", availableFile.string()},
+        {"Chapter 02", missingFile.string()}
+    };
+    playlists = {missingStory};
+    resetPlayback();
+    MusicWorkflow missingBefore;
+    check(missingBefore.playTrack(0, 1),
+          "missing-content test selects the chapter that will disappear");
+    position = 28.0;
+    check(missingBefore.checkpointProgress(),
+          "missing-content test records the removed chapter position");
+    missingBefore.stop();
+    std::filesystem::remove(missingFile);
+    resetPlayback();
+    MusicWorkflow missingAfter;
+    check(missingAfter.resumePlaylist(0) &&
+          missingAfter.currentTrackIndex() == 0 &&
+          KiddosServices::lastStartPosition == 0.0,
+          "a missing saved chapter falls back to the first available chapter");
+    missingAfter.stop();
 
     std::filesystem::remove_all(stateDirectory);
 

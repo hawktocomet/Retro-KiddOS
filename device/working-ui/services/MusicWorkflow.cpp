@@ -137,6 +137,11 @@ bool MusicWorkflow::restoreCurrentTrack() {
             currentPlaylist_ = static_cast<int>(playlistIndex);
             currentTrack_ = static_cast<int>(trackIndex);
             (void)loadPlaybackOptions(currentPlaylist_, shuffle_);
+            if (playlist.playbackMode == MusicPlaybackMode::Story) {
+                shuffle_ = false;
+                (void)storyProgress_.identifyFile(currentPath_,
+                                                  storyTrackIdentity_);
+            }
             buildOrder(currentPlaylist_, currentTrack_);
             updatePlaybackState();
             return true;
@@ -147,6 +152,7 @@ bool MusicWorkflow::restoreCurrentTrack() {
     currentTrack_ = -1;
     playbackOrder_.clear();
     playbackOrderCursor_ = -1;
+    storyRewindPending_ = false;
     return false;
 }
 
@@ -161,6 +167,8 @@ bool MusicWorkflow::playTrack(int playlistIndex, int trackIndex) {
 
     // This entry point represents a deliberate track choice or track change.
     // A playlist session bookmark must never be applied here.
+    if (currentPlaylist_ >= 0 && storyMode())
+        (void)checkpointProgress();
     return startTrack(playlistIndex, trackIndex, 0.0,
                       playlistIndex != currentPlaylist_);
 }
@@ -173,12 +181,50 @@ bool MusicWorkflow::resumePlaylist(int playlistIndex) {
 
     const auto& playlist = playlists[static_cast<std::size_t>(playlistIndex)];
     if (playlist.tracks.empty()) return false;
+    if (playlist.playbackMode == MusicPlaybackMode::Story &&
+        currentPlaylist_ == playlistIndex && !currentPath_.empty() &&
+        (musicPlaying() || musicPaused()))
+        return true;
+    if (currentPlaylist_ >= 0 && storyMode() &&
+        playlistIndex != currentPlaylist_)
+        (void)checkpointProgress();
 
-    // V1 checkpoints already store one last-listening-session record per
-    // playlist (track path plus position). Keep reading that format, but apply
-    // it only when a playlist session is reopened.
     int trackIndex = 0;
     double startPosition = 0.0;
+    bool rewindPending = false;
+    if (playlist.playbackMode == MusicPlaybackMode::Story) {
+        StoryProgress progress;
+        if (storyProgress_.load(playlist.path, progress)) {
+            const auto found = std::find_if(playlist.tracks.begin(),
+                playlist.tracks.end(), [&](const MusicTrack& track) {
+                    return track.path == progress.trackPath;
+                });
+            if (found != playlist.tracks.end() &&
+                storyProgress_.matchesCurrentFile(progress)) {
+                trackIndex = static_cast<int>(found - playlist.tracks.begin());
+                startPosition = progress.positionSeconds;
+                rewindPending = progress.rewindPending;
+                if (!rewindPending && startPosition > 0.0) {
+                    startPosition = std::max(0.0, startPosition - 10.0);
+                    rewindPending = true;
+                    if (!storyProgress_.save(playlist.path,
+                            progress.trackPath, startPosition, true)) {
+                        // Never rewind when the once-only marker could not be
+                        // made durable before launching the resumed audio.
+                        startPosition = progress.positionSeconds;
+                        rewindPending = false;
+                    }
+                }
+            } else {
+                (void)storyProgress_.clear(playlist.path);
+            }
+        } else {
+            (void)storyProgress_.clear(playlist.path);
+        }
+        return startTrack(playlistIndex, trackIndex, startPosition, true);
+    }
+
+    // Existing Music sessions keep their established V1 checkpoint behavior.
     Bookmark bookmark;
     if (readBookmark(playlist, bookmark)) {
         const auto found = std::find_if(playlist.tracks.begin(),
@@ -209,8 +255,14 @@ bool MusicWorkflow::startTrack(int playlistIndex, int trackIndex,
     bool nextShuffle = shuffle_;
     if (reloadOptions || playlistIndex != currentPlaylist_)
         (void)loadPlaybackOptions(playlistIndex, nextShuffle);
+    if (playlist.playbackMode == MusicPlaybackMode::Story)
+        nextShuffle = false;
 
     const auto& selectedTrack = playlist.tracks[static_cast<std::size_t>(trackIndex)];
+    StoryFileIdentity selectedIdentity;
+    if (playlist.playbackMode == MusicPlaybackMode::Story &&
+        !storyProgress_.identifyFile(selectedTrack.path, selectedIdentity))
+        return false;
     if (!launchMusic(selectedTrack, startPositionSeconds)) return false;
 
     shuffle_ = nextShuffle;
@@ -230,6 +282,17 @@ bool MusicWorkflow::startTrack(int playlistIndex, int trackIndex,
     playbackState_ = {};
     playbackState_.positionSeconds = startPositionSeconds;
     playbackState_.hasPosition = true;
+    storyRewindPending_ = false;
+    storyRewindTarget_ = startPositionSeconds;
+    if (playlist.playbackMode == MusicPlaybackMode::Story) {
+        storyTrackIdentity_ = selectedIdentity;
+        // Consume a pending marker only after launch succeeds. It may record
+        // an interrupted attempt to start at this already-rewound position.
+        if (!saveStoryProgress(startPositionSeconds, false))
+            std::fprintf(stderr,
+                "KiddOS: could not save Story progress for %s\n",
+                playlist.title.c_str());
+    }
     return true;
 }
 
@@ -252,6 +315,7 @@ bool MusicWorkflow::moveTrack(int direction) {
 
     int next = playbackOrderCursor_ + (direction < 0 ? -1 : 1);
     if (next < 0 || next >= static_cast<int>(playbackOrder_.size())) {
+        if (storyMode()) return false;
         next = next < 0 ? static_cast<int>(playbackOrder_.size()) - 1 : 0;
     }
     return playTrack(currentPlaylist_,
@@ -265,8 +329,21 @@ bool MusicWorkflow::advanceIfFinished() {
     if (currentTrack_ < 0 || musicPaused() || musicPlaying())
         return false;
 
+    if (storyMode() && !musicEndedNaturally()) {
+        (void)checkpointProgress();
+        clearPlayback();
+        return false;
+    }
+
+    if (storyMode() && playbackOrderCursor_ >= 0 &&
+        playbackOrderCursor_ + 1 >= static_cast<int>(playbackOrder_.size())) {
+        clearStoryProgress(currentPlaylist_);
+        clearPlayback();
+        return false;
+    }
+
     if (!moveTrack(1)) {
-        clearResumeBookmark(currentPlaylist_);
+        if (!storyMode()) clearResumeBookmark(currentPlaylist_);
         clearPlayback();
         return false;
     }
@@ -274,7 +351,48 @@ bool MusicWorkflow::advanceIfFinished() {
 }
 
 bool MusicWorkflow::togglePause() {
-    if (musicPaused()) return resumeMusic();
+    if (musicPaused()) {
+        if (!storyMode()) return resumeMusic();
+        if (restartChangedStoryTrack()) return true;
+        if (!storyMode()) return false;
+
+        StoryProgress saved;
+        bool pending = storyRewindPending_;
+        double position = playbackState_.hasPosition
+            ? playbackState_.positionSeconds : 0.0;
+        if (storyProgress_.load(currentPlaylist()->path, saved) &&
+            storyProgress_.matchesCurrentFile(saved) &&
+            saved.trackPath == currentPath_) {
+            position = saved.positionSeconds;
+            pending = saved.rewindPending;
+        }
+
+        double target = position;
+        if (!pending && position > 0.0) {
+            target = std::max(0.0, position - 10.0);
+            pending = true;
+            if (!saveStoryProgress(target, true)) {
+                // Keep the live position when storage cannot make the rewind
+                // marker durable; a later resume must not rewind twice.
+                target = position;
+                pending = storyRewindPending_;
+            }
+        }
+        const double livePosition = playbackState_.hasPosition
+            ? playbackState_.positionSeconds : position;
+        if (std::abs(target - livePosition) > 0.01 &&
+            !seekMusic(target))
+            return false;
+        if (!resumeMusic()) return false;
+        playbackState_.positionSeconds = target;
+        playbackState_.hasPosition = true;
+        storyRewindPending_ = false;
+        storyRewindTarget_ = target;
+        (void)saveStoryProgress(target, false);
+        return true;
+    }
+
+    if (storyMode()) (void)checkpointProgress();
     return pauseMusic();
 }
 
@@ -285,12 +403,45 @@ bool MusicWorkflow::updatePlaybackState() {
     return true;
 }
 
+bool MusicWorkflow::checkpointProgress() {
+    if (!storyMode() || currentPlaylist_ < 0 || currentPath_.empty())
+        return false;
+    if (restartChangedStoryTrack()) return false;
+    (void)updatePlaybackState();
+    if (!playbackState_.hasPosition) return false;
+
+    bool pending = storyRewindPending_ &&
+        playbackState_.positionSeconds <= storyRewindTarget_ + 0.5;
+    if (storyRewindPending_ && !pending)
+        storyRewindPending_ = false;
+    return saveStoryProgress(playbackState_.positionSeconds, pending);
+}
+
+bool MusicWorkflow::seekRelative(double seconds) {
+    if (!storyMode() || !std::isfinite(seconds)) return false;
+    if (restartChangedStoryTrack()) return false;
+    if (!playbackState_.hasPosition) (void)updatePlaybackState();
+    if (!playbackState_.hasPosition)
+        return false;
+
+    double target = std::max(0.0, playbackState_.positionSeconds + seconds);
+    if (playbackState_.hasDuration)
+        target = std::min(target, playbackState_.durationSeconds);
+    if (!seekMusic(target)) return false;
+
+    playbackState_.positionSeconds = target;
+    playbackState_.hasPosition = true;
+    if (storyRewindPending_ && target > storyRewindTarget_ + 0.5)
+        storyRewindPending_ = false;
+    return saveStoryProgress(target, storyRewindPending_);
+}
+
 void MusicWorkflow::setLegacyPlaybackDefaults(bool shuffle) {
     legacyShuffle_ = shuffle;
 }
 
 bool MusicWorkflow::toggleShuffle() {
-    if (!currentPlaylist()) return false;
+    if (!currentPlaylist() || storyMode()) return false;
     shuffle_ = !shuffle_;
     if (!savePlaybackOptions()) {
         shuffle_ = !shuffle_;
@@ -302,8 +453,12 @@ bool MusicWorkflow::toggleShuffle() {
 
 void MusicWorkflow::stop() {
     if (currentPlaylist_ >= 0 && !currentPath_.empty()) {
-        updatePlaybackState();
-        if (playbackState_.hasPosition) {
+        if (storyMode()) {
+            (void)checkpointProgress();
+        } else {
+            updatePlaybackState();
+        }
+        if (!storyMode() && playbackState_.hasPosition) {
             const auto& playlists = musicPlaylists();
             if (currentPlaylist_ < static_cast<int>(playlists.size()))
                 (void)writeBookmark(
@@ -322,6 +477,9 @@ void MusicWorkflow::clearPlayback() {
     playbackOrder_.clear();
     playbackOrderCursor_ = -1;
     playbackState_ = {};
+    storyTrackIdentity_ = {};
+    storyRewindPending_ = false;
+    storyRewindTarget_ = 0.0;
 }
 
 const KiddosMusicPlaylist* MusicWorkflow::currentPlaylist() const {
@@ -347,6 +505,47 @@ void MusicWorkflow::clearResumeBookmark(int playlistIndex) const {
     std::error_code error;
     fs::remove(bookmarkPath(playlists[static_cast<std::size_t>(playlistIndex)]),
                 error);
+}
+
+bool MusicWorkflow::saveStoryProgress(double positionSeconds,
+                                      bool rewindPending) {
+    const auto* playlist = currentPlaylist();
+    if (!playlist || playlist->playbackMode != MusicPlaybackMode::Story ||
+        currentPath_.empty())
+        return false;
+    if (!storyProgress_.matchesCurrentFile(currentPath_, storyTrackIdentity_)) {
+        clearStoryProgress(currentPlaylist_);
+        return false;
+    }
+    return storyProgress_.save(playlist->path, currentPath_, positionSeconds,
+                               rewindPending);
+}
+
+void MusicWorkflow::clearStoryProgress(int playlistIndex) const {
+    const auto& playlists = musicPlaylists();
+    if (playlistIndex < 0 || playlistIndex >= static_cast<int>(playlists.size()))
+        return;
+    (void)storyProgress_.clear(
+        playlists[static_cast<std::size_t>(playlistIndex)].path);
+}
+
+bool MusicWorkflow::restartChangedStoryTrack() {
+    if (!storyMode() || storyProgress_.matchesCurrentFile(
+            currentPath_, storyTrackIdentity_))
+        return false;
+
+    const int playlistIndex = currentPlaylist_;
+    const int trackIndex = currentTrack_;
+    clearStoryProgress(playlistIndex);
+    stopMusic();
+    clearPlayback();
+
+    const auto& playlists = musicPlaylists();
+    if (playlistIndex < 0 || playlistIndex >= static_cast<int>(playlists.size()) ||
+        trackIndex < 0 || trackIndex >= static_cast<int>(
+            playlists[static_cast<std::size_t>(playlistIndex)].tracks.size()))
+        return false;
+    return startTrack(playlistIndex, trackIndex, 0.0, true);
 }
 
 bool MusicWorkflow::loadPlaybackOptions(int playlistIndex,
@@ -409,7 +608,10 @@ bool MusicWorkflow::buildOrder(int playlistIndex, int firstTrack) {
     std::vector<int> order;
     order.reserve(static_cast<std::size_t>(count));
     for (int index = 0; index < count; ++index) order.push_back(index);
-    if (shuffle_ && count > 1) {
+    const bool useShuffle =
+        playlists[static_cast<std::size_t>(playlistIndex)].playbackMode !=
+            MusicPlaybackMode::Story && shuffle_;
+    if (useShuffle && count > 1) {
         std::mt19937 generator(std::random_device{}());
         std::shuffle(order.begin(), order.end(), generator);
         const auto selected = std::find(order.begin(), order.end(), firstTrack);
@@ -426,5 +628,14 @@ bool MusicWorkflow::buildOrder(int playlistIndex, int firstTrack) {
 
 bool MusicWorkflow::playing() const { return musicPlaying(); }
 bool MusicWorkflow::paused() const { return musicPaused(); }
+
+bool MusicWorkflow::shuffleEnabled() const {
+    return storyMode() ? false : shuffle_;
+}
+
+bool MusicWorkflow::storyMode() const {
+    const auto* playlist = currentPlaylist();
+    return playlist && playlist->playbackMode == MusicPlaybackMode::Story;
+}
 
 } // namespace KiddosServices

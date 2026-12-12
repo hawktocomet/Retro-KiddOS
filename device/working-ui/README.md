@@ -2,7 +2,7 @@
 
 This directory contains the native C++/SDL2 frontend for Retro KiddOS on the FunnyPlaying Retro Pixel Pocket.
 
-The application provides a child-friendly interface for launching games and playing locally stored movies, music playlists, and TV shows. It also includes an offline, on-device Parent Center for preparing the four content slots in each category.
+The application provides a child-friendly interface for launching games and playing locally stored movies, music playlists, audiobooks, bedtime stories, and TV shows. It also includes an offline, on-device Parent Center for preparing the four content slots in each category.
 
 ## Current architecture
 
@@ -55,6 +55,40 @@ KIDDOS_SLOTS_V1
 It stores four ordered references for each of the four content categories. Empty entries are meaningful and must remain in place. Do not compact or reorder the file when an individual slot is empty.
 
 Only library items that meet the artwork requirements are eligible for assignment in Parent Center.
+
+### Set a playlist to Story mode
+
+Story mode uses an existing Music playlist folder and its existing artwork and
+slot. On a computer, add `playlist.conf` to the playlist folder on the SD card
+with this single line:
+
+```text
+playback_mode=story
+```
+
+For example, a single-file book can be arranged as:
+
+```text
+/storage/roms/music/Bedtime Story/
+  cover.jpg
+  playlist.conf
+  Bedtime Story.mp3
+```
+
+For chapter files, keep them in the same folder and name them in playback
+order, preferably with zero-padded numbers:
+
+```text
+/storage/roms/music/The Hobbit/
+  cover.jpg
+  playlist.conf
+  Chapter 01.mp3
+  Chapter 02.mp3
+```
+
+Safely eject the card and restart KiddOS to reload the playlist. Removing
+`playlist.conf` returns it to Music behavior. Playlists without the file
+remain Music without migration.
 
 ## Service boundaries
 

@@ -14,6 +14,7 @@ read -r -a SDL_LIBS <<< "$(pkg-config --libs sdl2 SDL2_image SDL2_ttf)"
     "$SCRIPT_DIR/music_playback_controller_test.cpp" \
     "$SCRIPT_DIR/../app/MusicPlaybackController.cpp" \
     "$SCRIPT_DIR/../services/MusicWorkflow.cpp" \
+    "$SCRIPT_DIR/../services/StoryProgressStore.cpp" \
     "$SCRIPT_DIR/../services/MusicArtworkResolver.cpp" \
     "${SDL_LIBS[@]}" -o "$TEMP_DIR/music-playback-controller-test"
 

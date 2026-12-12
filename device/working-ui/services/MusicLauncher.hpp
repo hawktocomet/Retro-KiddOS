@@ -21,7 +21,9 @@ bool launchMusic(const MusicTrack& track, double startPositionSeconds = 0.0);
 void stopMusic();
 bool pauseMusic();
 bool resumeMusic();
+bool seekMusic(double positionSeconds);
 bool musicPaused();
 bool musicPlaying();
+bool musicEndedNaturally();
 bool queryMusicPlaybackState(MusicPlaybackState& state);
 }

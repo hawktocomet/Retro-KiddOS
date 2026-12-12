@@ -8,6 +8,7 @@
 #include "PinScreenController.hpp"
 #include "NavigationController.hpp"
 #include "CatalogRefreshController.hpp"
+#include "ShutdownSignal.hpp"
 
 #include "../input/HardwareControlChannel.hpp"
 #include "../input/SelectHoldMonitor.hpp"
@@ -111,7 +112,7 @@ int Application::run() {
         return 1;
     }
 
-    while (running) {
+    while (running && !KiddosApp::terminationRequested) {
         if (!KiddosServices::loadGameSlots()) {
             std::fprintf(stderr,
                          "KiddOS: game catalog load failed; refusing to open carousel.\n");
@@ -186,8 +187,13 @@ int Application::run() {
         };
         auto lastMusicHeartbeat = std::chrono::steady_clock::now();
         auto lastMusicProgressUpdate = std::chrono::steady_clock::now();
+        auto lastMusicCheckpoint = std::chrono::steady_clock::now();
 
         while (running && !launch && !launchMovie && !launchTVShow) {
+            if (KiddosApp::terminationRequested) {
+                running = false;
+                break;
+            }
             bool pocketTransitioned = false;
             KiddosControl::Event controlEvent;
             while (hardwareControls.receive(controlEvent)) {
@@ -311,6 +317,11 @@ int Application::run() {
 
             // Keep the hardware service informed while Now Playing is active.
             const auto heartbeatNow = std::chrono::steady_clock::now();
+            if (running && heartbeatNow - lastMusicCheckpoint >=
+                    std::chrono::seconds(5)) {
+                (void)musicPlaybackController.checkpointProgress();
+                lastMusicCheckpoint = heartbeatNow;
+            }
             const bool musicScreen =
                 screen == NowPlaying || screen == MusicPlaylist;
             const bool hardwareMusicSession =
@@ -470,7 +481,8 @@ int Application::run() {
         cancelWifiConnection(ui);
         std::fill(ui.wifi.password.begin(), ui.wifi.password.end(), '\0');
 
-        if (!running) {
+        if (!running || KiddosApp::terminationRequested) {
+            running = false;
             musicPlaybackController.stopAndRemember(ui);
         }
 

@@ -4,6 +4,7 @@
 #include "NavigationController.hpp"
 
 #include "MusicBrowserController.hpp"
+#include "MusicSeekPolicy.hpp"
 #include "MusicPlaybackController.hpp"
 #include "MusicBackPolicy.hpp"
 #include "ParentCenter.hpp"
@@ -607,7 +608,12 @@ void NavigationController::handleLeft() {
     Screen screen = context_.navigation.current();
     UI& ui = context_.ui;
 
-    if (screen == Screen::Home) {
+    const double storySeek = KiddosApp::storySeekSeconds(
+        screen, KiddosInput::Action::Left,
+        context_.musicPlayback.storyMode());
+    if (storySeek != 0.0) {
+        (void)context_.musicPlayback.seekRelative(ui, storySeek);
+    } else if (screen == Screen::Home) {
         context_.homeGrid.moveLeft();
     } else if (screen == Screen::Music) {
         moveCollection(-1);
@@ -646,7 +652,12 @@ void NavigationController::handleRight() {
     Screen screen = context_.navigation.current();
     UI& ui = context_.ui;
 
-    if (screen == Screen::Home) {
+    const double storySeek = KiddosApp::storySeekSeconds(
+        screen, KiddosInput::Action::Right,
+        context_.musicPlayback.storyMode());
+    if (storySeek != 0.0) {
+        (void)context_.musicPlayback.seekRelative(ui, storySeek);
+    } else if (screen == Screen::Home) {
         context_.homeGrid.moveRight();
     } else if (screen == Screen::Music) {
         moveCollection(1);

@@ -88,6 +88,7 @@ struct UI {
     bool musicProgressKnown = false;
     int themedMusicResources = -1;
     bool musicShuffleEnabled = false;
+    bool musicStoryMode = false;
     int musicCurrentTrackIndex = -1;
     SDL_Texture* parentLibraryImages[5] = {};
     std::string parentLibraryArtworkPaths[5];

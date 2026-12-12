@@ -91,9 +91,12 @@ Example:
 - The playlist must contain at least one supported audio file. Tracks may be in the playlist directory or in nested subdirectories.
 - Accepted audio extensions: `.mp3`, `.m4a`, `.aac`, `.flac`, `.ogg`, `.opus`, `.wav`, `.wma`.
 - The playlist folder is the assignable item. Individual tracks are not shown as Parent Center items.
+- Playlists default to Music mode. An optional `playlist.conf` in the playlist root can set `playback_mode=story`; absent or unknown values remain Music. This is a playlist playback setting and does not add a new content category or change slot assignments.
+- Story playlists play chapters in the existing filename order, sequentially, without shuffle or repeat. Use zero-padded chapter names when ordering matters.
 - Optional individual track art is associated by an adjacent sidecar named by appending `.cover.jpg` or `.cover.png` to the full audio filename. For example, `track-01.mp3.cover.jpg`. JPEG and PNG are supported. MP3 ID3v2 APIC and FLAC PICTURE artwork is extracted when practical; explicit sidecars take priority, then embedded art, then playlist cover art.
 - The sidecar name is the stable local contract for future Media Manager ingestion, preview, replacement, and offline playback. No network artwork lookup is performed by the handheld.
-- The one listening-session checkpoint and shuffle preference are stored per playlist beneath `/storage/.config/kiddos/music-state/`. A legacy global shuffle choice in `experience.conf` seeds a playlist only until that playlist receives its own saved player options. Playlists always loop; repeat is not configurable or persisted.
+- Music mode retains its existing listening-session checkpoint and per-playlist shuffle preference beneath `/storage/.config/kiddos/music-state/`. Music playlists loop; repeat is not configurable or persisted.
+- Story mode stores independent playback progress for each playlist beneath `/storage/.config/kiddos/music-state/`. It checkpoints while playing and immediately on pause, stop, graceful shutdown, or chapter change. Resuming rewinds ten seconds once, clamped at the beginning. A changed or missing audio file discards its old progress.
 
 Example:
 
@@ -105,6 +108,37 @@ Example:
       track-01.mp3
       track-01.mp3.cover.jpg
       track-02.mp3
+```
+
+Story playlists use the same folder, artwork, slot, and direct/choose behavior.
+For a single-file audiobook, add `playlist.conf` beside the audio file:
+
+```text
+/storage/roms/
+  music/
+    Bedtime Story/
+      cover.jpg
+      playlist.conf        # playback_mode=story
+      Bedtime Story.mp3
+```
+
+`playlist.conf` contains one line:
+
+```text
+playback_mode=story
+```
+
+For a multi-chapter audiobook, keep chapters in that playlist folder and use
+zero-padded names so alphabetical order is playback order:
+
+```text
+/storage/roms/
+  music/
+    The Hobbit/
+      cover.jpg
+      playlist.conf        # playback_mode=story
+      Chapter 01 - An Unexpected Party.mp3
+      Chapter 02 - Roast Mutton.mp3
 ```
 
 ### TV Shows
@@ -167,21 +201,24 @@ Per-category modes and collection order are stored in `/storage/.config/kiddos/e
 
 ### Music player state
 
-For each playlist, `/storage/.config/kiddos/music-state/<stable-playlist-id>.conf`
-uses `KIDDOS_MUSIC_STATE_V1` followed by one quoted absolute track path and a
-playback position in seconds. The current filename ID is the 64-bit FNV-1a
-hash of the canonical playlist directory path. This is a single
-last-listening-session checkpoint, not a bookmark for each song. Reopening
-that playlist resumes the checkpointed track and position. Deliberate
-selection, previous/next, shuffle, and natural progression start their
-destination track at zero; pause and resume retain the live player position.
-Existing V1 checkpoint files are read as-is under these semantics and require
-no migration. A playlist's shuffle preference remains in its separate
-`.options` file; the current V2 options format contains only shuffle. Legacy
-V1 options are read once, their shuffle value is retained, and their repeat
-value is discarded as the file is atomically upgraded to V2. The future Media Manager must preserve the playlist path and
-state files and must not reinterpret the session checkpoint as per-track
-resume data.
+Music mode keeps its existing
+`/storage/.config/kiddos/music-state/<stable-playlist-id>.conf` file:
+`KIDDOS_MUSIC_STATE_V1`, one quoted absolute track path, and a position in
+seconds. Its ID is the 64-bit FNV-1a hash of the canonical playlist directory
+path. This remains a single last-listening-session checkpoint. Existing V1
+files need no migration. Shuffle preference remains in a separate `.options`
+file; the current V2 format contains only shuffle. Legacy V1 options retain
+shuffle and discard repeat when upgraded.
+
+Story mode uses the same stable playlist ID with a `.story` suffix and the
+`KIDDOS_STORY_PROGRESS_V1` format. The atomic file contains the playlist and
+track paths, position, file device/inode/size/modified/changed timestamps, and
+a pending-rewind marker. A fingerprint mismatch clears that playlist's saved
+progress and playback starts from the beginning of available content. A
+pending marker makes an interrupted resume idempotent. Existing Music V1
+checkpoints are not imported into Story mode because they do not contain a
+content fingerprint. The future Media Manager must preserve both `.conf` and
+`.story` files and must not reinterpret either as a per-track catalog.
 
 On V1/V2/V3/V4 migration, KiddOS writes a retained `experience.conf.pre-v5` copy before replacing the old file. Existing ordered collection entries are retained where valid; V3 alphabetical mode preserves the previously displayed order. All remaining valid installed items are appended deterministically. V3 items previously hidden from children become available in Choose & Play. Direct Play assignments remain in `slots.conf` and are never selected or rewritten as a fallback when missing. For a new configuration without prior order, installed content starts alphabetically. On startup, removed items are pruned from collection order and newly installed items append; underlying media is never deleted. A malformed file or failed backup/write is not silently replaced or reported as success. V5 is saved through a temporary file and rename.
 

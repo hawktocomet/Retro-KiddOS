@@ -82,8 +82,14 @@ bool resumeMusic() {
     isPlaying = true;
     return true;
 }
+bool seekMusic(double position) {
+    if (!isPlaying && !isPaused) return false;
+    positionSeconds = position;
+    return true;
+}
 bool musicPaused() { return isPaused; }
 bool musicPlaying() { return isPlaying; }
+bool musicEndedNaturally() { return true; }
 bool queryMusicPlaybackState(MusicPlaybackState& state) {
     if (!isPlaying && !isPaused) return false;
     state.positionSeconds = positionSeconds;

@@ -55,6 +55,8 @@ build_kiddos() {
         "$SCRIPT_DIR/services/MusicLauncher.cpp"
         "$SCRIPT_DIR/services/MusicWorkflow.cpp"
         "$SCRIPT_DIR/services/MediaPlaybackWorkflow.cpp"
+        "$SCRIPT_DIR/services/MusicPlaylistConfig.cpp"
+        "$SCRIPT_DIR/services/StoryProgressStore.cpp"
         "$SCRIPT_DIR/services/GameLauncher.cpp"
         "$SCRIPT_DIR/services/GameProgressStore.cpp"
         "$SCRIPT_DIR/services/GameAssistanceStore.cpp"

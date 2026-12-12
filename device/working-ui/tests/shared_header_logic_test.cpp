@@ -28,7 +28,7 @@ int main() {
     assert(music.first.icon == HeaderHintIcon::Move);
     const auto nowPlaying = KiddosUI::headerHints(HeaderContext::NowPlaying);
     assert(nowPlaying.first.icon == HeaderHintIcon::SelectHold);
-    assert(std::strcmp(nowPlaying.first.label, "HOLD TO EXIT") == 0);
+    assert(std::strcmp(nowPlaying.first.label, "HOLD EXIT") == 0);
     assert(nowPlaying.second.icon == HeaderHintIcon::Pocket);
     assert(std::strcmp(nowPlaying.second.label, "Pocket Mode") == 0);
     assert(nowPlaying.second.icon != HeaderHintIcon::X);
