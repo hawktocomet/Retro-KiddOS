@@ -41,6 +41,8 @@ and the hardware service have their own host tests under `device/shared/` and
 The application build instructions and required external toolchain are in
 [`device/working-ui/README.md`](device/working-ui/README.md). This repository
 does not include the external sysroot or a complete firmware image.
+The fresh-clone host commands and gated Green bring-up plan are in
+[`docs/GREEN-DEVELOPMENT-GUIDE.md`](docs/GREEN-DEVELOPMENT-GUIDE.md).
 
 ## Licensing and distribution
 

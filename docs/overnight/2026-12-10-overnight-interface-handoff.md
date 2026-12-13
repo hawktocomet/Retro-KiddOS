@@ -253,7 +253,7 @@ and run the following. This restores the prior authorized manifest, reapplies
 its runtime files, and restarts Home. It does not reboot Blue:
 
 ```sh
-export KIDDOS_DEVICE=kiddos-blue
+export KIDDOS_DEVICE=PRIVATE_DEVICE_ALIAS
 ssh "$KIDDOS_DEVICE" 'set -eu
 /usr/libexec/kiddos-runtime-integrity --rollback-update /storage/.config/kiddos/runtime-overrides.json.rollback-20261210-094038-98655
 systemctl restart kiddos-runtime-integrity.service

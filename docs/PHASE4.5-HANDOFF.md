@@ -101,7 +101,7 @@ Previews: [Blue Now Playing](../../Build-Workspace/build/phase45-now-playing-the
 ## Music Pocket Mode investigation and implementation
 
 The first read-only SSH attempt to Blue failed with no route. A later bounded
-inspection through `kiddos-blue` connected to RPPBLUE without changing device
+inspection through `PRIVATE_DEVICE_ALIAS` connected to the device without changing device
 state. `/proc/bus/input/devices` identified `rk8xx_pwrkey` as `/dev/input/event0`
 with `KEY_POWER` capability and the separate GO-Super Gamepad on `event1`.
 Installed logind configuration reports `HandlePowerKey=suspend`. The existing
@@ -198,8 +198,8 @@ the MP3 nor attribution file is in the source repository or release image.
 
 The final ARM64 build passed with SHA-256
 `915b33637165b323f2bd007d4b5784d3d826c0ff2ae6e88fc5c034269e2ca073`; it was
-reused without rebuilding. The persistent SSH alias `kiddos-blue` resolves to
-`root@192.168.0.89` and connected to Blue. The incremental deployment used
+reused without rebuilding. The persistent SSH alias `PRIVATE_DEVICE_ALIAS` resolves to
+`PRIVATE_DEVICE_ENDPOINT` and connected to Blue. The incremental deployment used
 `KIDDOS_PRESERVE_GAMBATTE_REMAP=1`: one UI file changed, 26 managed files were
 SHA-skipped, and the device remap remained unchanged. Installed UI SHA-256
 matches the build. Rollback is retained at
@@ -282,8 +282,8 @@ The host CMake build passed. The ARM64 build passed with SHA-256
 previous build remains at
 `../Build-Workspace/build/arm64/kiddos-ui.pre-build-20261206-091607`.
 
-Blue was reached using the persistent `kiddos-blue` SSH alias, which resolves
-to `root@192.168.0.89`. Incremental deployment used
+Blue was reached using the persistent `PRIVATE_DEVICE_ALIAS` SSH alias, which resolves
+to `PRIVATE_DEVICE_ENDPOINT`. Incremental deployment used
 `KIDDOS_PRESERVE_GAMBATTE_REMAP=1`: the UI and ISC notice were installed, and
 26 managed files were SHA-skipped; 763,864 payload bytes were sent. Installed
 UI SHA-256 is `903c759980e390d19679e56f02fbb63739fd62dc17ec56791a1034958e812b76`,
@@ -345,7 +345,7 @@ is documented below and awaits the owner's targeted physical retest. Phase
 
 ### Blue hardware findings
 
-Read-only inspection through `ssh kiddos-blue` reached RPPBLUE. The dedicated
+Read-only inspection through `ssh PRIVATE_DEVICE_ALIAS` reached the device. The dedicated
 power input is `/dev/input/event0`, named `rk8xx_pwrkey`, with `KEY_POWER`
 capability; `GO-Super Gamepad` is a separate `event1`. `/etc/systemd/logind.conf`
 sets `HandlePowerKey=suspend`. The backlight exposes `brightness`,
@@ -386,7 +386,7 @@ all hardware-service tests passed. The service was cross-built with
 `aarch64-linux-gnu-g++`.
 
 The correction was incrementally deployed using
-`KIDDOS_DEVICE=kiddos-blue` and `KIDDOS_PRESERVE_GAMBATTE_REMAP=1`. The
+`KIDDOS_DEVICE=PRIVATE_DEVICE_ALIAS` and `KIDDOS_PRESERVE_GAMBATTE_REMAP=1`. The
 installed hardware-service SHA-256 matches the ARM64 artifact above. The
 previous service remains at
 `/storage/.config/kiddos/retropixel-server.pre-deploy-20261206-112808`. The UI
@@ -453,7 +453,7 @@ is uninterrupted on the device.
 
 ### Blue deployment and health
 
-Incremental deployment used `KIDDOS_DEVICE=kiddos-blue` and
+Incremental deployment used `KIDDOS_DEVICE=PRIVATE_DEVICE_ALIAS` and
 `KIDDOS_PRESERVE_GAMBATTE_REMAP=1`. The hardware service was installed first;
 the UI deployer then transferred only the changed UI executable and skipped 27
 unchanged managed files. Deployed checksums match the builds above. Rollback
@@ -521,7 +521,7 @@ Host hardware-service tests and the shared-control tests passed. The host
 service compiled successfully. The ARM64 artifact is
 `../Build-Workspace/build/phase4.5b/diagnostic-arm64/retropixel-server`,
 SHA-256 `b18ba9eb02410efa8f39c0e0e079be1268c7246a7ce6d5d44a47f4b749fc8058`.
-The deployment used `KIDDOS_DEVICE=kiddos-blue` and
+The deployment used `KIDDOS_DEVICE=PRIVATE_DEVICE_ALIAS` and
 `KIDDOS_PRESERVE_GAMBATTE_REMAP=1`. Blue's installed hardware-service hash
 matches the artifact. The prior binary remains at
 `/storage/.config/kiddos/retropixel-server.pre-deploy-20261206-122442`.
@@ -616,7 +616,7 @@ The V1 listening-session checkpoint remains unchanged.
 ### Blue deployment and stock-kernel validation
 
 The UI and hardware service were incrementally deployed to Blue using
-`KIDDOS_DEVICE=kiddos-blue` and `KIDDOS_PRESERVE_GAMBATTE_REMAP=1`. The UI
+`KIDDOS_DEVICE=PRIVATE_DEVICE_ALIAS` and `KIDDOS_PRESERVE_GAMBATTE_REMAP=1`. The UI
 deployer transferred one changed executable and skipped 27 unchanged files.
 Installed checksums match the artifacts above. Rollback copies are:
 
@@ -645,7 +645,7 @@ under `../Build-Workspace/build/phase45-final-20261206/rollback/`.
 The known-good original Linux DTB and offline rollback instructions remain at
 `build/backlight-investigation-20261206/deployment-rollback-ldo1-dtb-20261206/`.
 
-Following the reboot, SSH through `kiddos-blue` succeeded. The UI, hardware,
+Following the reboot, SSH through `PRIVATE_DEVICE_ALIAS` succeeded. The UI, hardware,
 ConnMan, and SSH services were active; `/storage` was writable with 3.9 GiB
 available; `/flash` was mounted read-only; and `bl_power=0`, brightness 50,
 actual brightness 50. The regulator summary showed the `vcc_bl` consumer.
@@ -697,7 +697,7 @@ service SHA-256 is
 ARM64/deployed SHA-256 is
 `48d2088169b7b9ad2f6082c74ec4db5ba5b31527710fb2ad25ce3d45616e2792`.
 
-The incremental hardware-service deployment used `kiddos-blue` with
+The incremental hardware-service deployment used `PRIVATE_DEVICE_ALIAS` with
 `KIDDOS_PRESERVE_GAMBATTE_REMAP=1`. Its rollback copy is
 `/storage/.config/kiddos/retropixel-server.pre-deploy-20261206-205601`.
 Installed checksum matches the ARM64 artifact. UI, hardware, ConnMan, and SSH

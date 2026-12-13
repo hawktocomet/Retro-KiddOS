@@ -108,7 +108,7 @@ The deployment script transfers the executable and MPV configuration, verifies t
 
 Device:
 
-`root@192.168.0.89` — RPPBLUE
+`PRIVATE_DEVICE_ENDPOINT` — the device
 
 Deployed executable:
 

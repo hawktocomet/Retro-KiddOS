@@ -167,7 +167,7 @@ was running. Blue was left in Home.
 Rollback without touching the application-data catalog:
 
 ```sh
-ssh kiddos-blue
+ssh PRIVATE_DEVICE_ALIAS
 /usr/libexec/kiddos-runtime-integrity --rollback-update /storage/.config/kiddos/runtime-overrides.json.rollback-20261211-130553-181558
 systemctl restart kiddos-runtime-integrity.service
 systemctl restart kiddos-home.service

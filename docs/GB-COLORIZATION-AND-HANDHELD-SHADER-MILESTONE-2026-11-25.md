@@ -2,8 +2,8 @@
 
 ## Status
 
-Completed, deployed, and hardware-verified on RPPBLUE
-(`root@192.168.0.89`).
+Completed, deployed, and hardware-verified on the device
+(`PRIVATE_DEVICE_ENDPOINT`).
 
 ## Game Boy compatibility colorization
 
@@ -56,7 +56,7 @@ Build and deployment
 - Deployed using device/working-ui/deploy-kiddos-ui.sh.
 - Deployment script verified the staged binary checksum and profiles.
 - New KiddOS service started successfully.
-- Deployment target: RPPBLUE only.
+- Deployment target: the device only.
 - Purple and green devices were not changed.
 Hardware verification
 User confirmed the result works on the device.

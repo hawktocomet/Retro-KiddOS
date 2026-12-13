@@ -54,7 +54,7 @@ minimum.
   `storage.mount` without requiring STORAGE, so the best-effort service does
   not pull in a mount or gate KiddOS Home. Its failure messages distinguish an
   absent mount, wrong filesystem, UUID mismatch, and filesystem error.
-- Read-only SSH inspection was attempted through `kiddos-blue` and denied by
+- Read-only SSH inspection was attempted through `PRIVATE_DEVICE_ALIAS` and denied by
   host authentication. No device credentials were read or changed, and no
   device logs were available to establish the boot failure’s cause.
 
@@ -203,7 +203,7 @@ The pre-existing untracked `--help/` path remains untouched.
 4. If SSH is available, collect only non-secret status and journal evidence:
 
    ```sh
-   KIDDOS_DEVICE=kiddos-blue
+   KIDDOS_DEVICE=PRIVATE_DEVICE_ALIAS
    ssh "$KIDDOS_DEVICE" 'systemctl is-active connman.service sshd.service kiddos-home.service kiddos-journal-storage.service; systemctl --failed --no-pager; journalctl -b -u kiddos-journal-storage.service --no-pager; grep -F "savestate_directory = \"/storage/.config/kiddos/game-progress/states\"" /storage/.config/retroarch/retroarch.cfg; test -d /storage/.config/kiddos/game-progress/states'
    ```
 
@@ -382,7 +382,7 @@ tooling was validated without building another OS image.
   To restore it if the owner reports a regression:
 
   ```sh
-  KIDDOS_DEVICE=kiddos-blue
+  KIDDOS_DEVICE=PRIVATE_DEVICE_ALIAS
   ssh "$KIDDOS_DEVICE" 'set -eu; systemctl stop kiddos-home.service; cp -p /storage/roms/.kiddos/kiddos-ui.pre-stabilization-20261209-142706-36349 /storage/roms/.kiddos/kiddos-ui; sync; systemctl start kiddos-home.service; sleep 3; systemctl is-active kiddos-home.service; sha256sum /storage/roms/.kiddos/kiddos-ui'
   ```
 
@@ -507,7 +507,7 @@ SHA-256 `66f27f6af21b25ee73941e1bdbc1a1fe0880c1cd1053e2b345a27618dfb1d7e0`.
 If a visual regression is found, Blue can restore it with:
 
 ```sh
-KIDDOS_DEVICE=kiddos-blue
+KIDDOS_DEVICE=PRIVATE_DEVICE_ALIAS
 ssh "$KIDDOS_DEVICE" 'set -eu; systemctl stop kiddos-home.service; cp -p /storage/roms/.kiddos/kiddos-ui.pre-stabilization-20261209-155755-47317 /storage/roms/.kiddos/kiddos-ui; sync; systemctl start kiddos-home.service; sleep 3; systemctl is-active kiddos-home.service; sha256sum /storage/roms/.kiddos/kiddos-ui'
 ```
 
@@ -583,7 +583,7 @@ states are the rollback values. Restore the prior known-working overlay build
 with:
 
 ```sh
-ssh kiddos-blue 'set -eu; systemctl stop kiddos-home.service; cp -p /storage/roms/.kiddos/kiddos-ui.pre-home-header-20261209-173612-52748 /storage/roms/.kiddos/kiddos-ui; rm -f /storage/roms/.kiddos-ui-assets/kiddos-home-badge.png /storage/.config/kiddos/home-timezone.conf; sync; systemctl start kiddos-home.service; sleep 3; systemctl is-active kiddos-home.service; sha256sum /storage/roms/.kiddos/kiddos-ui'
+ssh PRIVATE_DEVICE_ALIAS 'set -eu; systemctl stop kiddos-home.service; cp -p /storage/roms/.kiddos/kiddos-ui.pre-home-header-20261209-173612-52748 /storage/roms/.kiddos/kiddos-ui; rm -f /storage/roms/.kiddos-ui-assets/kiddos-home-badge.png /storage/.config/kiddos/home-timezone.conf; sync; systemctl start kiddos-home.service; sleep 3; systemctl is-active kiddos-home.service; sha256sum /storage/roms/.kiddos/kiddos-ui'
 ```
 
 Confirm the restored executable SHA-256 is
