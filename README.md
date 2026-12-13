@@ -43,6 +43,8 @@ The application build instructions and required external toolchain are in
 does not include the external sysroot or a complete firmware image.
 The fresh-clone host commands and gated Green bring-up plan are in
 [`docs/GREEN-DEVELOPMENT-GUIDE.md`](docs/GREEN-DEVELOPMENT-GUIDE.md).
+The local active-input and archive storage policy is in
+[`docs/DEVELOPMENT-STORAGE.md`](docs/DEVELOPMENT-STORAGE.md).
 
 ## Licensing and distribution
 
