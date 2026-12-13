@@ -21,6 +21,7 @@ FLASH = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(FLASH)
 
 MMC_SERIAL = "0x237f9ad1"
+TEST_CARD_BYTES = 8_000_000_000
 MMC_BY_ID = Path(f"/dev/disk/by-id/mmc-SU08G_{MMC_SERIAL}")
 
 
@@ -47,7 +48,7 @@ def disk(kind: str = "usb", *, serial: str = "reader-123", mounted: bool = False
     native = kind == "mmc"
     return {
         "type": "disk", "name": "/dev/mmcblk0" if native else "/dev/sdb",
-        "tran": kind, "size": FLASH.CARD_BYTES, "serial": serial,
+        "tran": kind, "size": TEST_CARD_BYTES, "serial": serial,
         "model": None if native else "SD/MMC", "ro": False,
         "rm": False if native else True, "log-sec": 512,
         "pttype": "dos", "mountpoints": [], "children": parts,
@@ -96,7 +97,7 @@ def test_native_mmc_metadata_and_layout() -> None:
     chosen = choose([card], card, MMC_SERIAL, "mmc", MMC_BY_ID,
                     mmc_metadata())
     require(chosen is card, "actual Arch native MMC metadata was rejected")
-    expected_sizes = (2_147_483_648, 1_056_965_120, 4_710_203_392)
+    expected_sizes = (2_147_483_648, 536_870_912)
     require(tuple(part["size"] for part in card["children"]) == expected_sizes,
             "MMC regression fixture no longer matches actual lsblk byte sizes")
     require(FLASH.candidate_layout(card["children"]),
@@ -167,7 +168,7 @@ def test_usb_and_common_safety() -> None:
     wrong_sector = copy.deepcopy(initial)
     wrong_sector["log-sec"] = 4096
     wrong_capacity = copy.deepcopy(initial)
-    wrong_capacity["size"] -= 512
+    wrong_capacity["size"] = FLASH.MIN_CARD_BYTES - 512
     malformed_layout = disk(final=True)
     malformed_layout["children"][0]["start"] += 1
     cases = (
@@ -212,7 +213,7 @@ def test_actual_host_metadata_if_present() -> None:
         MMC_SERIAL, path, "mmc", MMC_BY_ID)
     require(disk_state == repeated_disk and metadata == repeated_metadata,
             "repeated live inspections reported a spurious identity/layout change")
-    require(disk_state["size"] == 7_948_206_080 and
+    require(FLASH.MIN_CARD_BYTES <= disk_state["size"] <= FLASH.MAX_CARD_BYTES and
             metadata["sysfs_serial"] == MMC_SERIAL and metadata["sysfs_name"] == "SU08G",
             "live host MMC identity differs from the regression target")
 
@@ -235,13 +236,13 @@ def test_udev_order_and_preflight_diagnostics() -> None:
     require(first == second,
             "order-only changes to udev set properties were treated as identity changes")
 
-    expected_device = {"size": FLASH.CARD_BYTES, "log-sec": 512}
-    observed_device = {"size": FLASH.CARD_BYTES - 512, "log-sec": 512}
+    expected_device = {"size": TEST_CARD_BYTES, "log-sec": 512}
+    observed_device = {"size": TEST_CARD_BYTES - 512, "log-sec": 512}
     expected_metadata = {"sysfs_serial": MMC_SERIAL, "udev": {"ID_SERIAL": MMC_SERIAL}}
     observed_metadata = {"sysfs_serial": "other", "udev": {"ID_SERIAL": "other"}}
     differences = FLASH.device_state_differences(
         10, 11, Path("/dev/mmcblk0"), Path("/dev/sdb"),
-        FLASH.CARD_BYTES - 512, 4096, expected_device, observed_device,
+        TEST_CARD_BYTES - 512, 4096, expected_device, observed_device,
         expected_metadata, observed_metadata,
     )
     require(any("block device identity (st_rdev): expected=10; observed=11" in item
@@ -267,7 +268,7 @@ def test_udev_order_and_preflight_diagnostics() -> None:
             "preflight diagnostics omitted changed udev identity")
 
 
-def simulate_preflight(initial, current=None, *, capacity=FLASH.CARD_BYTES,
+def simulate_preflight(initial, current=None, *, capacity=TEST_CARD_BYTES,
                        sector_size=512, descriptor_identity=None):
     """Run preflight with live card metadata and simulated privileged ioctls."""
     path = MMC_BY_ID.resolve(strict=True)
@@ -325,10 +326,10 @@ def test_end_to_end_privileged_preflight_with_live_mmc() -> None:
             opened[0][1] & FLASH.os.O_ACCMODE == FLASH.os.O_RDONLY,
             "preflight did not open the target read-only")
 
-    _, _, error, _ = simulate_preflight(actual, capacity=FLASH.CARD_BYTES + 512)
+    _, _, error, _ = simulate_preflight(actual, capacity=TEST_CARD_BYTES + 512)
     require(error is not None and "device capacity bytes:" in error and
-            f"expected={FLASH.CARD_BYTES}" in error and
-            f"observed={FLASH.CARD_BYTES + 512}" in error,
+            f"expected={TEST_CARD_BYTES}" in error and
+            f"observed={TEST_CARD_BYTES + 512}" in error,
             "genuine capacity mismatch did not fail with diagnostics")
 
     _, _, error, _ = simulate_preflight(actual, sector_size=4096)
@@ -386,8 +387,10 @@ def test_safe_removal_outcomes() -> None:
 
 
 def test() -> None:
-    require(FLASH.IMAGE_BYTES == FLASH.CARD_BYTES,
-            "factory image length no longer matches the pinned candidate geometry")
+    require(FLASH.IMAGE_BYTES < TEST_CARD_BYTES and
+            FLASH.IMAGE_BYTES < FLASH.MIN_CARD_BYTES and
+            FLASH.MIN_CARD_BYTES < FLASH.MAX_CARD_BYTES,
+            "compact image/capacity bounds are inconsistent")
     test_native_mmc_metadata_and_layout()
     test_partition_byte_geometry()
     test_usb_and_common_safety()

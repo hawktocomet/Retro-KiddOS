@@ -5,27 +5,39 @@ DISK="${1:?usage: sudo $0 WHOLE_DISK OUTPUT_DIRECTORY}"
 OUTPUT="${2:?usage: sudo $0 WHOLE_DISK OUTPUT_DIRECTORY}"
 BOOT_UUID=1212-3801
 STORAGE_UUID=66a1cba6-bd6c-4d85-8545-c508246ae2ee
-CARD_BYTES=7948206080
 
 [[ -b "$DISK" ]] || { echo "not a block device: $DISK" >&2; exit 2; }
 [[ "$(lsblk -dn -o TYPE -- "$DISK")" == disk ]] || {
     echo "provide the whole SD card device, not a partition: $DISK" >&2; exit 2;
 }
-[[ "$(blockdev --getsize64 "$DISK")" == "$CARD_BYTES" ]] || {
-    echo "card capacity mismatch; refusing to read this device" >&2; exit 3;
-}
 python3 - "$DISK" <<'PY'
 import json
 import subprocess
 import sys
+
+disk = sys.argv[1]
+card_sectors = int(subprocess.check_output(["blockdev", "--getsz", disk], text=True))
+if not 8_421_376 <= card_sectors <= 0xFFFFFFFF:
+    raise SystemExit("card capacity is outside the supported KiddOS MBR range; refusing to read")
 table = json.loads(subprocess.check_output(["sfdisk", "--json", sys.argv[1]], text=True))["partitiontable"]
-expected = [(32768, 4194304, "c", True), (4227072, 2064385, "83", False),
-            (6324224, 9199616, "7", False)]
 actual = [(p.get("start"), p.get("size"), p.get("type", "").lower(),
            bool(p.get("bootable"))) for p in table.get("partitions", [])]
-if (table.get("label"), table.get("id", "").lower(), table.get("sectorsize")) != \
-        ("dos", "0xc2d0771b", 512) or actual != expected:
+expected_prefix = [(32768, 4194304, "c", True)]
+if len(actual) not in (2, 3):
     raise SystemExit("partition geometry mismatch; refusing to read this device")
+if (table.get("label"), table.get("id", "").lower(), table.get("sectorsize")) != \
+        ("dos", "0xc2d0771b", 512) or actual[0] != expected_prefix[0]:
+    raise SystemExit("partition geometry mismatch; refusing to read this device")
+if actual[1][0] != 4227072 or actual[1][2:] != ("83", False) or \
+        actual[1][1] not in (1048576, 2064385):
+    raise SystemExit("STORAGE geometry mismatch; refusing to read this device")
+if len(actual) == 2:
+    if actual[1][1] not in (1048576, 2064385):
+        raise SystemExit("STORAGE geometry is outside the first-boot transaction; refusing to read")
+else:
+    if actual[1][1] != 2064385 or actual[2] != \
+            (6324224, card_sectors - 6324224, "7", False):
+        raise SystemExit("GAMES geometry mismatch; refusing to read this device")
 PY
 
 part_for() {

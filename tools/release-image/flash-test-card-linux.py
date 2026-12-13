@@ -11,8 +11,10 @@ import stat
 import struct
 import subprocess
 
-CARD_BYTES = 7_948_206_080
-IMAGE_BYTES = CARD_BYTES
+SECTOR = 512
+IMAGE_BYTES = (4_227_072 + 1_048_576) * SECTOR
+MIN_CARD_BYTES = (6_324_224 + 2_097_152) * SECTOR
+MAX_CARD_BYTES = 0xFFFFFFFF * SECTOR
 BLOCK = 4 * 1024 * 1024
 UDEV_SET_PROPERTIES = {"DEVLINKS", "TAGS", "CURRENT_TAGS"}
 COLUMNS = (
@@ -21,8 +23,7 @@ COLUMNS = (
 )
 CANDIDATE_PARTITIONS = (
     (32768, 4194304, "0xc", "vfat"),
-    (4227072, 2064385, "0x83", "ext4"),
-    (6324224, 9199616, "0x7", "exfat"),
+    (4227072, 1048576, "0x83", "ext4"),
 )
 
 
@@ -155,7 +156,8 @@ def select_card(devices, serial, path, kind, *, by_id=None, metadata=None,
     matches = [disk for disk in devices if
                disk["type"] == "disk" and
                (disk.get("tran") or "").lower() == kind and
-               disk["size"] == CARD_BYTES and
+               MIN_CARD_BYTES <= disk["size"] <= MAX_CARD_BYTES and
+               disk["size"] % SECTOR == 0 and
                (disk.get("serial") or "").strip() == serial]
     if len(matches) != 1 or Path(matches[0]["name"]) != path:
         raise ValueError("Test card identity is unavailable or ambiguous")
@@ -201,7 +203,7 @@ def verify_image(image, expected):
     with image.open("rb") as source:
         info = os.fstat(source.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_size != IMAGE_BYTES:
-            raise ValueError("Use the full-size, geometry-matched factory image")
+            raise ValueError("Use the compact expandable KiddOS factory image")
         if file_digest(source, "sha256").hexdigest() != expected:
             raise ValueError("Factory image checksum does not match the build manifest")
 
@@ -240,12 +242,16 @@ def device_state_differences(identity, descriptor_identity, by_id_path,
     checks = (
         ("block device identity (st_rdev)", identity, descriptor_identity),
         ("stable by-id resolved path", str(by_id_path), str(observed_by_id_path)),
-        ("device capacity bytes", CARD_BYTES, capacity),
+        ("device capacity bytes", device.get("size"), capacity),
         ("logical sector size bytes (lsblk)", device.get("log-sec"), sector_size),
         ("logical sector size bytes (required)", 512, sector_size),
     )
     for field, expected, observed in checks:
         differences.extend(value_differences(expected, observed, field))
+    if not MIN_CARD_BYTES <= capacity <= MAX_CARD_BYTES:
+        differences.append(
+            f"device capacity bytes: expected range={MIN_CARD_BYTES}..{MAX_CARD_BYTES}; observed={capacity}"
+        )
     differences.extend(value_differences(device, current, "lsblk"))
     differences.extend(value_differences(metadata, current_metadata,
                                          "sysfs/udev"))
@@ -319,7 +325,7 @@ def flash(image, expected, by_id, serial):
     with image.open("rb") as source:
         info = os.fstat(source.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_size != IMAGE_BYTES:
-            raise ValueError("Use the full-size, geometry-matched factory image")
+            raise ValueError("Use the compact expandable KiddOS factory image")
         if file_digest(source, "sha256").hexdigest() != expected:
             raise ValueError("Factory image checksum does not match the build manifest")
         source.seek(0)
@@ -396,7 +402,7 @@ def flash(image, expected, by_id, serial):
                          "\n  - ".join(post_write_identity_differences))
     final, _ = inspect(serial, path, kind, by_id, after_write=True)
     capacity_differences = value_differences(
-        CARD_BYTES, final.get("size"), "verified card capacity bytes")
+        device.get("size"), final.get("size"), "verified card capacity bytes")
     if capacity_differences:
         raise VerificationFailure("Verified card capacity changed after writing:\n  - " +
                                   "\n  - ".join(capacity_differences))

@@ -85,6 +85,7 @@ def storage_default_test() -> None:
         (cache / "shadow").touch()
         diagnostics = storage / ".kiddos-diagnostics"
         diagnostics.mkdir(mode=0o700)
+        (storage / "roms").mkdir()
         wireless = storage / ".config/rpp-wireless-persist"
         wireless.mkdir()
         (wireless / "desired").write_text("aircrack\n")
@@ -340,13 +341,17 @@ def mpv_video_overlay_capability_test() -> None:
 
 def test() -> None:
     BUILDER.geometry_check()
-    require(BUILDER.CARD_BYTES == 7_948_206_080, "fixed card capacity changed")
     require(BUILDER.P1_START == 32768 and BUILDER.P1_SIZE == 4194304,
             "RETROPIXEL geometry changed")
-    require(BUILDER.P2_START == 4227072 and BUILDER.P2_SIZE == 2064385,
-            "STORAGE geometry changed")
-    require(BUILDER.P3_START == 6324224 and BUILDER.P3_SIZE == 9199616,
-            "GAMES geometry changed")
+    require(BUILDER.P2_START == 4227072 and BUILDER.P2_SIZE == 1048576 and
+            BUILDER.EXPANDED_P2_SIZE == 2064385,
+            "compact and expanded STORAGE geometry changed")
+    require(BUILDER.P3_START == 6324224 and
+            BUILDER.MIN_CARD_BYTES ==
+            (BUILDER.P3_START + BUILDER.MIN_GAMES_SECTORS) * BUILDER.SECTOR,
+            "capacity-based GAMES start or minimum card capacity changed")
+    require(BUILDER.GAMES_TEMPLATE_BYTES == 128 * 1024 * 1024,
+            "standalone content-free GAMES validation template changed")
     require(BUILDER.GAMES_GUID == "2d5d765b-f0b0-4b5d-8e49-2dd77c6d5e5f",
             "GAMES exFAT volume GUID changed")
     require(BUILDER.EXPECTED["kernel"] ==
@@ -399,10 +404,19 @@ def test() -> None:
             "accepted hardware service is not launched directly")
     require("RequiresMountsFor=/storage/roms" in runtime,
             "runtime recovery is not ordered after the prebuilt GAMES mount")
+    resize = (system / "kiddos-firstboot-resize.service").read_text()
+    games_mount = (system / "storage-roms.mount").read_text()
+    require("ConditionPathExists=/storage/.please_resize_me" in resize and
+            "After=local-fs.target storage.mount systemd-udevd.service" in resize and
+            "Before=storage-roms.mount kiddos.target" in resize,
+            "first-boot capacity expansion is not ordered before KiddOS startup")
+    require("After=local-fs.target storage.mount kiddos-firstboot-resize.service" in games_mount and
+            "What=/dev/disk/by-label/GAMES" in games_mount,
+            "GAMES mount does not follow expansion or preserve its label contract")
     require("After=machine-id.service" in identity,
             "unique hostname generation is not ordered after machine identity")
     storage_default_test()
-    print("PASS: fixed geometry, offline factory defaults and KiddOS-owned startup contract")
+    print("PASS: compact expandable geometry, offline factory defaults and KiddOS startup contract")
 
 
 if __name__ == "__main__":

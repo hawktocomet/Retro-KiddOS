@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Validate factory geometry and fresh STORAGE without mounting an image."""
+"""Validate compact image assembly and capacity-based first-boot geometry."""
+
 import argparse
 import hashlib
 from pathlib import Path
@@ -7,39 +8,37 @@ import stat
 import struct
 import subprocess
 
+
 SECTOR = 512
-PARTITIONS = [(0x0C, 32768, 4194304), (0x83, 4227072, 65536)]
-IMAGE_BYTES = sum(PARTITIONS[-1][1:]) * SECTOR
+P1 = (0x0C, 32768, 4_194_304)
+P2 = (0x83, 4_227_072, 1_048_576)
+PARTITIONS = [P1, P2]
+P3_START = 6_324_224
+MIN_GAMES_SECTORS = 2_097_152
+MIN_CARD_SECTORS = P3_START + MIN_GAMES_SECTORS
+MAX_MBR_SECTORS = 0xFFFFFFFF
+IMAGE_BYTES = (P2[1] + P2[2]) * SECTOR
+MIN_CARD_BYTES = MIN_CARD_SECTORS * SECTOR
 CHUNK = 1024 * 1024
-RESIZE_COMMAND = 'parted -s -a optimal -m ${DISK} resizepart 2 7GiB &>/dev/null'
-GAMES_COMMAND = 'parted -s -a optimal -m ${DISK} mkpart primary ntfs ${GAMESSTART}MB 100% &>/dev/null'
+RESIZE_STATE = b"KIDDOS_EXPANDABLE_FACTORY_V1\n"
 
 
-def patch_resize(path):
-    original = path.read_text(encoding="utf-8")
-    if original.count(RESIZE_COMMAND) != 1 or original.count(GAMES_COMMAND) != 1:
-        raise ValueError("Stock resize script does not match the audited V1.1.3 commands")
-    resize_line = next(line for line in original.splitlines() if RESIZE_COMMAND in line)
-    geometry = """    # 8 GB cards need room for a representative GAMES collection.
-    STORAGEEND=7GiB
-    card_sectors=$(cat "/sys/class/block/${DISK##*/}/size" 2>/dev/null) || card_sectors=0
-    case "$card_sectors" in
-      ''|*[!0-9]*) card_sectors=0 ;;
-    esac
-    if [ "$card_sectors" -ge 14680064 ] && [ "$card_sectors" -lt 16777216 ]; then
-      STORAGEEND=3GiB
-    fi
-"""
-    modified = original.replace(resize_line, geometry + resize_line.replace("7GiB", "${STORAGEEND}"))
-    games_line = next(line for line in modified.splitlines() if GAMES_COMMAND in line)
-    replacement = games_line.replace("${GAMESSTART}MB", "${GAMESSTART_WITH_UNIT}")
-    geometry = """    GAMESSTART_WITH_UNIT=${GAMESSTART}MB
-    if [ "$STORAGEEND" = 3GiB ]; then
-      # 3 GiB plus a 16 MiB gap on a 512-byte-sector MMC device.
-      GAMESSTART_WITH_UNIT=6324224s
-    fi
-"""
-    path.write_text(modified.replace(games_line, geometry + replacement), encoding="utf-8")
+def card_layout(card_bytes):
+    if not isinstance(card_bytes, int) or card_bytes % SECTOR:
+        raise ValueError("SD capacity must be a whole number of 512-byte sectors")
+    sectors = card_bytes // SECTOR
+    if sectors < MIN_CARD_SECTORS:
+        raise ValueError("SD card is too small for the KiddOS boot, STORAGE and GAMES minimums")
+    if sectors > MAX_MBR_SECTORS:
+        raise ValueError("SD card exceeds the supported DOS/MBR sector range")
+    return {
+        "card_sectors": sectors,
+        "games_start": P3_START,
+        "games_sectors": sectors - P3_START,
+        "storage_start": P2[1],
+        "storage_initial_sectors": P2[2],
+        "storage_expanded_sectors": 2_064_385,
+    }
 
 
 def image_layout(path):
@@ -59,33 +58,37 @@ def image_layout(path):
                 raise ValueError("Invalid MBR partition entry")
             entries.append((kind, first, length))
         elif entry != bytes(16):
-            raise ValueError("Unexpected third or fourth partition")
+            raise ValueError("Unexpected third or fourth partition in compact image")
     if entries != PARTITIONS or path.stat().st_size < IMAGE_BYTES:
-        raise ValueError(f"Unexpected stock partition geometry: {entries}")
+        raise ValueError(f"Unexpected compact partition geometry: {entries}")
     return mbr
 
 
-def compact(path, capacity):
+def compact(path, capacity=MIN_CARD_BYTES):
     image_layout(path)
+    card_layout(capacity)
     if IMAGE_BYTES > capacity:
-        raise ValueError("Factory partitions exceed target card capacity")
+        raise ValueError("compact image exceeds the minimum supported card capacity")
     image_size = path.stat().st_size
-    if image_size == IMAGE_BYTES:
-        return
-    with path.open("r+b") as stream:
-        stream.seek(IMAGE_BYTES)
-        while block := stream.read(CHUNK):
-            if block.strip(b"\0"):
-                raise ValueError("Nonzero bytes beyond declared partitions. Image was left intact.")
-        stream.truncate(IMAGE_BYTES)
-    print(f"Removed {image_size - IMAGE_BYTES} zero padding bytes; retained {IMAGE_BYTES} bytes")
+    if image_size > IMAGE_BYTES:
+        with path.open("r+b") as stream:
+            stream.seek(IMAGE_BYTES)
+            while block := stream.read(CHUNK):
+                if block.strip(b"\0"):
+                    raise ValueError("Nonzero bytes beyond declared partitions. Image was left intact.")
+            stream.truncate(IMAGE_BYTES)
+    print(f"Validated compact image: {IMAGE_BYTES} bytes; minimum supported card {MIN_CARD_BYTES} bytes")
 
 
 def boot_prefix(image, stock):
     image_layout(image)
-    image_layout(stock)
-    length = PARTITIONS[0][1] * SECTOR
-    with image.open("rb") as result, stock.open("rb") as expected:
+    with stock.open("rb") as expected, image.open("rb") as result:
+        mbr = expected.read(SECTOR)
+        if len(mbr) != SECTOR or mbr[510:] != b"\x55\xaa":
+            raise ValueError("Stock pre-partition boot area lacks an MBR signature")
+        expected.seek(SECTOR)
+        result.seek(SECTOR)
+        length = P1[1] * SECTOR - SECTOR
         expected_hash = hashlib.sha256()
         for _ in range(length // CHUNK):
             chunk = expected.read(CHUNK)
@@ -122,22 +125,24 @@ def directory_listing(image, path):
 
 
 def storage(image):
-    if image.stat().st_size != PARTITIONS[1][2] * SECTOR:
-        raise ValueError("Unexpected STORAGE partition size")
+    if image.stat().st_size != P2[2] * SECTOR:
+        raise ValueError("Unexpected initial STORAGE partition size")
     files = directory_listing(image, "/")
-    if set(files) != {".", "..", "lost+found", ".please_resize_me"}:
-        raise ValueError(f"Fresh STORAGE has unexpected entries: {sorted(files)}")
+    if ".please_resize_me" not in files or ".kiddos-firstboot-resize-state" not in files:
+        raise ValueError("Compact STORAGE lacks its first-boot expansion markers")
     if not stat.S_ISREG(files[".please_resize_me"][0]):
         raise ValueError("First-boot resize marker is not a regular file")
-    if not stat.S_ISDIR(files["lost+found"][0]) or set(directory_listing(image, "/lost+found")) != {".", ".."}:
-        raise ValueError("STORAGE lost+found is not an empty directory")
-    print("Fresh STORAGE inventory: resize marker and empty lost+found only")
+    if not stat.S_ISREG(files[".kiddos-firstboot-resize-state"][0]):
+        raise ValueError("First-boot recovery state is not a regular file")
+    if debugfs(image, "cat /.kiddos-firstboot-resize-state").encode() != RESIZE_STATE:
+        raise ValueError("First-boot recovery state does not match the expandable-image protocol")
+    if not stat.S_ISDIR(files.get("lost+found", (0, 0))[0]):
+        raise ValueError("STORAGE lost+found directory is missing")
+    print("Compact STORAGE inventory: KiddOS defaults plus checked first-boot markers")
 
 
 def readback(image, device):
     image_layout(image)
-    if image.stat().st_size != IMAGE_BYTES:
-        raise ValueError("Use the compacted factory image")
     expected = hashlib.sha256()
     read = hashlib.sha256()
     with image.open("rb") as source, device.open("rb", buffering=0) as media:
@@ -155,9 +160,9 @@ def readback(image, device):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    trim = commands.add_parser("compact")
-    trim.add_argument("path", type=Path)
-    trim.add_argument("capacity", type=int)
+    compact_parser = commands.add_parser("compact")
+    compact_parser.add_argument("path", type=Path)
+    compact_parser.add_argument("capacity", nargs="?", type=int, default=MIN_CARD_BYTES)
     prefix = commands.add_parser("boot-prefix")
     prefix.add_argument("path", type=Path)
     prefix.add_argument("stock", type=Path)
@@ -166,8 +171,8 @@ def main():
     verify = commands.add_parser("readback")
     verify.add_argument("path", type=Path)
     verify.add_argument("device", type=Path)
-    resize = commands.add_parser("patch-resize")
-    resize.add_argument("path", type=Path)
+    layout = commands.add_parser("layout")
+    layout.add_argument("capacity", type=int, help="target SD-card capacity in bytes")
     args = parser.parse_args()
     try:
         if args.action == "compact":
@@ -179,7 +184,7 @@ def main():
         elif args.action == "readback":
             readback(args.path, args.device)
         else:
-            patch_resize(args.path)
+            print("\n".join(f"{key}={value}" for key, value in card_layout(args.capacity).items()))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")
 

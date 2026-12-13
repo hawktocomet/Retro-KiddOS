@@ -1,33 +1,53 @@
-# KiddOS-owned factory image
+# Compact, expandable KiddOS factory image
 
-`build.sh` assembles a fully initialized three-partition image offline from the pinned AmberELEC-derived platform inputs and the accepted KiddOS binaries. The active boot target is `kiddos.target`; stock resize, bulk configuration installation, and AmberELEC frontend startup are removed from the generated SYSTEM.
+The Factory builder now emits a compact DOS/MBR image containing the complete validated KiddOS OS payload and only the first two partitions. It never pads the raw image to a particular SD-card capacity. The raw image is about 2.70 GB because the preserved Factory defaults occupy about 280 MB; first boot expands STORAGE and creates GAMES through the actual end of the card.
 
-The factory geometry targets the physically verified 7,948,206,080-byte card. The build retains proven U-Boot, the pinned stock KERNEL byte-for-byte, the accepted device tree, libraries and emulator support, while KiddOS owns the active systemd startup sequence. The selected extlinux APPEND line adds the initramfs-supported `nosplash` argument; the U-Boot FAT logo remains custom and no initramfs repacking occurs. STORAGE uses the stock checker-compatible EXT4 feature set, excluding `orphan_file`, `64bit`, and `metadata_csum_seed` while retaining normal filesystem checks.
+The image keeps the established RETROPIXEL FAT32 partition and UUID, the STORAGE EXT4 UUID and label, the 1 MiB partition alignment, the 16 MiB STORAGE/GAMES gap, and the GAMES exFAT label. STORAGE starts at 32 MiB with a 512 MiB partition to hold the preserved Factory defaults, then grows to its established 1 GiB partition geometry. GAMES begins at sector 6,324,224 and uses all remaining sectors. Its filesystem is created by the formatter inherited from stock firmware; the host-only validation template separately retains the reproducible exFAT volume GUID. Cards below 4,311,744,512 bytes, above the DOS/MBR addressable range, or with non-512-byte logical sectors are refused before partition changes. An 8 GB or larger SD card is the practical choice.
 
 ## Build
 
-Inputs are pinned and hash-checked by `build-owned-boot.py`. Defaults use the provided factory input directory, stock V1.1.3 image and accepted UI/hardware artifacts. Required host tools include SquashFS 4.7.5, mtools, ext/FAT/exFAT filesystem tools, `fakeroot`, ImageMagick, systemd-analyze, UDisks and Python 3. Root is not required. All filesystem images are regular files; the physical SD card is never written.
+The builder reuses the pinned stock image, accepted DTB and Wi-Fi module, and previously validated AArch64 UI and hardware service. It checks all input hashes and does not rebuild those software components. The current main product baseline is KiddOS `e6331384cd854bb4aff32da4c53098c76fc8af05`.
+
+Set the validated local binary inputs, then select an unused output directory:
 
 ```sh
-tools/release-image/build.sh
+export KIDDOS_ACCEPTED_UI=/path/to/validated/e6331384/kiddos-ui
+export KIDDOS_ACCEPTED_HARDWARE=/path/to/validated/e6331384/retropixel-server
+export KIDDOS_BUILD_WORKSPACE=/path/to/local/build-workspace
+export KIDDOS_IMAGE_SCRATCH_ROOT=/path/to/local/image-scratch
+tools/release-image/build.sh /path/to/new-output --development-intermediate
 ```
 
-The default output is `build/factory-release/20261207-kiddos-owned-boot/`. Pass another nonexistent output directory as the first argument to build elsewhere. The result contains the raw and gzip-compressed card images, a standalone `GAMES.template.exfat` that exactly matches partition 3 and contains no entertainment, SHA-256 sums for all three artifacts, a manifest, filesystem and runtime validation reports, boot dependency audit, architecture notes, branding variants and the offline diagnostic retrieval script.
+`tools/release-image/build.sh` with no arguments defaults to the compact expandable development image. Every builder variant uses compact, expandable geometry. Required host tools include SquashFS 4.7.5, mtools, EXT4/FAT/exFAT filesystem tools, `fakeroot`, ImageMagick, `systemd-analyze`, UDisks and Python 3. Root is not required. The builder only creates regular files and uses loop devices for host-side filesystem checks; it does not write to an SD card.
 
-The build is fixed-geometry and has no first-boot card expansion. It validates the assembled image, exact stock KERNEL bytes, the single `nosplash` command-line change, UUID references, full filesystem checks, EXT4 feature inventory, executable hashes, empty media catalogs, prebuilt configuration, unit ordering, systemd-time diagnostic fallback, and a complete compressed-image round trip. A successful host build does not establish physical bootability.
+The output contains the raw image, gzip image, content-free 128 MiB GAMES validation template, build manifest, SHA-256 sums, source snapshot and validation reports. The GAMES template is not the card image and must not be flashed.
 
-## Boot failure diagnostics
+## First boot
 
-Early systemd diagnostics run independently of KiddOS Home, persist under `/storage/.kiddos-diagnostics`, and use `RETROPIXEL:/KIDDOS-DIAGNOSTICS/` if systemd starts while STORAGE is unavailable. The byte-identical stock initramfs has no persistent pre-systemd FAT fallback; if boot stops before systemd starts, only visible output and volatile kernel messages remain. Journal and diagnostic logs are bounded and credential-filtered.
+The retained kernel and initramfs boot from RETROPIXEL; systemd mounts STORAGE by its established UUID. A one-shot service runs after local filesystems and before KiddOS startup. It verifies the card and filesystem identifiers, grows STORAGE, runs the EXT4 check and resize, creates an exFAT GAMES partition sized from the card's reported capacity, and formats it with the stock firmware's `mkfs.exfat -n GAMES -s 256` interface (128 KiB clusters). It verifies the `GAMES` filesystem label before clearing the completion marker and requesting one reboot. An on-disk recovery state and the existing GAMES filesystem identity let an interrupted operation resume without reformatting a valid volume. On later boots the missing marker makes the resize service a no-op. KiddOS services remain gated while expansion is incomplete. The volume serial is generated by the stock formatter; systemd mounts GAMES by label and the product contract does not depend on the host validation template's volume GUID.
 
-Retrieve logs from an offline Arch system without mounting or repairing the card:
+GAMES is mounted at `/storage/roms`. The immutable SYSTEM contains the checksummed KiddOS runtime fallback, which the existing runtime integrity service seeds into GAMES after it mounts. Directory-only tmpfiles entries recreate empty game and media categories. No games, movies, TV, music, audiobooks, artwork, personal configuration or network credentials are included.
+
+## Verify and flash
+
+Verify the artifacts first:
 
 ```sh
-sudo tools/release-image/retrieve-boot-diagnostics.sh /dev/mmcblk0 "$HOME/kiddos-boot-evidence-20261207"
+cd /path/to/new-output
+sha256sum -c SHA256SUMS
 ```
 
-The script verifies the exact card capacity and boot/STORAGE identifiers before reading. Replace `/dev/mmcblk0` only with the whole-card path shown by `lsblk`. If STORAGE does not mount but systemd runs, the script retrieves the FAT fallback. A failure before the systemd diagnostic service starts has no persistent software log.
+For owner review only, the raw image can be written to Green after independently confirming `/dev/mmcblk0` still identifies Green's disposable SD card:
 
-## Acceptance boundary
+```sh
+sudo dd if='/path/to/new-output/kiddos-green-development-expandable.img' of=/dev/mmcblk0 bs=4M status=progress conv=fsync
+sync
+```
 
-Host validation is complete only after the final assembled image passes. Physical flashing/read-back, one-power-on boot to KiddOS Home, normal shutdown, cold boot and a fresh installation remain owner acceptance checks. No physical SD operation or device boot is performed by the builder.
+Do not use `GAMES.template.exfat` as the input. Flashing writes the compact raw image; the first boot creates the capacity-specific GAMES partition. No flashing or device connection is part of the host build or validation.
+
+## Validation boundary
+
+The builder checks the final FAT32, EXT4 and exFAT filesystems, SquashFS contents, partition table and boot configuration, preserved stock kernel and bootloader bytes, exact current-main UI/service hashes, content-free catalogs, systemd dependencies, first-boot retries and multiple simulated SD capacities. It also decompresses the gzip output and verifies that it matches the raw image byte-for-byte. Host validation does not establish hardware bootability, audio/video playback or controls acceptance.
+
+For host-side diagnostics retrieval guidance, see [`retrieve-boot-diagnostics.sh`](retrieve-boot-diagnostics.sh). It is read-only and does not repair filesystems.

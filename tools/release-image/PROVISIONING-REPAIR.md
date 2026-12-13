@@ -1,5 +1,9 @@
 # Factory provisioning repair
 
+> Historical record for the December 7 stock-resize image. Its 32 MiB
+> STORAGE geometry and stock provisioning flow do not describe the current
+> compact Factory image; see `README.md` and `OWNED-BOOT-ARCHITECTURE.md`.
+
 ## Confirmed findings and limits
 
 The December 7 candidate passed builder validation, physical flashing, and a

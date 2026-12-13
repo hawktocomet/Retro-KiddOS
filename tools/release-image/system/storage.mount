@@ -1,0 +1,13 @@
+[Unit]
+Description=KiddOS persistent STORAGE partition
+DefaultDependencies=no
+Before=local-fs.target
+
+[Mount]
+What=/dev/disk/by-uuid/66a1cba6-bd6c-4d85-8545-c508246ae2ee
+Where=/storage
+Type=ext4
+Options=rw,noatime
+
+[Install]
+WantedBy=local-fs.target
