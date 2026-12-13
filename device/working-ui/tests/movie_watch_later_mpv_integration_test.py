@@ -13,9 +13,6 @@ import tempfile
 import time
 
 
-ROOT = Path(__file__).resolve().parents[3]
-
-
 def require(condition: bool, message: str) -> None:
     if not condition:
         raise AssertionError(message)
@@ -60,8 +57,7 @@ def main() -> int:
         print("SKIP: host mpv and ffmpeg are required for the 60-second resume integration")
         return 0
 
-    ROOT.joinpath("build").mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="kiddos-movie-resume-", dir=ROOT / "build") as temporary:
+    with tempfile.TemporaryDirectory(prefix="kiddos-movie-resume-") as temporary:
         root = Path(temporary)
         video = root / "synthetic-60-second-movie.mp4"
         subprocess.run([
@@ -78,7 +74,7 @@ def main() -> int:
             mpv, "--no-config", "--no-terminal", "--vo=null", "--ao=null",
             "--msg-level=all=error", "--save-position-on-quit=yes",
             "--resume-playback=yes", f"--watch-later-directory={watch_later}",
-            "--speed=16", "--start=20", f"--input-ipc-server={first_socket}",
+            "--speed=1", "--start=20", f"--input-ipc-server={first_socket}",
             str(video),
         ]
         first = subprocess.Popen(args, stdout=subprocess.DEVNULL,
