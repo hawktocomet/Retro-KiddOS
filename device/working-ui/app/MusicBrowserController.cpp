@@ -4,6 +4,7 @@
 #include "MusicBrowserController.hpp"
 
 #include "../navigation/LibraryGrid.hpp"
+#include "../screens/MusicTrackListLayout.hpp"
 
 #include <algorithm>
 #include <array>
@@ -12,7 +13,6 @@
 namespace KiddosApp {
 
 namespace {
-constexpr int kVisibleRows = 8;
 }
 
 void MusicBrowserController::moveSelection(
@@ -25,17 +25,10 @@ void MusicBrowserController::moveSelection(
         return;
     }
 
-    selection.selectedRow = std::clamp(
-        selection.selectedRow + delta, 0, count - 1);
-
-    if (selection.selectedRow < selection.scrollOffset)
-        selection.scrollOffset = selection.selectedRow;
-
-    if (selection.selectedRow >= selection.scrollOffset + kVisibleRows)
-        selection.scrollOffset = selection.selectedRow - kVisibleRows + 1;
-
-    selection.scrollOffset = std::clamp(
-        selection.scrollOffset, 0, std::max(0, count - kVisibleRows));
+    selection.selectedRow = std::clamp(selection.selectedRow + delta,
+                                       0, count - 1);
+    KiddosUI::keepMusicTrackVisible(selection.selectedRow, count,
+                                    selection.scrollOffset);
 }
 
 void MusicBrowserController::movePlaylistSelection(
@@ -79,8 +72,7 @@ bool MusicBrowserController::openSelectedPlaylist(
     const std::vector<::KiddosMusicPlaylist>& playlists) const {
     const int index = state.music.selectedRow;
 
-    if (index < 0 || index >= 4 ||
-        index >= static_cast<int>(playlists.size()))
+    if (index < 0 || index >= static_cast<int>(playlists.size()))
         return false;
 
     const int trackCount = static_cast<int>(
@@ -98,9 +90,8 @@ bool MusicBrowserController::openSelectedPlaylist(
     } else {
         state.musicTracks.selectedRow = std::clamp(
             state.musicTracks.selectedRow, 0, trackCount - 1);
-        state.musicTracks.scrollOffset = std::clamp(
-            state.musicTracks.scrollOffset, 0,
-            std::max(0, trackCount - kVisibleRows));
+        KiddosUI::keepMusicTrackVisible(state.musicTracks.selectedRow,
+            trackCount, state.musicTracks.scrollOffset);
     }
 
     return true;

@@ -1,3 +1,14 @@
+# 2026-12-12 — Story playback for audiobook playlists
+
+- Added an opt-in `playback_mode=story` setting to existing Music playlists;
+  playlists without the setting retain Music behavior.
+- Added per-playlist atomic Story progress, five-second checkpoints, one-time
+  ten-second resume rewind, sequential chapter playback, and 15-second D-pad
+  seeking. Graceful app shutdown also saves Story progress.
+- Added SD-card setup and single-file/multi-chapter examples to the contract
+  and working UI guide.
+- Host test suites and desktop/ARM64 builds passed. Physical handheld
+  verification remains pending; no device deployment was performed.
 
 ## 2026-11-29 — Music inactivity dimming deployment fix
 

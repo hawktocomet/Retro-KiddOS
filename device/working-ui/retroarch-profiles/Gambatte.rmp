@@ -1,0 +1,6 @@
+# Redirect Gambatte's default Turbo A/B RetroPad inputs to unused L3/R3
+# controls. Gambatte does not consume either control, so X/Y no longer trigger
+# autofire while the profile remains local to the Gambatte core.
+input_libretro_device_p1 = "1"
+input_player1_btn_x = "14"
+input_player1_btn_y = "15"

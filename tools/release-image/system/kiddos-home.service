@@ -1,0 +1,19 @@
+[Unit]
+Description=KiddOS Home frontend
+Requires=kiddos-runtime-integrity.service kiddos-hardware.service
+After=local-fs.target kiddos-runtime-integrity.service kiddos-hardware.service
+After=tmp-assets.mount tmp-cores.mount tmp-database.mount tmp-joypads.mount
+After=tmp-overlays.mount tmp-shaders.mount
+RequiresMountsFor=/storage/roms
+ConditionFileIsExecutable=/storage/roms/.kiddos/kiddos-ui
+
+[Service]
+Type=exec
+Environment=HOME=/storage
+Environment=ALSA_CONFIG_PATH=/storage/.config/kiddos/alsa-output.conf
+ExecStart=/storage/roms/.kiddos/kiddos-ui
+Restart=on-failure
+RestartSec=2s
+
+[Install]
+WantedBy=kiddos.target

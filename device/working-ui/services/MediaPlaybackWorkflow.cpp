@@ -42,31 +42,37 @@ int MediaPlaybackWorkflow::moveTVSelection(
 }
 
 bool MediaPlaybackWorkflow::hasMovie(int selectedIndex) const {
-    return selectedIndex >= 0 && selectedIndex < 4 &&
+    return selectedIndex >= 0 &&
         selectedIndex < static_cast<int>(movies().size()) &&
         !movies()[static_cast<std::size_t>(selectedIndex)].path.empty();
 }
 
 bool MediaPlaybackWorkflow::hasTVShow(int selectedIndex) const {
-    return selectedIndex >= 0 && selectedIndex < 4 &&
+    return selectedIndex >= 0 &&
         selectedIndex < static_cast<int>(tvShows().size()) &&
         !tvShows()[static_cast<std::size_t>(selectedIndex)].directory.empty();
 }
 
-bool MediaPlaybackWorkflow::launchMovie(int selectedIndex) const {
+bool MediaPlaybackWorkflow::launchMovie(
+    int selectedIndex, KiddosControl::HardwareControlChannel& controls,
+    KiddosInput::SelectHoldMonitor& selectHold) const {
     if (!hasMovie(selectedIndex))
         return false;
 
     return KiddosServices::launchMovie(
-        movies()[static_cast<std::size_t>(selectedIndex)]);
+        movies()[static_cast<std::size_t>(selectedIndex)], controls,
+        selectHold);
 }
 
-bool MediaPlaybackWorkflow::launchTVShow(int selectedIndex) const {
+bool MediaPlaybackWorkflow::launchTVShow(
+    int selectedIndex, KiddosControl::HardwareControlChannel& controls,
+    KiddosInput::SelectHoldMonitor& selectHold) const {
     if (!hasTVShow(selectedIndex))
         return false;
 
     return KiddosServices::launchTVShow(
-        tvShows()[static_cast<std::size_t>(selectedIndex)]);
+        tvShows()[static_cast<std::size_t>(selectedIndex)], controls,
+        selectHold);
 }
 
 } // namespace KiddosServices

@@ -1,0 +1,18 @@
+[Unit]
+Description=KiddOS hardware control service
+Requires=kiddos-runtime-integrity.service
+RequiresMountsFor=/storage /storage/roms
+After=local-fs.target kiddos-runtime-integrity.service
+After=systemd-udev-trigger.service
+Before=kiddos-home.service
+
+[Service]
+Type=exec
+Environment=HOME=/storage
+Environment=ALSA_CONFIG_PATH=/storage/.config/kiddos/alsa-output.conf
+ExecStart=/storage/roms/.kiddos/retropixel-server --apply
+Restart=always
+RestartSec=2s
+
+[Install]
+WantedBy=kiddos.target

@@ -1,0 +1,13 @@
+[Unit]
+Description=Apply an explicitly requested local Wi-Fi and SSH recovery marker
+RequiresMountsFor=/storage
+After=multi-user.target kiddos-runtime-integrity.service connman.service
+ConditionPathIsMountPoint=/storage
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/kiddos-offline-network-recovery
+TimeoutStartSec=25s
+
+[Install]
+WantedBy=kiddos.target

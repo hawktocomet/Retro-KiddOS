@@ -32,11 +32,17 @@ struct MusicTrack {
     std::string path;
 };
 
+enum class MusicPlaybackMode {
+    Music,
+    Story
+};
+
 struct KiddosMusicPlaylist {
     std::string title;
     std::string path;
     std::string artwork;
     std::vector<MusicTrack> tracks;
+    MusicPlaybackMode playbackMode = MusicPlaybackMode::Music;
 };
 
 enum class WifiStatus {
@@ -51,4 +57,5 @@ struct WifiNetwork {
     int strength = 0;
     std::string security;
     std::string state;
+    bool saved = false;
 };

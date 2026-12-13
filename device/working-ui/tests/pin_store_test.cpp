@@ -6,6 +6,7 @@
 #include "../security/pin_store.h"
 #include <cstdlib>
 #include <cstdio>
+#include <string>
 #include <unistd.h>
 
 namespace {
@@ -18,46 +19,49 @@ void check(bool condition, const char* description) {
 }
 
 int main() {
-    char directory[] = "/tmp/kiddos-pin-test-XXXXXX";
-    if (!mkdtemp(directory)) {
+    const char* temporaryRoot = std::getenv("TMPDIR");
+    std::string directory =
+        std::string(temporaryRoot && *temporaryRoot ? temporaryRoot : "/tmp") +
+        "/kiddos-pin-test-XXXXXX";
+    if (!mkdtemp(directory.data())) {
         std::puts("FAIL: could not create test directory");
         return 1;
     }
 
-    bool initialized = KiddosPin::initializePinStore(directory);
+    bool initialized = KiddosPin::initializePinStore(directory.c_str());
     check(initialized, "Default PIN store initialization");
 
     bool correct = initialized &&
-        KiddosPin::verifyPin(directory, "1234");
+        KiddosPin::verifyPin(directory.c_str(), "1234");
     check(correct, "Default PIN accepted");
 
     bool wrong = initialized &&
-        !KiddosPin::verifyPin(directory, "0000");
+        !KiddosPin::verifyPin(directory.c_str(), "0000");
     check(wrong, "Incorrect PIN rejected");
 
     bool wrongChangeRejected = initialized &&
-        !KiddosPin::changePin(directory, "0000", "5678");
+        !KiddosPin::changePin(directory.c_str(), "0000", "5678");
     check(wrongChangeRejected, "Wrong current PIN rejected for change");
 
     bool changed = initialized &&
-        KiddosPin::changePin(directory, "1234", "5678");
+        KiddosPin::changePin(directory.c_str(), "1234", "5678");
     check(changed, "Correct current PIN accepted for change");
 
     bool reinitializePreserves = changed &&
-        KiddosPin::initializePinStore(directory) &&
-        KiddosPin::verifyPin(directory, "5678");
+        KiddosPin::initializePinStore(directory.c_str()) &&
+        KiddosPin::verifyPin(directory.c_str(), "5678");
     check(reinitializePreserves, "Reinitialization preserves changed PIN");
 
     bool oldRejected = changed &&
-        !KiddosPin::verifyPin(directory, "1234");
+        !KiddosPin::verifyPin(directory.c_str(), "1234");
     check(oldRejected, "Old PIN rejected");
 
     bool newAccepted = changed &&
-        KiddosPin::verifyPin(directory, "5678");
+        KiddosPin::verifyPin(directory.c_str(), "5678");
     check(newAccepted, "New PIN accepted");
 
     char path[512];
-    std::snprintf(path, sizeof(path), "%s/pin.hash", directory);
+    std::snprintf(path, sizeof(path), "%s/pin.hash", directory.c_str());
     struct stat st;
     bool permissions = stat(path, &st) == 0 &&
         (st.st_mode & 0777) == 0600;
@@ -70,15 +74,15 @@ int main() {
         corruptWrite = false;
 
     bool corruptRejected = corruptWrite &&
-        !KiddosPin::initializePinStore(directory);
+        !KiddosPin::initializePinStore(directory.c_str());
     check(corruptRejected, "Corrupted PIN file fails closed");
 
     bool defaultNotRestored = corruptRejected &&
-        !KiddosPin::verifyPin(directory, "1234");
+        !KiddosPin::verifyPin(directory.c_str(), "1234");
     check(defaultNotRestored, "Corruption does not restore default PIN");
 
     unlink(path);
-    rmdir(directory);
+    rmdir(directory.c_str());
 
     return failures == 0 ? 0 : 1;
 }

@@ -2,6 +2,9 @@
 // Copyright (C) 2026 hawktocomet
 
 #include "../app/NavigationController.hpp"
+#include "../app/MusicBackPolicy.hpp"
+#include "../app/MusicSeekPolicy.hpp"
+#include "../app/ShutdownSignal.hpp"
 
 #include <cstdlib>
 #include <iostream>
@@ -23,10 +26,43 @@ int main() {
     using KiddosNavigation::Screen;
     using KiddosApp::NavigationCommand;
     using KiddosApp::NavigationController;
+    using KiddosApp::MusicBackDestination;
+
+    check(KiddosApp::musicBackDestination(Screen::NowPlaying, false) ==
+              MusicBackDestination::StayOnNowPlaying,
+          "B does not exit active Now Playing playback");
+    check(KiddosApp::musicBackDestination(Screen::MusicPlaylist, true) ==
+              MusicBackDestination::NowPlaying,
+          "B in Track Selection returns to Now Playing");
+    check(KiddosApp::musicBackDestination(Screen::MusicPlaylist, false) ==
+              MusicBackDestination::MusicCollection,
+          "B in ordinary track browsing returns to playlists");
+
+    check(KiddosInput::fromJoystickButton(13) ==
+              KiddosInput::Action::Start,
+          "controller START button maps to the music track selector action");
+    check(KiddosInput::fromJoystickButton(8) == KiddosInput::Action::Up,
+          "controller D-pad remains a distinct direction action");
+    check(KiddosApp::storySeekSeconds(
+              Screen::NowPlaying, KiddosInput::Action::Left, true) == -15.0,
+          "Story D-pad left seeks backward by 15 seconds in Now Playing");
+    check(KiddosApp::storySeekSeconds(
+              Screen::NowPlaying, KiddosInput::Action::Right, true) == 15.0,
+          "Story D-pad right seeks forward by 15 seconds in Now Playing");
+    check(KiddosApp::storySeekSeconds(
+              Screen::MusicPlaylist, KiddosInput::Action::Left, true) == 0.0 &&
+          KiddosApp::storySeekSeconds(
+              Screen::NowPlaying, KiddosInput::Action::Left, false) == 0.0,
+          "story seek mapping does not conflict with browsing or Music controls");
+    KiddosApp::terminationRequested = 0;
+    KiddosApp::recordTerminationSignal(SIGTERM);
+    check(KiddosApp::terminationRequested != 0,
+          "termination signals request the graceful application cleanup path");
+    KiddosApp::terminationRequested = 0;
 
     const Screen eligible[] = {
         Screen::Home, Screen::Games, Screen::Movies, Screen::TVShows,
-        Screen::Music, Screen::MusicPlaylist,
+        Screen::Music,
         Screen::SelectedGame, Screen::GameInfo
     };
 
@@ -37,6 +73,8 @@ int main() {
     const Screen ineligible[] = {
         Screen::SystemMenu, Screen::PinEntry, Screen::ParentCenter,
         Screen::ParentSlots, Screen::ParentLibrary, Screen::NowPlaying,
+        Screen::MusicPlaylist,
+        Screen::ParentGameProgress, Screen::ConfirmGameProgressReset,
         Screen::WifiSettings,
         Screen::WifiPassword, Screen::ConfirmShutdown
     };

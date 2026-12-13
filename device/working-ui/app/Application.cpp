@@ -8,9 +8,14 @@
 #include "PinScreenController.hpp"
 #include "NavigationController.hpp"
 #include "CatalogRefreshController.hpp"
+#include "ShutdownSignal.hpp"
 
-#include "../input/GamepadChordMonitor.hpp"
+#include "../input/HardwareControlChannel.hpp"
+#include "../input/SelectHoldMonitor.hpp"
+#include "../navigation/CollectionGrid.hpp"
 #include "../services/HardwareServiceClient.hpp"
+#include "../services/DeviceInfoService.hpp"
+#include "../../shared/MusicPocketPolicy.hpp"
 
 #include <SDL.h>
 #include <algorithm>
@@ -54,13 +59,32 @@ int Application::run() {
     Screen& screen = navigation.currentRef();
 
     const auto syncGameGrid = [&]() {
-        std::array<bool, 4> occupied{};
         const auto& games = KiddosServices::games();
-
-        for (int i = 0; i < 4 && i < static_cast<int>(games.size()); ++i)
-            occupied[static_cast<std::size_t>(i)] = games[i].available;
-
-        gameGrid.setOccupied(occupied);
+        KiddosUI::CollectionGrid::normalize(
+            selected, static_cast<int>(games.size()));
+        mediaBrowser_.games.selectedRow = selected;
+        mediaBrowser_.games.scrollOffset =
+            KiddosUI::CollectionGrid::pageStart(selected);
+    };
+    const auto syncMediaSelections = [&]() {
+        KiddosUI::CollectionGrid::normalize(
+            mediaBrowser_.movies.selectedRow,
+            static_cast<int>(KiddosServices::movies().size()));
+        mediaBrowser_.movies.scrollOffset =
+            KiddosUI::CollectionGrid::pageStart(
+                mediaBrowser_.movies.selectedRow);
+        KiddosUI::CollectionGrid::normalize(
+            mediaBrowser_.music.selectedRow,
+            static_cast<int>(KiddosServices::musicPlaylists().size()));
+        mediaBrowser_.music.scrollOffset =
+            KiddosUI::CollectionGrid::pageStart(
+                mediaBrowser_.music.selectedRow);
+        KiddosUI::CollectionGrid::normalize(
+            mediaBrowser_.tvShows.selectedRow,
+            static_cast<int>(KiddosServices::tvShows().size()));
+        mediaBrowser_.tvShows.scrollOffset =
+            KiddosUI::CollectionGrid::pageStart(
+                mediaBrowser_.tvShows.selectedRow);
     };
     KiddosApp::PinScreenController pinScreenController(*pinWorkflow_);
     KiddosServices::MusicWorkflow& musicWorkflow = *musicWorkflow_;
@@ -71,11 +95,16 @@ int Application::run() {
     KiddosApp::MusicBrowserController musicBrowserController;
     bool& running = running_;
 
-    KiddosInput::GamepadChordMonitor gamepadChordMonitor;
+    KiddosInput::SelectHoldMonitor selectHoldMonitor;
+    bool suppressInputUntilReleased = false;
     KiddosServices::HardwareServiceClient hardwareService;
-
+    KiddosControl::HardwareControlChannel hardwareControls;
+    if (!hardwareControls.open())
+        std::fprintf(stderr, "KiddOS: hardware control events unavailable.\n");
     if (!parentCenter.initialize())
         std::fprintf(stderr, "KiddOS: native Parent Center slots unavailable or invalid.\n");
+    musicPlaybackController.setLegacyPlaybackDefaults(
+        parentCenter.musicShuffle());
 
     if (!KiddosPin::initializePinStore("/storage/.config/kiddos")) {
         std::fprintf(stderr,
@@ -83,7 +112,7 @@ int Application::run() {
         return 1;
     }
 
-    while (running) {
+    while (running && !KiddosApp::terminationRequested) {
         if (!KiddosServices::loadGameSlots()) {
             std::fprintf(stderr,
                          "KiddOS: game catalog load failed; refusing to open carousel.\n");
@@ -101,9 +130,12 @@ int Application::run() {
             std::fprintf(stderr,
                          "KiddOS: TV catalog unavailable; continuing without TV shows.\\n");
         }
+        syncMediaSelections();
         UI ui;
         if (!openUI(ui)) return 1;
         ui.mediaBrowser = &mediaBrowser_;
+        refreshGameArtwork(ui);
+        refreshMediaArtwork(ui);
         updateSelectedGameText(ui, selected);
 
         // Restore Now Playing resources after UI recreation.
@@ -118,7 +150,6 @@ int Application::run() {
         bool launchTVShow = false;
         bool launch = false;
         bool launchMovie = false;
-
         KiddosApp::NavigationController navigationController({
             navigation,
             ui,
@@ -136,9 +167,88 @@ int Application::run() {
         });
 
         bool hardwareMusicActive = false;
+        bool musicPocketed = false;
+        KiddosServices::DeviceInformation deviceInformation;
+        bool deviceInformationRead = false;
+        std::uint32_t deviceInfoRefreshAt = 0;
+        std::uint32_t parentLastActivity = SDL_GetTicks();
+        const auto isParentSessionScreen = [](Screen destination) {
+            return destination == PinEntry || destination == ParentCenter ||
+                destination == ParentSlots || destination == ParentLibrary ||
+                destination == ParentItemList || destination == ParentContentOrder ||
+                destination == ParentSystemVisualStyles ||
+                destination == ParentMediaDisplay || destination == ParentAudio ||
+                destination == ParentGameProgress ||
+                destination == ParentGameAssistance ||
+                destination == ConfirmGameProgressReset ||
+                destination == ParentAppearance || destination == ParentDeviceInfo ||
+                destination == WifiSettings || destination == WifiPassword ||
+                destination == ConfirmForgetWifi;
+        };
         auto lastMusicHeartbeat = std::chrono::steady_clock::now();
+        auto lastMusicProgressUpdate = std::chrono::steady_clock::now();
+        auto lastMusicCheckpoint = std::chrono::steady_clock::now();
 
         while (running && !launch && !launchMovie && !launchTVShow) {
+            if (KiddosApp::terminationRequested) {
+                running = false;
+                break;
+            }
+            bool pocketTransitioned = false;
+            KiddosControl::Event controlEvent;
+            while (hardwareControls.receive(controlEvent)) {
+                if (controlEvent.kind == KiddosControl::EventKind::Brightness) {
+                    ui.hardwareNotice = "BRIGHTNESS " +
+                        std::to_string(controlEvent.value) + "%";
+                    ui.hardwareNoticeUntil = SDL_GetTicks() + 1300;
+                } else if (controlEvent.kind ==
+                           KiddosControl::EventKind::Audio) {
+                    ui.hardwareNotice = controlEvent.muted
+                        ? "MUTED"
+                        : "VOLUME " + std::to_string(controlEvent.value) + "%";
+                    ui.hardwareNoticeUntil = SDL_GetTicks() + 1300;
+                } else if (controlEvent.kind ==
+                           KiddosControl::EventKind::Pocket) {
+                    const bool nextPocketed = controlEvent.value != 0;
+                    if (nextPocketed != musicPocketed) {
+                        musicPocketed = nextPocketed;
+                        ui.musicPocketed = musicPocketed;
+                        pocketTransitioned = true;
+                        selectHoldMonitor.resetHold();
+                        ui.selectHoldOverlayActive = false;
+                        ui.selectHoldOverlayPercent = 0;
+                        SDL_FlushEvent(SDL_JOYBUTTONDOWN);
+                        SDL_FlushEvent(SDL_JOYBUTTONUP);
+                        SDL_FlushEvent(SDL_JOYHATMOTION);
+                    }
+                }
+            }
+
+            const auto holdNow = KiddosInput::SelectHoldPolicy::Clock::now();
+            const bool selectHoldEnabled =
+                KiddosControl::MusicPocketPolicy::allowsSelectHold(
+                    musicPocketed) && !pocketTransitioned;
+            const bool selectHomeRequested = selectHoldMonitor.pollHomeRequest(
+                holdNow, selectHoldEnabled);
+            if (selectHomeRequested) {
+                navigationController.returnHomeFromSelectHold();
+                suppressInputUntilReleased = true;
+                SDL_FlushEvent(SDL_JOYBUTTONDOWN);
+                SDL_FlushEvent(SDL_JOYBUTTONUP);
+                SDL_FlushEvent(SDL_JOYHATMOTION);
+                ui.hardwareNotice = "HOME";
+                ui.hardwareNoticeUntil = SDL_GetTicks() + 850;
+            }
+            const auto holdOverlay = selectHoldMonitor.overlayState(
+                holdNow, selectHoldEnabled);
+            ui.selectHoldOverlayActive = holdOverlay.visible &&
+                !selectHomeRequested && !suppressInputUntilReleased;
+            ui.selectHoldOverlayPercent = ui.selectHoldOverlayActive
+                ? holdOverlay.percent : 0;
+            if (suppressInputUntilReleased &&
+                !selectHoldMonitor.anyButtonDown())
+                suppressInputUntilReleased = false;
+
             SDL_Event event;
             while (SDL_PollEvent(&event)) {
                 if (event.type == SDL_QUIT) {
@@ -147,8 +257,25 @@ int Application::run() {
                 }
 
                 if (event.type == SDL_JOYBUTTONDOWN) {
-                    switch (navigationController.handleAction(
-                        KiddosInput::fromJoystickButton(event.jbutton.button))) {
+                    if (selectHoldMonitor.selectDown() ||
+                        suppressInputUntilReleased)
+                        continue;
+                    const bool onMusicScreen =
+                        screen == NowPlaying || screen == MusicPlaylist;
+                    if (musicPocketed &&
+                        (!onMusicScreen ||
+                         !KiddosControl::MusicPocketPolicy::
+                             allowsJoystickButton(true,
+                                                  event.jbutton.button)))
+                        continue;
+                    const bool wasParentSession = isParentSessionScreen(screen);
+                    const bool wasMusicPlayback =
+                        screen == NowPlaying || screen == MusicPlaylist;
+                    if (wasParentSession)
+                        parentLastActivity = SDL_GetTicks();
+                    const KiddosInput::Action inputAction =
+                        KiddosInput::fromJoystickButton(event.jbutton.button);
+                    switch (navigationController.handleAction(inputAction)) {
                         case KiddosApp::NavigationCommand::LaunchGame:
                             launch = true;
                             break;
@@ -164,16 +291,43 @@ int Application::run() {
                         case KiddosApp::NavigationCommand::None:
                             break;
                     }
+                    if (wasMusicPlayback &&
+                        inputAction == KiddosInput::Action::Back &&
+                        screen == Home) {
+                        suppressInputUntilReleased = true;
+                        SDL_FlushEvent(SDL_JOYBUTTONDOWN);
+                        SDL_FlushEvent(SDL_JOYHATMOTION);
+                    }
+                    if (!wasParentSession && isParentSessionScreen(screen))
+                        parentLastActivity = SDL_GetTicks();
                 }
 
                 if (event.type == SDL_JOYHATMOTION) {
+                    if (selectHoldMonitor.selectDown() ||
+                        suppressInputUntilReleased)
+                        continue;
+                    if (!KiddosControl::MusicPocketPolicy::
+                            allowsHatMotion(musicPocketed))
+                        continue;
+                    if (isParentSessionScreen(screen))
+                        parentLastActivity = SDL_GetTicks();
                     navigationController.handleHat(event.jhat.value);
                 }
             }
 
             // Keep the hardware service informed while Now Playing is active.
             const auto heartbeatNow = std::chrono::steady_clock::now();
-            if (running && screen == NowPlaying) {
+            if (running && heartbeatNow - lastMusicCheckpoint >=
+                    std::chrono::seconds(5)) {
+                (void)musicPlaybackController.checkpointProgress();
+                lastMusicCheckpoint = heartbeatNow;
+            }
+            const bool musicScreen =
+                screen == NowPlaying || screen == MusicPlaylist;
+            const bool hardwareMusicSession =
+                KiddosControl::MusicPocketPolicy::needsServiceSession(
+                    musicScreen, musicPocketed, running);
+            if (hardwareMusicSession) {
                 if (!hardwareMusicActive ||
                     heartbeatNow - lastMusicHeartbeat >=
                         std::chrono::seconds(5)) {
@@ -181,32 +335,47 @@ int Application::run() {
                     hardwareMusicActive = true;
                     lastMusicHeartbeat = heartbeatNow;
                 }
+                if (musicScreen && heartbeatNow - lastMusicProgressUpdate >=
+                    std::chrono::seconds(1)) {
+                    musicPlaybackController.updateProgress(ui);
+                    lastMusicProgressUpdate = heartbeatNow;
+                }
             } else if (hardwareMusicActive) {
                 hardwareService.musicInactive();
                 hardwareMusicActive = false;
             }
 
-            // The double Start+Select exit chord is only active in Now Playing.
-            if (gamepadChordMonitor.pollDoubleChord(
-                    running && screen == NowPlaying)) {
-                musicWorkflow.stop();
+            const bool parentSessionActive = isParentSessionScreen(screen);
+            if (parentSessionActive && SDL_TICKS_PASSED(
+                    SDL_GetTicks(), parentLastActivity + 5U * 60U * 1000U)) {
                 screen = Home;
+                ui.hardwareNotice = "PARENT CENTER LOCKED AFTER INACTIVITY";
+                ui.hardwareNoticeUntil = SDL_GetTicks() + 2200;
             }
 
             // Apply presentation updates after a successful catalog reload.
             if (catalogRefreshController.poll(SDL_GetTicks())) {
                 syncGameGrid();
+                syncMediaSelections();
                 refreshGameArtwork(ui);
                 refreshMediaArtwork(ui);
                 updateSelectedGameText(ui, selected);
 
+                const auto& games = KiddosServices::games();
                 if ((screen == SelectedGame || screen == GameInfo) &&
-                    !KiddosServices::games()[selected].available) {
+                    (selected < 0 || selected >= static_cast<int>(games.size()) ||
+                     !games[static_cast<std::size_t>(selected)].available))
                     screen = Games;
-                }
             }
 
-            musicPlaybackController.advanceIfFinished(ui);
+            const bool trackAdvanced =
+                musicPlaybackController.advanceIfFinished(ui);
+            if (trackAdvanced && screen == MusicPlaylist) {
+                refreshMusicTrackList(ui,
+                    musicPlaybackController.currentPlaylistIndex(),
+                    ui.musicTrackScroll.cacheStart(SDL_GetTicks()),
+                    musicPlaybackController.currentTrackIndex());
+            }
             screen = musicPlaybackController.closeIfPlaybackEnded(screen);
 
             if (running && !launch && !launchMovie && !launchTVShow) {
@@ -225,6 +394,25 @@ int Application::run() {
                         screen = WifiPassword;
                     }
                 }
+                ui.homeChooseMode[0] = parentCenter.playModeFor(
+                    KiddosLibrary::Category::Games) ==
+                    KiddosLibrary::PlayMode::Choose;
+                ui.homeChooseMode[1] = parentCenter.playModeFor(
+                    KiddosLibrary::Category::Movies) ==
+                    KiddosLibrary::PlayMode::Choose;
+                ui.homeChooseMode[2] = parentCenter.playModeFor(
+                    KiddosLibrary::Category::Music) ==
+                    KiddosLibrary::PlayMode::Choose;
+                ui.homeChooseMode[3] = parentCenter.playModeFor(
+                    KiddosLibrary::Category::TVShows) ==
+                    KiddosLibrary::PlayMode::Choose;
+                ui.homeAvailable[0] = !KiddosServices::games().empty();
+                ui.homeAvailable[1] = !KiddosServices::movies().empty();
+                ui.homeAvailable[2] = !KiddosServices::musicPlaylists().empty();
+                ui.homeAvailable[3] = !KiddosServices::tvShows().empty();
+
+                ui.musicShuffleEnabled =
+                    musicPlaybackController.shuffleEnabled();
                 if (screen == Home) drawHome(ui, homeSelected);
                 else if (screen == Games) drawUI(ui, selected);
                 else if (screen == Movies) drawMovies(ui);
@@ -244,12 +432,44 @@ int Application::run() {
                     drawParentSlots(ui, parentCenter);
                 else if (screen == ParentLibrary)
                     drawParentLibrary(ui, parentCenter);
+                else if (screen == ParentItemList)
+                    drawParentItemList(ui, parentCenter);
+                else if (screen == ParentGameProgress)
+                    drawParentGameProgress(ui, parentCenter);
+                else if (screen == ParentGameAssistance)
+                    drawParentGameAssistance(ui, parentCenter);
+                else if (screen == ConfirmGameProgressReset)
+                    drawParentGameProgressResetConfirm(ui, parentCenter);
+                else if (screen == ParentAudio)
+                    drawParentAudio(ui, parentCenter.audioMaximum(),
+                        parentCenter.brightnessMaximum(),
+                        parentCenter.deviceSettingSelection());
+                else if (screen == ParentAppearance)
+                    drawParentAppearance(ui);
+                else if (screen == ParentDeviceInfo) {
+                    const std::uint32_t now = SDL_GetTicks();
+                    if (!deviceInformationRead ||
+                        SDL_TICKS_PASSED(now, deviceInfoRefreshAt)) {
+                        deviceInformation =
+                            KiddosServices::readDeviceInformation();
+                        deviceInformationRead = true;
+                        deviceInfoRefreshAt = now + 30000U;
+                    }
+                    drawParentDeviceInfo(ui, deviceInformation);
+                } else if (screen == ParentContentOrder)
+                    drawParentContentOrder(ui, parentCenter);
+                else if (screen == ParentSystemVisualStyles)
+                    drawParentSystemVisualStyles(ui, parentCenter);
+                else if (screen == ParentMediaDisplay)
+                    drawParentMediaDisplay(ui, parentCenter);
                 else if (screen == WifiSettings)
                     drawWifiSettings(ui);
                 else if (screen == WifiPassword)
                     drawWifiPassword(ui);
+                else if (screen == ConfirmForgetWifi)
+                    drawWifiForgetConfirm(ui);
                 else drawShutdownConfirm(ui);
-                SDL_Delay(16);
+                SDL_Delay(screen == NowPlaying ? 50 : 16);
             }
         }
 
@@ -261,26 +481,49 @@ int Application::run() {
         cancelWifiConnection(ui);
         std::fill(ui.wifi.password.begin(), ui.wifi.password.end(), '\0');
 
-        if (!running)
-            musicWorkflow.stop();
+        if (!running || KiddosApp::terminationRequested) {
+            running = false;
+            musicPlaybackController.stopAndRemember(ui);
+        }
 
+        // closeUI clears the UI aggregate, including its theme palette. Keep
+        // the selected theme for RetroArch's separately rendered hold-card.
+        const KiddosThemePalette gameLaunchTheme = ui.palette;
         closeUI(ui);
-        if (running && launch && KiddosServices::games()[selected].available) {
-            if (!KiddosServices::launchGame(KiddosServices::games()[selected]))
+        if (running && launch && selected >= 0 &&
+            selected < static_cast<int>(KiddosServices::games().size()) &&
+            KiddosServices::games()[static_cast<std::size_t>(selected)].available) {
+            if (!KiddosServices::launchGame(
+                    KiddosServices::games()[selected], hardwareControls,
+                    selectHoldMonitor, gameLaunchTheme))
                 SDL_Delay(1500);
-            screen = Games;
+            screen = Home;
+            suppressInputUntilReleased = true;
+            SDL_FlushEvent(SDL_JOYBUTTONDOWN);
+            SDL_FlushEvent(SDL_JOYBUTTONUP);
+            SDL_FlushEvent(SDL_JOYHATMOTION);
         }
         if (running && launchTVShow) {
             if (!mediaPlaybackWorkflow.launchTVShow(
-                    mediaBrowser_.tvShows.selectedRow))
+                    mediaBrowser_.tvShows.selectedRow, hardwareControls,
+                    selectHoldMonitor))
                 SDL_Delay(1500);
-            screen = TVShows;
+            screen = Home;
+            suppressInputUntilReleased = true;
+            SDL_FlushEvent(SDL_JOYBUTTONDOWN);
+            SDL_FlushEvent(SDL_JOYBUTTONUP);
+            SDL_FlushEvent(SDL_JOYHATMOTION);
         }
         if (running && launchMovie) {
             if (!mediaPlaybackWorkflow.launchMovie(
-                    mediaBrowser_.movies.selectedRow))
+                    mediaBrowser_.movies.selectedRow, hardwareControls,
+                    selectHoldMonitor))
                 SDL_Delay(1500);
-            screen = Movies;
+            screen = Home;
+            suppressInputUntilReleased = true;
+            SDL_FlushEvent(SDL_JOYBUTTONDOWN);
+            SDL_FlushEvent(SDL_JOYBUTTONUP);
+            SDL_FlushEvent(SDL_JOYHATMOTION);
         }
     }
 

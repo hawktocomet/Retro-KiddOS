@@ -11,6 +11,11 @@ CXX="${CXX:-g++}"
 "$CXX" -std=c++17 -Wall -Wextra -Werror -I"$SCRIPT_DIR/.." \
     "$SCRIPT_DIR/parent_center_menu_test.cpp" \
     "$SCRIPT_DIR/../app/ParentCenter.cpp" \
+    "$SCRIPT_DIR/../services/GameProgressStore.cpp" \
+    "$SCRIPT_DIR/../services/GameAssistanceStore.cpp" \
+    "$SCRIPT_DIR/../services/GameVisualStyleStore.cpp" \
+    "$SCRIPT_DIR/../services/GameDisplayProfileStore.cpp" \
+    "$SCRIPT_DIR/../services/MediaDisplayProfileStore.cpp" \
     "$SCRIPT_DIR/../services/LibraryData.cpp" \
     -o "$TEMP_DIR/parent-center-menu-test"
 

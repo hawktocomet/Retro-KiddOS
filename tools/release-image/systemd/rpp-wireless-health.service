@@ -1,0 +1,9 @@
+[Unit]
+Description=Check persistent wireless driver health and disarm on confirmed failure
+RequiresMountsFor=/storage
+After=kiddos-runtime-integrity.service kernel-overlays.service systemd-modules-load.service connman.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /usr/share/kiddos-release/wireless/health-check.sh
+TimeoutStartSec=30s

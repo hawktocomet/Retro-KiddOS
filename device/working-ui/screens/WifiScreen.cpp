@@ -4,41 +4,55 @@
 #include "../ui/UI.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
 
 #include "../services/WifiService.hpp"
 
+static void drawWifiRoundedRect(SDL_Renderer* r, const SDL_Rect& rect,
+                                int radius) {
+    radius = std::max(0, std::min(radius,
+        std::min(rect.w, rect.h) / 2));
+
+    for (int row = 0; row < rect.h; ++row) {
+        const int edge = std::min(row, rect.h - 1 - row);
+        int inset = 0;
+        if (edge < radius) {
+            const int dy = radius - edge;
+            inset = radius - static_cast<int>(
+                std::floor(std::sqrt(radius * radius - dy * dy)));
+        }
+        SDL_RenderDrawLine(r, rect.x + inset, rect.y + row,
+                           rect.x + rect.w - 1 - inset, rect.y + row);
+    }
+}
+
 void drawWifiSettings(UI& ui) {
     SDL_Renderer* r = ui.renderer;
-    drawSimplePanel(r);
-    drawText(r, ui.heading, 360, 85);
-    drawText(r, ui.wifiHeading, 360, 155);
-    drawText(r, ui.wifiConnectionLabel, 360, 220);
+    drawSimplePanel(ui);
+    drawSharedHeader(ui, KiddosUI::HeaderContext::WifiSettings);
+    drawText(r, ui.wifiHeading, 360, 112);
+    drawText(r, ui.wifiConnectionLabel, 360, 165);
 
-    const SDL_Color normal = {235, 240, 250, 255};
-    const SDL_Color muted = {165, 180, 200, 255};
-    const int rowHeight = 32;
-    constexpr int visibleRows = 8;
+    const SDL_Color normal = ui.palette.text;
+    const SDL_Color muted = ui.palette.muted;
+    constexpr int rowHeight = 102;
+    constexpr int visibleRows = 4;
 
     for (int visible = 0; visible < visibleRows; ++visible) {
         const int index = ui.wifi.scrollOffset + visible;
         const int itemCount = 2 + static_cast<int>(ui.wifi.networks.size());
         if (index >= itemCount) break;
 
-        SDL_Rect row = {78, 250 + visible * rowHeight, 564, 28};
+        SDL_Rect row = {32, 210 + visible * rowHeight, 656, 94};
 
-        if (index == ui.wifi.selectedRow) {
-            SDL_SetRenderDrawColor(r, 65, 165, 235, 255);
-            for (int n = 0; n < 2; ++n) {
-                SDL_Rect outline = {
-                    row.x - n, row.y - n,
-                    row.w + n * 2, row.h + n * 2
-                };
-                SDL_RenderDrawRect(r, &outline);
-            }
-        }
+        if (index == ui.wifi.selectedRow)
+            SDL_SetRenderDrawColor(r, ui.palette.selection.r, ui.palette.selection.g, ui.palette.selection.b, 255);
+        else
+            SDL_SetRenderDrawColor(r, ui.palette.panel.r, ui.palette.panel.g, ui.palette.panel.b, 255);
+        drawWifiRoundedRect(r, row, 9);
 
         std::string label;
         if (index == 0) {
@@ -51,23 +65,48 @@ void drawWifiSettings(UI& ui) {
             label = network.name + "   " +
                     std::to_string(network.strength) + "%   " +
                     (network.security == "open" ? "OPEN" : "SECURED");
+            label += network.saved ? "   SAVED" : "   AVAILABLE";
             if (network.state == "online")
+                label += "   CONNECTED";
+            else if (network.state == "ready")
                 label += "   CONNECTED";
         }
 
-        drawWifiLine(r, ui.labelFont, label, row.x + 14, row.y + 5,
-                     index == ui.wifi.selectedRow ? normal : muted);
+        while (!label.empty()) {
+            int width = 0;
+            TTF_SizeUTF8(ui.parentLibraryFont, label.c_str(), &width, nullptr);
+            if (width <= 600) break;
+            label.resize(label.size() - 1);
+        }
+
+        int textHeight = 0;
+        TTF_SizeUTF8(ui.parentLibraryFont, label.c_str(), nullptr,
+                     &textHeight);
+        drawTextAt(r, ui.parentLibraryFont, label, row.x + 20,
+                   row.y + (row.h - textHeight) / 2,
+                   index == ui.wifi.selectedRow ? normal : muted);
     }
+
+    std::string interfaceLine = "IP: " +
+        (ui.wifi.ipAddress.empty() ? "UNAVAILABLE" : ui.wifi.ipAddress) +
+        "     MAC: " +
+        (ui.wifi.macAddress.empty() ? "UNAVAILABLE" : ui.wifi.macAddress);
+    int interfaceWidth = 0;
+    TTF_SizeUTF8(ui.footerFont, interfaceLine.c_str(), &interfaceWidth, nullptr);
+    drawTextAt(r, ui.footerFont, interfaceLine,
+        (720 - interfaceWidth) / 2, 186, muted);
 
     if (!ui.wifi.listMessage.empty()) {
         int messageWidth = 0;
         TTF_SizeUTF8(ui.footerFont, ui.wifi.listMessage.c_str(),
                      &messageWidth, nullptr);
-        drawWifiLine(r, ui.footerFont, ui.wifi.listMessage,
-                     (720 - messageWidth) / 2, 540, muted);
+        drawTextAt(r, ui.footerFont, ui.wifi.listMessage,
+                     (720 - messageWidth) / 2, 632, muted);
     }
-    drawBattery(ui);
-    drawText(r, ui.wifiFooter, 360, 625);
+    drawTextAt(r, ui.footerFont,
+        "A CONNECT/POWER   X FORGET SAVED   UP/DOWN MOVE   B BACK",
+        72, 676, muted);
+    drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }
 
@@ -149,25 +188,26 @@ bool activateWifiKeyboardKey(UI& ui) {
 
 void drawWifiPassword(UI& ui) {
     SDL_Renderer* r = ui.renderer;
-    drawSimplePanel(r);
+    drawSimplePanel(ui);
+    drawSharedHeader(ui, KiddosUI::HeaderContext::WifiPassword);
 
     auto centered = [&](TTF_Font* font, const std::string& value,
                         int y, SDL_Color color) {
         int w = 0, h = 0;
         if (TTF_SizeUTF8(font, value.c_str(), &w, &h) == 0)
-            drawWifiLine(r, font, value, (720 - w) / 2, y, color);
+            drawTextAt(r, font, value, (720 - w) / 2, y, color);
     };
 
-    const SDL_Color white = {245,248,255,255};
-    const SDL_Color muted = {155,177,215,255};
-    const SDL_Color blue = {80,190,255,255};
-    const SDL_Color selected = {35,105,175,255};
-    const SDL_Color fill = {22,38,65,255};
+    const SDL_Color white = ui.palette.text;
+    const SDL_Color muted = ui.palette.muted;
+    const SDL_Color blue = ui.palette.accent;
+    const SDL_Color selected = ui.palette.selection;
+    const SDL_Color fill = ui.palette.panel;
 
-    centered(ui.headingFont, "WI-FI PASSWORD", 82, white);
+    centered(ui.headingFont, "WI-FI PASSWORD", 98, white);
     std::string masked(ui.wifi.password.size(), '*');
     centered(ui.headingFont,
-             masked.empty() ? "(ENTER PASSWORD)" : masked, 137, white);
+             masked.empty() ? "(ENTER PASSWORD)" : masked, 148, white);
 
     const auto rows = wifiKeyboardRows(ui);
     for (size_t row = 0; row < rows.size(); ++row) {
@@ -199,7 +239,7 @@ void drawWifiPassword(UI& ui) {
             TTF_Font* font = actions ? ui.footerFont : ui.labelFont;
             int tw = 0, th = 0;
             if (TTF_SizeUTF8(font, label.c_str(), &tw, &th) == 0)
-                drawWifiLine(r, font, label,
+                drawTextAt(r, font, label,
                     rect.x + (rect.w - tw) / 2,
                     rect.y + (rect.h - th) / 2, white);
         }
@@ -208,6 +248,29 @@ void drawWifiPassword(UI& ui) {
     centered(ui.footerFont,
         "D-PAD MOVE   A SELECT   B DELETE/BACK   START CONNECT",
         555, muted);
-    drawBattery(ui);
+    drawHardwareNotice(ui);
+    SDL_RenderPresent(r);
+}
+
+void drawWifiForgetConfirm(UI& ui) {
+    SDL_Renderer* r = ui.renderer;
+    drawSimplePanel(ui);
+    drawSharedHeader(ui, KiddosUI::HeaderContext::ForgetWifi);
+    const int index = ui.wifi.selectedRow - 2;
+    const bool valid = index >= 0 &&
+        index < static_cast<int>(ui.wifi.networks.size());
+    const std::string name = valid
+        ? ui.wifi.networks[static_cast<size_t>(index)].name
+        : "Selected network";
+    drawTextAt(r, ui.headingFont, "FORGET SAVED WI-FI NETWORK?",
+               44, 150, ui.palette.warning);
+    drawTextAt(r, ui.parentLibraryFont, name, 48, 235,
+               ui.palette.text);
+    drawTextAt(r, ui.labelFont,
+        "THIS REMOVES ITS SAVED CONNECTION CREDENTIALS.",
+        48, 315, ui.palette.text);
+    drawTextAt(r, ui.footerFont, "A FORGET NETWORK   B CANCEL",
+               220, 660, ui.palette.muted);
+    drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }

@@ -10,8 +10,10 @@
 
 namespace KiddosPin {
 
-PinWorkflow::PinWorkflow(const char* storeDirectory)
-    : storeDirectory_(storeDirectory ? storeDirectory : "") {
+PinWorkflow::PinWorkflow(const char* storeDirectory,
+                         std::chrono::milliseconds retryDelay)
+    : storeDirectory_(storeDirectory ? storeDirectory : ""),
+      retryDelay_(std::max(std::chrono::milliseconds(0), retryDelay)) {
     resetDigits();
 }
 
@@ -21,6 +23,8 @@ void PinWorkflow::beginUnlock() {
     resetDigits();
     prompt_ = "ENTER PARENT PIN";
     feedback_ = "INCORRECT PIN - TRY AGAIN";
+    if (retryDelayActive())
+        feedback_ = "TOO MANY ATTEMPTS - PLEASE WAIT";
 }
 
 void PinWorkflow::beginChange() {
@@ -29,6 +33,8 @@ void PinWorkflow::beginChange() {
     resetDigits();
     prompt_ = "ENTER CURRENT PIN";
     feedback_ = "INCORRECT PIN - TRY AGAIN";
+    if (retryDelayActive())
+        feedback_ = "TOO MANY ATTEMPTS - PLEASE WAIT";
 }
 
 void PinWorkflow::cancelChange() {
@@ -37,6 +43,8 @@ void PinWorkflow::cancelChange() {
     resetDigits();
     prompt_ = "ENTER PARENT PIN";
     feedback_ = "INCORRECT PIN - TRY AGAIN";
+    if (retryDelayActive())
+        feedback_ = "TOO MANY ATTEMPTS - PLEASE WAIT";
 }
 
 bool PinWorkflow::isChanging() const {
@@ -56,26 +64,33 @@ void PinWorkflow::setDigit(int value) {
     if (value < 0 || value > 9) return;
     digits_[position_] = static_cast<char>('0' + value);
     if (position_ < 3) ++position_;
-    error_ = false;
+    if (!retryDelayActive()) error_ = false;
 }
 
 WorkflowResult PinWorkflow::submit() {
+    if (retryDelayActive()) {
+        error_ = true;
+        feedback_ = "TOO MANY ATTEMPTS - PLEASE WAIT";
+        return WorkflowResult::Pending;
+    }
     if (task_ == Task::Unlock) {
         if (verifyPin(storeDirectory_.c_str(), digits_)) {
+            incorrectAttempts_ = 0;
             error_ = false;
             return WorkflowResult::Unlocked;
         }
         resetDigits();
-        error_ = true;
+        recordIncorrectPin();
         return WorkflowResult::Pending;
     }
 
     if (task_ == Task::Current) {
         if (!verifyPin(storeDirectory_.c_str(), digits_)) {
             resetDigits();
-            error_ = true;
+            recordIncorrectPin();
             return WorkflowResult::Pending;
         }
+        incorrectAttempts_ = 0;
         std::memcpy(currentPin_, digits_, sizeof(currentPin_));
         task_ = Task::New;
         resetDigits();
@@ -135,6 +150,31 @@ void PinWorkflow::resetDigits() {
 void PinWorkflow::clearSecrets() {
     std::fill(currentPin_, currentPin_ + sizeof(currentPin_), '\0');
     std::fill(newPin_, newPin_ + sizeof(newPin_), '\0');
+}
+
+bool PinWorkflow::retryDelayActive() {
+    if (retryUntil_ == std::chrono::steady_clock::time_point{})
+        return false;
+    if (std::chrono::steady_clock::now() < retryUntil_) {
+        error_ = true;
+        return true;
+    }
+    retryUntil_ = {};
+    incorrectAttempts_ = 0;
+    error_ = false;
+    feedback_ = "INCORRECT PIN - TRY AGAIN";
+    return false;
+}
+
+void PinWorkflow::recordIncorrectPin() {
+    ++incorrectAttempts_;
+    error_ = true;
+    if (incorrectAttempts_ >= 5) {
+        retryUntil_ = std::chrono::steady_clock::now() + retryDelay_;
+        feedback_ = "TOO MANY ATTEMPTS - PLEASE WAIT";
+    } else {
+        feedback_ = "INCORRECT PIN - TRY AGAIN";
+    }
 }
 
 } // namespace KiddosPin

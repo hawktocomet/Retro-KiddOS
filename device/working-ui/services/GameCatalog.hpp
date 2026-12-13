@@ -5,11 +5,11 @@
 
 #include "../models/Models.hpp"
 
-#include <array>
+#include <vector>
 
 namespace KiddosServices {
 
 bool loadGameSlots();
-const std::array<Game, 4>& games();
+const std::vector<Game>& games();
 
 } // namespace KiddosServices

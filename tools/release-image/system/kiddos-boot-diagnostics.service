@@ -1,0 +1,13 @@
+[Unit]
+Description=Record bounded KiddOS boot diagnostics
+DefaultDependencies=no
+After=local-fs.target
+Before=basic.target
+
+[Service]
+Type=exec
+ExecStart=/usr/libexec/kiddos-boot-diagnostics begin
+TimeoutStartSec=4s
+
+[Install]
+WantedBy=sysinit.target

@@ -1,0 +1,17 @@
+[Unit]
+Description=Flush KiddOS writable filesystems during normal shutdown
+DefaultDependencies=no
+RequiresMountsFor=/storage
+After=local-fs.target storage.mount
+Conflicts=shutdown.target
+Before=shutdown.target umount.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+ExecStop=/usr/bin/sync
+TimeoutStopSec=30s
+
+[Install]
+WantedBy=kiddos.target

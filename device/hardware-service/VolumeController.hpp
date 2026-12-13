@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "../shared/AudioPolicy.hpp"
+
 namespace kiddos {
 
 class VolumeController {
@@ -15,6 +17,9 @@ public:
 
     bool initialize(bool apply);
     bool poll();
+    bool reloadSettings();
+    bool toggleMute();
+    const KiddosAudio::Settings& settings() const noexcept { return settings_; }
 
 private:
     int up_fd_ = -1;
@@ -25,14 +30,23 @@ private:
     int candidate_down_ = 1;
     int up_samples_ = 0;
     int down_samples_ = 0;
-    int volume_ = 0;
     bool apply_ = false;
+    bool guard_ready_ = false;
+    bool path_enabled_ = false;
+    KiddosAudio::Settings settings_{};
 
     bool openGpio(int number, int& fd);
     bool readGpio(int fd, int& value);
     bool readMixer(int& left, int& right);
+    bool readMixerControl(const char* control, int& value);
+    bool readGuardMuted(bool& muted);
     bool writeMixer(int value);
-    void adjust(int direction);
+    bool writePlaybackPath(bool enabled);
+    bool writeGuardMuted(bool muted);
+    bool openGuardPcm();
+    bool applyPolicy();
+    bool persist();
+    bool adjust(int direction);
 };
 
 }  // namespace kiddos

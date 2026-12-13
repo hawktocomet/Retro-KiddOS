@@ -13,17 +13,29 @@ The native reader and slot manager are implemented in
 
 ## Game discovery and eligibility
 
-The current native game reader scans these directories:
+The native game reader scans these directories when a compatible core is
+installed and readable:
 
-- `gb/` — raw `.gb` files
-- `gbc/` — raw `.gbc` files
+- `gb/` and `gbc/` — `.gb`/`.gbc` files or ZIP archives, using Gambatte.
+- `gba/` — `.gba` or ZIP archives, using mGBA.
+- `nes/` — `.nes` or ZIP archives, using FCEUmm.
+- `snes/` — `.sfc`, `.smc`, or ZIP archives, using Snes9x.
+- `genesis/` and `megadrive/` — `.gen`, `.md`, `.bin`, `.smd`, or ZIP
+  archives, using Genesis Plus GX.
+- `ngp/` and `ngpc/` — `.ngp`/`.ngc` files or ZIP archives, using Beetle
+  NeoPop.
+- `arcade/` — `.zip` or `.7z` sets, using FinalBurn Neo.
 
 A game must have adjacent artwork with the same filename stem. Supported
 artwork extensions are `.png`, `.jpg`, and `.webp`, with PNG preferred,
 then JPG, then WebP. Extension matching is case-insensitive.
 
-Other platforms and archive formats described by the SD-card data contract
-are not currently offered as assignable games by this native reader.
+Ambiguous extensions are interpreted from their platform directory. The
+preferred core names are candidates; only an installed, readable candidate
+enables that platform in Parent Center. Blue's firmware contains readable
+AArch64 builds of all seven preferred candidate cores. Core presence is
+verified; representative gameplay performance and Arcade set/revision/BIOS
+compatibility remain game-specific and pending physical evaluation.
 
 ## Other media discovery
 
@@ -32,54 +44,86 @@ are not currently offered as assignable games by this native reader.
   same-stem `.png` or `.jpg` artwork.
 - Music playlists are immediate child directories of `music/`. Each requires
   `cover.jpg` or `cover.png` and at least one supported audio track. Tracks
-  may be nested; they are not independently assignable.
-- TV shows are immediate child directories of `tvshows/`. Each requires
-  artwork named `poster.jpg`, `poster.png`, `cover.jpg`, or `cover.png`,
-  in that preference order, and at least one supported episode. Episodes
-  may be nested; they are not independently assignable.
+  may be nested; they are not independently assignable. Individual track
+  artwork may be stored beside an audio file as
+  `<audio filename>.cover.jpg` or `<audio filename>.cover.png` (for example,
+  `Track 01.mp3.cover.jpg`). Embedded MP3 APIC and FLAC PICTURE images are
+  extracted to a local cache when practical. The playlist cover is the fallback.
+- TV shows are immediate child directories of `tvshows/`. Each season folder
+  (for example, `Season 01`) becomes its own assignable item. Seasons share
+  artwork from the show root, named `poster.jpg`, `poster.png`, `cover.jpg`,
+  or `cover.png`, in that preference order. Legacy show folders with episodes
+  directly inside remain available as a single item.
 
 The exact folder and artwork conventions are defined in
 [SD Card Data Contract v1](SD-CARD-DATA-CONTRACT-v1.md).
 
-## Four persistent slots per category
+## Direct Play and Choose & Play
 
-Parent Center manages four stable slots in each category:
+Each Home category supports a parent-configurable mode:
 
 - Games
 - Movies
 - Music Playlists
-- TV Shows
+- TV Seasons
 
-A parent can assign an eligible item to an empty slot, replace an occupied
-slot, move an already assigned item to another slot, or clear a slot.
-An item can occupy at most one slot within its category. Empty slots retain
-their positions; assignments are never compacted automatically.
+- Direct Play launches the legacy featured assignment immediately. Choose &
+  Play opens the ordered, parent-approved collection and launches the selected
+  item. Parents can change a category's mode, add or remove approved items,
+  and move them in order in the native Parent Center.
+- Each collection page displays four items. Selection uses an absolute item
+  index, so paging does not alter stored order or resume identity.
 
-Assigning, replacing, moving, or clearing a slot changes only the slot
-references. It does not move or delete the media or artwork on the SD card.
+Assignments and approvals change only stored references. They do not move or
+delete media or artwork on the SD card.
 
-## Slot persistence
+## Configuration persistence
 
-Slot assignments are stored in:
+The original featured assignments remain in:
 
 `/storage/.config/kiddos/slots.conf`
 
-The file begins with the format identifier:
+The file retains the existing `KIDDOS_SLOTS_V1` format and the four ordered,
+quoted relative-path references per category. Existing featured selections
+remain the Direct Play source and are migrated into the approved collection
+when the new configuration is first created.
 
-`KIDDOS_SLOTS_V1`
+Modes and ordered collection approvals are stored separately in:
 
-It stores four ordered, quoted relative-path references for each of the four
-categories. References are relative to `/storage/roms`, not absolute mount
-paths. The slot file is configuration state, not a second copy of the media
-catalog.
+`/storage/.config/kiddos/experience.conf`
+
+Both files store only relative-path references to `/storage/roms`; neither is
+a second copy of the media catalog. Writes are atomic. An invalid existing
+experience file is not replaced by an automatic migration.
+
+Per-game progress preferences and validation metadata live beneath
+`/storage/.config/kiddos/game-progress/`, keyed by the ROM's stable relative
+path. RetroArch automatic states remain in RetroArch's configured savestate
+directory. Factory defaults place that directory at
+`/storage/.config/kiddos/game-progress/states`; sorted states use RetroArch's
+core-name subdirectory and the ROM stem. Resume is the default. Fresh Start disables automatic state loading
+and saving without changing native in-game saves. KiddOS resolves RetroArch's
+configured savestate directory, sorted core folder, and ROM stem so launch,
+validation, and reset target the same automatic `.state.auto` file. Reset
+Resume Point requires explicit confirmation in the PIN-protected Parent Center
+and removes only that game's automatic checkpoint, validation metadata, and a
+legacy KiddOS automatic hash-path file. It reports separately when no automatic
+checkpoint exists or a filesystem operation fails. Other RetroArch states,
+including manual states, and native SRAM, battery, memory-card, and equivalent
+saves are retained. Kid Mode disables state hotkeys and enables RetroArch's
+SRAM overwrite guard while automatic states are in use. State metadata
+fingerprints the ROM, core binary, and automatic-state contents. A checkpoint
+with a mismatched manifest is left untouched and ignored until reset. A legacy
+checkpoint without a manifest may be loaded for Resume but is not automatically
+overwritten; reset it before managed autosaving resumes.
 
 Do not delete, reset, compact, or manually rewrite this file as part of
 routine development or deployment. Back it up before any explicitly approved
 migration or destructive operation.
 
-If an assigned item is missing, no longer eligible, or no longer resolves
-inside the ROM root, it is treated as unavailable. The underlying files are
-not modified.
+If an assigned or approved item is missing, no longer eligible, or no longer
+resolves inside the ROM root, it is omitted from the child experience. The
+underlying files are not modified.
 
 ## Offline architecture
 
@@ -93,13 +137,29 @@ Wi-Fi functionality remains a separate service and still uses the
 
 ## Current scope and limitations
 
-- Four stable slots per category.
-- Native game assignment currently supports raw GB and GBC ROMs with artwork.
+- The legacy four-slot file is retained for compatibility; each category has
+  independent Direct Play or Choose & Play behavior.
+- Native game discovery supports the seven Phase 3 platform groups with
+  adjacent artwork and runtime core availability checks.
+- Per-game Resume/Fresh Start settings and targeted state reset are implemented;
+  actual save/resume compatibility still needs validation on each supported
+  core and is not claimed as physically accepted.
+- Game Assistance uses a generated offline catalog from a pinned upstream
+  Libretro database and same-commit No-Intro metadata. It matches exact raw ROM
+  platform, size and SHA-1, checks the installed core mapping, and retains
+  independent persistent Master/Game/Cheat controls. The 50-game Blue library
+  has usable exact-match data for 25 games: GB 5/5, GBC 4/5, GBA 2/5, NES 3/5,
+  SNES 5/5, Genesis 5/5, NGP 0/5, NGPC 1/5, Arcade 0/10. NGP's upstream
+  entries contain only `??` placeholder codes and are not offered. FBNeo is
+  excluded pending exact archive-set matching and native activation validation.
+  Physical effects for newly covered cores remain unverified. See the
+  [catalog expansion report](overnight/2026-12-11-game-assistance-catalog-expansion.md)
+  and [prior audit](overnight/2026-12-10-game-assistance-audit.md).
 - Movies, playlists, and TV shows require their category-specific artwork and
   media content.
-- Music playlists and TV shows are containers; individual tracks and
-  episodes are not Parent Center items.
+- Music playlists and TV seasons are assignable containers; tracks and
+  individual episodes are not Parent Center items.
 - Artwork replaced in place may not be detected until the application
   reloads its library data.
-- Multiplayer workflows, including Pokémon trading and head-to-head play,
-  remain future work.
+- Multiplayer workflows are retired from active product development; historical
+  investigation remains on preserved branches.

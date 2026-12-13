@@ -10,6 +10,9 @@
 #include <string>
 
 #include "../screens/ScreenState.hpp"
+#include "ThemePalette.hpp"
+#include "SharedHeader.hpp"
+#include "../screens/MusicTrackListLayout.hpp"
 
 struct Text {
     SDL_Texture* texture = nullptr;
@@ -23,29 +26,81 @@ struct UI {
     SDL_Renderer* renderer = nullptr;
     SDL_Joystick* joystick = nullptr;
     SDL_Texture* images[4] = {};
+    SDL_Texture* homeArtwork[4] = {};
     SDL_Texture* homeIcons[4] = {};
-    SDL_Texture* parentMenuIcons[6] = {};
+    SDL_Texture* platformIcons = nullptr;
+    SDL_Texture* homeBrandingBadge = nullptr;
+    SDL_Texture* gameDisplayBezelPreview = nullptr;
+    std::string gameDisplayBezelPreviewPath;
+    SDL_Surface* homeBrandingBadgeSource = nullptr;
+    SDL_Texture* homeSelectionFrame = nullptr;
+    SDL_Texture* controllerMoveIcon = nullptr;
+    SDL_Texture* controllerSelectIcon = nullptr;
+    SDL_Texture* parentMenuIcons[9] = {};
     SDL_Texture* movieImages[4] = {};
     SDL_Texture* tvImages[4] = {};
     SDL_Texture* musicImages[4] = {};
+    Text movieLabels[4], tvLabels[4], musicLabels[4];
+    Text headerClockText, headerClockPeriod;
+    Text headerHintLabels[2], headerHintSecondLines[2], headerHintButtons[2];
+    Text headerWifiStateText, headerBatteryPercentText;
+    std::string headerClockValue, headerClockPeriodValue;
+    std::string headerWifiStateValue, headerBatteryPercentValue;
+    std::string headerHintValues[2];
+    bool selectHoldOverlayActive = false;
+    unsigned selectHoldOverlayPercent = 0;
+    bool musicPocketed = false;
+    int sharedHeaderTheme = -1;
+    int sharedHeaderContext = -1;
+    int headerBatteryColorState = -2;
+    std::uint32_t artworkTransitionStarted = 0;
+    int artworkTransitionDirection = 0;
+    bool homeChooseMode[4] = {};
+    bool homeAvailable[4] = {true, true, true, true};
+    int themeIndex = 0;
+    int themeSelection = 0;
+    KiddosThemePalette palette = kiddosThemePalette(0);
     Text slotLabels[4];
     Text homeLabels[4];
     Text homeComingSoon[2];
     Text homeSubtitle, movieSubtitle, movieFooter;
     Text tvSubtitle, tvFooter;
     Text musicSubtitle, musicFooter;
-    Text musicNowPlayingPlaylist, musicNowPlayingTitle;
+    Text musicNowPlayingTitle, musicNowPlayingArtist;
+    Text musicNowPlayingElapsed, musicNowPlayingDuration;
+    Text musicNowPlayingCount;
+    Text musicNowPlayingSection;
+    Text musicTrackPlayingBadge;
+    Text musicTrackSelectedBadge;
+    Text musicTrackListTitles[KiddosUI::MusicTrackListLayout::cacheRows];
+    Text musicTrackListArtists[KiddosUI::MusicTrackListLayout::cacheRows];
+    Text musicTrackListNoArtwork[KiddosUI::MusicTrackListLayout::cacheRows];
+    SDL_Texture* musicTrackListImages[KiddosUI::MusicTrackListLayout::cacheRows] = {};
+    std::string musicTrackListArtworkPaths[KiddosUI::MusicTrackListLayout::cacheRows];
+    std::string musicTrackListMetadataPaths[KiddosUI::MusicTrackListLayout::cacheRows];
+    int musicTrackListIndices[KiddosUI::MusicTrackListLayout::cacheRows] = {-1,-1,-1,-1,-1,-1};
+    int musicTrackCacheStart = -1;
+    int musicTrackCachePlaylist = -1;
+    KiddosUI::MusicTrackListScroll musicTrackScroll;
+    Text musicButtonGlyphs[6];
     SDL_Texture* musicArtwork = nullptr;
-    SDL_Texture* parentLibraryImages[4] = {};
-    std::string parentLibraryArtworkPaths[4];
+    double musicProgress = 0.0;
+    bool musicProgressKnown = false;
+    int themedMusicResources = -1;
+    bool musicShuffleEnabled = false;
+    bool musicStoryMode = false;
+    int musicCurrentTrackIndex = -1;
+    SDL_Texture* parentLibraryImages[5] = {};
+    std::string parentLibraryArtworkPaths[5];
     SDL_Texture* parentSlotImages[4] = {};
     std::string parentSlotArtworkPaths[4];
     TTF_Font* headingFont = nullptr;
+    TTF_Font* musicTitleFont = nullptr;
     TTF_Font* labelFont = nullptr;
     TTF_Font* parentLibraryFont = nullptr;
     TTF_Font* footerFont = nullptr;
 
-    Text heading, subtitle, footer, selectedFooter;
+    Text subtitle, footer, selectedFooter;
     Text selectedTitle, selectedPlatform, actionLabels[2], infoBody;
     Text menuHeading, menuItems[2], menuFooter;
     Text confirmHeading, confirmBody, confirmFooter;
@@ -53,21 +108,27 @@ struct UI {
     Text parentHeading, parentFooter;
     Text wifiHeading, wifiPowerLabel, wifiConnectionLabel;
     Text wifiActionLabel, wifiFooter;
-    Text batteryLabel;
 
     KiddosScreens::MediaBrowserState* mediaBrowser = nullptr;
     KiddosScreens::WifiState wifi;
     KiddosScreens::StatusBarState status;
+    std::string hardwareNotice;
+    std::uint32_t hardwareNoticeUntil = 0;
 };
 
 Text makeText(SDL_Renderer* renderer, TTF_Font* font,
               const char* value, SDL_Color color);
+Text makeArtworkCaption(UI& ui, const std::string& value);
 void destroyText(Text& text);
 void drawText(SDL_Renderer* renderer, const Text& text, int centerX, int y);
-void drawWifiLine(SDL_Renderer* renderer, TTF_Font* font,
+void drawTextAt(SDL_Renderer* renderer, TTF_Font* font,
                   const std::string& value, int x, int y, SDL_Color color);
-void drawBattery(UI& ui);
-void drawSimplePanel(SDL_Renderer* renderer);
+void drawHardwareNotice(UI& ui);
+void drawSharedHeader(UI& ui, KiddosUI::HeaderContext context);
+void refreshSharedHeaderTheme(UI& ui);
+void beginArtworkPageTransition(UI& ui, int direction);
+int artworkPageOffset(const UI& ui);
+void drawSimplePanel(UI& ui);
 
 bool openUI(UI& ui);
 void closeUI(UI& ui);
@@ -89,6 +150,10 @@ void updateBattery(UI& ui);
 void updateSelectedGameText(UI& ui, int selected);
 void refreshGameArtwork(UI& ui);
 void refreshMediaArtwork(UI& ui);
+void refreshMusicTrackArtwork(UI& ui, int playlistIndex,
+                              int firstIndex, int playingTrack);
+void refreshMusicTrackList(UI& ui, int playlistIndex,
+                           int firstIndex, int playingTrack);
 
 void drawHome(UI& ui, int selected);
 void drawUI(UI& ui, int selected);
@@ -104,9 +169,30 @@ void drawSystemMenu(UI& ui, int selected);
 void drawShutdownConfirm(UI& ui);
 void drawPinEntry(UI& ui, const char* digits, int position, bool error);
 class ParentCenterController;
+namespace KiddosServices { struct DeviceInformation; }
 
 void drawParentCenter(UI& ui, int selected);
+void drawParentAudio(UI& ui, int volumeMaximum, int brightnessMaximum,
+                     int selectedSetting);
+void drawParentAppearance(UI& ui);
+void drawParentDeviceInfo(
+    UI& ui, const KiddosServices::DeviceInformation& information);
+void drawParentItemList(UI& ui, const ParentCenterController& parentCenter);
+void drawParentSystemVisualStyles(
+    UI& ui, const ParentCenterController& parentCenter);
+void drawParentMediaDisplay(
+    UI& ui, const ParentCenterController& parentCenter);
+void drawParentContentOrder(UI& ui,
+                            const ParentCenterController& parentCenter);
+void applyUITheme(UI& ui, int themeIndex);
 void drawParentSlots(UI& ui, const ParentCenterController& parentCenter);
 void drawParentLibrary(UI& ui, const ParentCenterController& parentCenter);
+void drawParentGameProgress(UI& ui,
+                            const ParentCenterController& parentCenter);
+void drawParentGameAssistance(
+    UI& ui, const ParentCenterController& parentCenter);
+void drawParentGameProgressResetConfirm(
+    UI& ui, const ParentCenterController& parentCenter);
 void drawWifiSettings(UI& ui);
 void drawWifiPassword(UI& ui);
+void drawWifiForgetConfirm(UI& ui);

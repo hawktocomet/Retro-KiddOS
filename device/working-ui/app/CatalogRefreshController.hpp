@@ -20,8 +20,11 @@ public:
 
 private:
     std::string slotsPath_;
+    std::string experiencePath_;
     struct stat lastSlotsStat_ {};
+    struct stat lastExperienceStat_ {};
     bool haveSlotsStat_ = false;
+    bool haveExperienceStat_ = false;
     std::uint32_t lastPoll_ = 0;
 };
 

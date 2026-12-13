@@ -1,0 +1,45 @@
+name: KiddOS working UI CI
+
+on:
+  push:
+    branches:
+      - "**"
+    paths:
+      - "device/working-ui/**"
+      - ".github/workflows/kiddos-working-ui.yml"
+  pull_request:
+    paths:
+      - "device/working-ui/**"
+      - ".github/workflows/kiddos-working-ui.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host-build-and-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install SDL2 development libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++ pkg-config libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev
+
+      - name: Run focused test suites
+        working-directory: device/working-ui
+        run: |
+          set -euo pipefail
+          for test in tests/run-*-tests.sh; do
+            echo "::group::$test"
+            bash "$test"
+            echo "::endgroup::"
+          done
+
+      - name: Configure desktop build
+        run: cmake -S device/working-ui -B build-working-ui -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build complete frontend
+        run: cmake --build build-working-ui --parallel 2

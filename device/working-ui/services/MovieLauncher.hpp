@@ -4,9 +4,13 @@
 #pragma once
 
 #include "../models/Models.hpp"
+#include "../input/HardwareControlChannel.hpp"
+#include "../input/SelectHoldMonitor.hpp"
 
 namespace KiddosServices {
 
-bool launchMovie(const Movie& movie);
+bool launchMovie(const Movie& movie,
+                 KiddosControl::HardwareControlChannel& controls,
+                 KiddosInput::SelectHoldMonitor& selectHold);
 
 } // namespace KiddosServices

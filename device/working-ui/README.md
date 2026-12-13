@@ -2,7 +2,7 @@
 
 This directory contains the native C++/SDL2 frontend for Retro KiddOS on the FunnyPlaying Retro Pixel Pocket.
 
-The application provides a child-friendly interface for launching games and playing locally stored movies, music playlists, and TV shows. It also includes an offline, on-device Parent Center for preparing the four content slots in each category.
+The application provides a child-friendly interface for launching games and playing locally stored movies, music playlists, audiobooks, bedtime stories, and TV shows. It also includes an offline, on-device Parent Center for preparing the four content slots in each category.
 
 ## Current architecture
 
@@ -23,7 +23,16 @@ The current implementation includes:
 
 Music slots represent playlists, not individual tracks. TV show slots represent shows, not individual episodes.
 
-The Parent Center is native and works offline. The legacy browser Remote Management interface, Python management server/catalog, and their frontend service have been removed. Wi-Fi remains a separate workflow and continues to use `wifi_helper.py`.
+The Parent Center is native and works offline. The legacy browser Remote Management interface and Python catalog are not part of the native frontend architecture. The Christmas 2026 product scope excludes multiplayer; multiplayer source and investigation remain preserved on the development branch and in historical research documents.
+
+Network diagnostics used during Phase 2 are not part of the Christmas runtime.
+The USB Wi-Fi reset correlated with display teardown remains a deferred
+investigation; normal wireless driver health and recovery services remain
+available.
+
+The Christmas image builder removes the stock browser WebUI service and its
+files from the generated image. No change is made to stock firmware on a
+deployed device by this source-tree change.
 
 ## SD-card data and slot configuration
 
@@ -46,6 +55,40 @@ KIDDOS_SLOTS_V1
 It stores four ordered references for each of the four content categories. Empty entries are meaningful and must remain in place. Do not compact or reorder the file when an individual slot is empty.
 
 Only library items that meet the artwork requirements are eligible for assignment in Parent Center.
+
+### Set a playlist to Story mode
+
+Story mode uses an existing Music playlist folder and its existing artwork and
+slot. On a computer, add `playlist.conf` to the playlist folder on the SD card
+with this single line:
+
+```text
+playback_mode=story
+```
+
+For example, a single-file book can be arranged as:
+
+```text
+/storage/roms/music/Bedtime Story/
+  cover.jpg
+  playlist.conf
+  Bedtime Story.mp3
+```
+
+For chapter files, keep them in the same folder and name them in playback
+order, preferably with zero-padded numbers:
+
+```text
+/storage/roms/music/The Hobbit/
+  cover.jpg
+  playlist.conf
+  Chapter 01.mp3
+  Chapter 02.mp3
+```
+
+Safely eject the card and restart KiddOS to reload the playlist. Removing
+`playlist.conf` returns it to Music behavior. Playlists without the file
+remain Music without migration.
 
 ## Service boundaries
 
@@ -94,20 +137,18 @@ The build script checks that the resulting executable is an AArch64 ELF binary a
 
 ## Tests and local development build
 
-The repository includes five focused host-side test suites. Run them from
-this directory:
+The repository includes focused host-side test suites for navigation,
+library data, Parent Center, media workflows, and Wi-Fi handling. Run
+all of them from this directory:
 
 ```bash
-./tests/run-architecture-tests.sh
-./tests/run-library-data-tests.sh
-./tests/run-pin-store-tests.sh
-./tests/run-music-workflow-tests.sh
-./tests/run-media-playback-workflow-tests.sh
+for test in tests/run-*-tests.sh; do
+    bash "$test"
+done
 ```
 
-The workflow tests exercise the extracted music and movie/TV orchestration
-without requiring SDL or the target device. The architecture and library
-tests cover their respective input/navigation and SD-card data boundaries.
+These tests do not require SDL or the target device. They complement, but do
+not replace, the desktop link check and on-device validation.
 
 A desktop CMake build can be performed from the repository root:
 
@@ -127,10 +168,11 @@ deploy-kiddos-ui.sh
 
 It supports deployment and rollback operations. Deployment transfers the executable and related configuration/profile files, verifies checksums, backs up existing files, and checks the application service after installation. If installation or the service check fails, the script attempts to restore the previous files.
 
-The script's default device is:
+Set the deployment target through a local environment variable; do not store
+the device address in committed source or documentation:
 
 ```text
-root@192.168.0.89
+export KIDDOS_DEVICE=root@device-hostname
 ```
 
 The default executable destination is a test location:

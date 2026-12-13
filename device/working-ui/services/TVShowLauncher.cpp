@@ -2,6 +2,10 @@
 // Copyright (C) 2026 hawktocomet
 
 #include "TVShowLauncher.hpp"
+#include "MediaDisplayProfileStore.hpp"
+#include "MediaPlaybackGamepad.hpp"
+#include "MpvLaunchArguments.hpp"
+#include "VideoPlaybackOverlay.hpp"
 
 #include <SDL.h>
 #include <algorithm>
@@ -15,6 +19,7 @@
 #include <fstream>
 #include <linux/input.h>
 #include <poll.h>
+#include <regex>
 #include <signal.h>
 #include <string>
 #include <sys/ioctl.h>
@@ -32,11 +37,8 @@ namespace {
 constexpr const char* STATE_DIR = "/storage/.config/kiddos/tv-state";
 constexpr const char* WATCH_DIR = "/storage/.config/kiddos/tv-watch-later";
 constexpr const char* INPUT_NAME = "GO-Super Gamepad";
-constexpr int SELECT_CODE = BTN_TRIGGER_HAPPY1;
-constexpr int START_CODE = BTN_TRIGGER_HAPPY2;
 constexpr int LEFT_SHOULDER = BTN_TL;
 constexpr int RIGHT_SHOULDER = BTN_TR;
-constexpr auto CHORD_WINDOW = std::chrono::milliseconds(1500);
 
 std::string safeId(const std::string& value) {
     static const char hex[] = "0123456789abcdef";
@@ -206,9 +208,43 @@ bool writePlaylist(const TVShow& show, const fs::path& path) {
     return static_cast<bool>(out);
 }
 
+VideoOverlayMetadata tvOverlayMetadata(const TVShow& show, int episodeIndex) {
+    const fs::path seasonDirectory(show.directory);
+    std::string title = seasonDirectory.parent_path().filename().string();
+    if (title.empty()) title = show.title;
+
+    int seasonNumber = 0;
+    int episodeNumber = std::max(0, episodeIndex) + 1;
+    std::smatch match;
+    const std::string seasonName = seasonDirectory.filename().string();
+    static const std::regex seasonPattern(R"(Season[ _-]*([0-9]+))",
+                                          std::regex::icase);
+    if (std::regex_search(seasonName, match, seasonPattern))
+        seasonNumber = std::stoi(match[1].str());
+
+    if (episodeIndex >= 0 && episodeIndex < static_cast<int>(show.episodes.size())) {
+        const std::string episodeName =
+            fs::path(show.episodes[static_cast<std::size_t>(episodeIndex)])
+                .filename().string();
+        static const std::regex episodePattern(R"(S([0-9]{1,2})E([0-9]{1,2}))",
+                                               std::regex::icase);
+        if (std::regex_search(episodeName, match, episodePattern)) {
+            seasonNumber = std::stoi(match[1].str());
+            episodeNumber = std::stoi(match[2].str());
+        }
+    }
+
+    char subtitle[96];
+    std::snprintf(subtitle, sizeof(subtitle), "SEASON %02d   /   EPISODE %02d",
+                  seasonNumber, episodeNumber);
+    return {title, subtitle, show.artwork, "TELEVISION"};
+}
+
 } // namespace
 
-bool launchTVShow(const TVShow& show) {
+bool launchTVShow(const TVShow& show,
+                  KiddosControl::HardwareControlChannel& controls,
+                  KiddosInput::SelectHoldMonitor& selectHold) {
     if (show.episodes.empty()) {
         std::fprintf(stderr, "KiddOS: refusing to launch empty TV show: %s\n",
                      show.title.c_str());
@@ -243,10 +279,20 @@ bool launchTVShow(const TVShow& show) {
         readSavedEpisode(statePath),
         static_cast<int>(show.episodes.size()) - 1);
 
+    KiddosDisplay::Scaling scaling = KiddosDisplay::Scaling::Fit;
+    if (!MediaDisplayProfileStore().scalingForCategory("tvshows", scaling))
+        std::fprintf(stderr,
+            "KiddOS: TV scaling preference unavailable; using Fit\n");
+    const VideoPresentation initialPresentation = scaling;
+
     const std::string suffix = std::to_string(getpid());
     const fs::path playlistPath = fs::path("/tmp") /
         ("kiddos-tv-" + suffix + ".m3u");
     const std::string socketPath = "/tmp/kiddos-tv-" + suffix + ".sock";
+    VideoPresentationButton presentationButton(initialPresentation);
+    MpvVideoOverlay videoOverlay(
+        tvOverlayMetadata(show, startIndex), initialPresentation);
+    videoOverlay.setPlaylistIndex(startIndex);
 
     if (!writePlaylist(show, playlistPath)) {
         std::fprintf(stderr, "KiddOS: cannot write TV playlist\n");
@@ -267,29 +313,19 @@ bool launchTVShow(const TVShow& show) {
             close(gamepad);
 
         if (setenv("ALSA_CONFIG_PATH",
-                   "/storage/.config/kiddos/alsa-dmix.conf", 1) != 0)
+                   "/storage/.config/kiddos/alsa-output.conf", 1) != 0)
             _exit(126);
 
-        execl("/usr/bin/mpv", "mpv",
-              "--no-config",
-              "--vo=drm",
-              "--ao=alsa",
-              "--audio-device=alsa/dmix",
-              "--audio-format=s16", "--audio-samplerate=48000",
-              "--audio-channels=stereo",
-              "--fullscreen",
-              "--video-aspect-override=1:1",
-              "--osd-playing-msg=${media-title}",
-              "--osd-playing-msg-duration=4000",
-              "--input-gamepad=yes",
-              "--input-conf=/storage/.config/kiddos/mpv-input.conf",
-              "--save-position-on-quit=yes",
-              "--resume-playback=yes",
-              "--watch-later-directory=/storage/.config/kiddos/tv-watch-later",
-              ("--input-ipc-server=" + socketPath).c_str(),
-              ("--playlist-start=" + std::to_string(startIndex)).c_str(),
-              ("--playlist=" + playlistPath.string()).c_str(),
-              static_cast<char*>(nullptr));
+        auto arguments = tvMpvLaunchArguments(
+            playlistPath.string(), socketPath, startIndex, scaling);
+        char programName[] = "mpv";
+        std::vector<char*> argv;
+        argv.reserve(arguments.size() + 2);
+        argv.push_back(programName);
+        for (auto& argument : arguments)
+            argv.push_back(argument.data());
+        argv.push_back(nullptr);
+        execv("/usr/bin/mpv", argv.data());
         std::perror("KiddOS: exec mpv for TV playback");
         _exit(127);
     }
@@ -325,54 +361,120 @@ bool launchTVShow(const TVShow& show) {
         usleep(50000);
     }
 
-    bool startDown = false;
-    bool selectDown = false;
-    bool chordLatched = false;
-    bool haveFirstChord = false;
-    auto firstChord = std::chrono::steady_clock::time_point{};
     int lastKnownPosition = startIndex;
     bool quitting = false;
+    int activePlaylistPosition = startIndex;
+    MediaPlaybackControls playbackControls;
 
     while (!quitting) {
+        const auto holdNow = KiddosInput::SelectHoldPolicy::Clock::now();
+        if (selectHold.pollHomeRequest(holdNow)) quitting = true;
+        const auto holdOverlay = selectHold.overlayState(holdNow);
+        videoOverlay.setSelectHoldProgress(
+            holdOverlay.visible, holdOverlay.percent,
+            MpvVideoOverlay::Clock::now());
+        if (quitting) break;
         if (reapChild()) break;
 
-        pollfd pfd{gamepad, POLLIN, 0};
-        const int ready = poll(&pfd, 1, 100);
-        if (ready <= 0 || !(pfd.revents & POLLIN)) continue;
+        const auto now = MpvVideoOverlay::Clock::now();
+        (void)videoOverlay.poll(socketPath, now);
+        const int observedPosition = videoOverlay.state().playlistPosition;
+        if (observedPosition >= 0 && observedPosition != activePlaylistPosition) {
+            activePlaylistPosition = std::clamp(
+                observedPosition, 0, static_cast<int>(show.episodes.size()) - 1);
+            videoOverlay.setMetadata(tvOverlayMetadata(show, activePlaylistPosition));
+            videoOverlay.activity(now, playbackControls.hasHeldSeek());
+        }
 
-        input_event event{};
-        while (read(gamepad, &event, sizeof(event)) ==
-               static_cast<ssize_t>(sizeof(event))) {
-            if (event.type != EV_KEY) continue;
-            const bool pressed = event.value != 0;
-
-            if (event.code == START_CODE) startDown = pressed;
-            if (event.code == SELECT_CODE) selectDown = pressed;
-
-            if (event.code == LEFT_SHOULDER && pressed && ipcReady) {
-                ipcSend(socketPath, R"({"command":["playlist-prev"]})");
-            } else if (event.code == RIGHT_SHOULDER && pressed && ipcReady) {
-                ipcSend(socketPath, R"({"command":["playlist-next"]})");
+        KiddosControl::Event controlEvent;
+        while (controls.receive(controlEvent)) {
+            std::string label;
+            if (controlEvent.kind == KiddosControl::EventKind::Audio)
+                label = controlEvent.muted ? "MUTED" :
+                    "VOLUME " + std::to_string(controlEvent.value) + "%";
+            else if (controlEvent.kind == KiddosControl::EventKind::Brightness)
+                label = "BRIGHTNESS " + std::to_string(controlEvent.value) + "%";
+            if (!label.empty()) {
+                const std::string command = "{\"command\":[\"show-text\",\"" +
+                    label + "\",1300]}";
+                (void)ipcSend(socketPath, command);
             }
+        }
+        if (quitting) break;
 
-            const bool chordDown = startDown && selectDown;
-            if (chordDown && !chordLatched) {
-                const auto now = std::chrono::steady_clock::now();
-                if (haveFirstChord && now - firstChord <= CHORD_WINDOW) {
-                    // Let the common shutdown path request MPV quit once.
-                    quitting = true;
-                } else {
-                    firstChord = now;
-                    haveFirstChord = true;
+        pollfd pfd{gamepad, POLLIN, 0};
+        const int ready = poll(&pfd, 1, 50);
+        if (ready > 0 && (pfd.revents & POLLIN)) {
+            input_event event{};
+            while (read(gamepad, &event, sizeof(event)) ==
+                   static_cast<ssize_t>(sizeof(event))) {
+                if (event.type != EV_KEY) continue;
+                const bool pressed = event.value != 0;
+
+                const auto action = playbackControls.handleEvent(
+                    event, MediaPlaybackControls::Clock::now());
+                const auto inputNow = MpvVideoOverlay::Clock::now();
+                if (action != MediaPlaybackAction::None)
+                    videoOverlay.activity(inputNow, playbackControls.hasHeldSeek());
+                if (ipcReady) {
+                    if (const char* command =
+                            mpvCommandForMediaPlaybackAction(action)) {
+                        if (action == MediaPlaybackAction::TogglePause) {
+                            std::string commandResponse;
+                            (void)ipcSend(socketPath, command,
+                                          &commandResponse);
+                        } else {
+                            (void)ipcSend(socketPath, command);
+                        }
+                    }
+                }
+
+                if ((event.code == BTN_DPAD_LEFT ||
+                     event.code == BTN_DPAD_RIGHT) && event.value == 0)
+                    videoOverlay.activity(inputNow, playbackControls.hasHeldSeek());
+                if (presentationButton.handleEvent(event))
+                    videoOverlay.cyclePresentation(inputNow);
+
+                if (event.code == LEFT_SHOULDER && pressed && ipcReady) {
+                    playbackControls.clearHeldSeek();
+                    videoOverlay.activity(inputNow, false);
+                    ipcSend(socketPath, R"({"command":["playlist-prev"]})");
+                } else if (event.code == RIGHT_SHOULDER && pressed && ipcReady) {
+                    playbackControls.clearHeldSeek();
+                    videoOverlay.activity(inputNow, false);
+                    ipcSend(socketPath, R"({"command":["playlist-next"]})");
+                }
+
+                if (quitting) break;
+            }
+        }
+
+        if (playbackControls.hasHeldSeek()) {
+            const auto repeat = playbackControls.repeatIfDue(
+                MediaPlaybackControls::Clock::now());
+            if (repeat != MediaPlaybackAction::None && ipcReady) {
+                const int playlistPosition = queryPlaylistPosition(
+                    socketPath, activePlaylistPosition);
+                if (playlistPosition != activePlaylistPosition) {
+                    activePlaylistPosition = playlistPosition;
+                    playbackControls.clearHeldSeek();
+                } else if (const char* command =
+                               mpvCommandForMediaPlaybackAction(repeat)) {
+                    videoOverlay.activity(MpvVideoOverlay::Clock::now(), true);
+                    (void)ipcSend(socketPath, command);
                 }
             }
-            chordLatched = chordDown;
         }
     }
+
+    playbackControls.clearHeldSeek();
+    videoOverlay.clear();
 
     const bool completedNaturally =
         childReaped && !quitting &&
         WIFEXITED(childStatus) && WEXITSTATUS(childStatus) == 0;
+    const bool playerFailedBeforeCleanup =
+        childReaped && !quitting && !completedNaturally;
 
     if (completedNaturally) {
         saveEpisode(statePath, 0);
@@ -383,16 +485,24 @@ bool launchTVShow(const TVShow& show) {
             lastKnownPosition, 0, static_cast<int>(show.episodes.size()) - 1);
 
         // Wait for the selected episode itself, not the previous file, to load.
-        const bool episodeReady = waitForEpisodeReady(
-            socketPath, show.episodes[lastKnownPosition],
-            std::chrono::seconds(5));
+        const bool episodeReady = !playerFailedBeforeCleanup &&
+            waitForEpisodeReady(socketPath, show.episodes[lastKnownPosition],
+                                std::chrono::seconds(5));
         if (!episodeReady)
             std::fprintf(stderr,
-                "Kiddos: timed out waiting for selected TV episode to load\n");
+                playerFailedBeforeCleanup
+                    ? "Kiddos: MPV failed while initializing the selected TV episode\n"
+                    : "Kiddos: timed out waiting for selected TV episode to load\n");
 
         saveEpisode(statePath, lastKnownPosition);
-        if (!childReaped)
-            ipcSend(socketPath, R"({"command":["quit"]})");
+        if (!childReaped &&
+            !ipcSend(socketPath, R"({"command":["quit"]})"))
+            (void)kill(child, SIGINT);
+    } else {
+        // If MPV's IPC socket did not become available, preserve the known
+        // episode selection and use MPV's graceful interrupt handler.
+        saveEpisode(statePath, lastKnownPosition);
+        if (!childReaped) (void)kill(child, SIGINT);
     }
 
     // Never wait indefinitely for MPV: allow graceful exit, then escalate.
@@ -427,7 +537,11 @@ bool launchTVShow(const TVShow& show) {
 
     close(gamepad);
     fs::remove(playlistPath, ec);
-    return true;
+    const bool playbackFailed = childReaped && !quitting &&
+        (!WIFEXITED(childStatus) || WEXITSTATUS(childStatus) != 0);
+    if (playbackFailed)
+        std::fprintf(stderr, "Kiddos: MPV playback failed; returning to Home\n");
+    return !playbackFailed;
 }
 
 } // namespace KiddosServices

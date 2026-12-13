@@ -1,0 +1,13 @@
+[Unit]
+Description=Record wireless selector outside the KiddOS startup barrier
+Requires=kernel-overlays.service
+RequiresMountsFor=/storage
+After=kernel-overlays.service systemd-modules-load.service systemd-udev-trigger.service storage.mount kiddos.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /usr/share/kiddos-release/wireless/consume-overlay.sh
+TimeoutStartSec=5s
+
+[Install]
+WantedBy=kiddos.target

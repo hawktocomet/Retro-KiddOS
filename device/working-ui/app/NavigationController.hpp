@@ -54,6 +54,7 @@ public:
 
     NavigationCommand handleAction(KiddosInput::Action action);
     void handleHat(std::uint8_t value);
+    void returnHomeFromSelectHold();
 
     static constexpr NavigationCommand confirmationCommand(
         KiddosNavigation::Screen screen,
@@ -80,7 +81,6 @@ public:
                screen == Screen::Movies ||
                screen == Screen::TVShows ||
                screen == Screen::Music ||
-               screen == Screen::MusicPlaylist ||
                screen == Screen::SelectedGame ||
                screen == Screen::GameInfo;
     }
@@ -93,9 +93,13 @@ private:
     void handleLeft();
     void handleRight();
     void handleStart();
+    void moveCollection(int direction);
+    void moveMusicTrackList(int direction);
+    void pageCollection(int direction);
     void beginPinChange();
     void cancelPinChange();
     void submitPin();
+    void handleParentSettings();
 
     NavigationContext context_;
 };

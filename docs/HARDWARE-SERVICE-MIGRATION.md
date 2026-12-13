@@ -121,3 +121,66 @@ The original daemon was not removed from `/usr/bin`. Do not delete the retained 
 ## Current deployment boundary
 
 This migration was deployed and verified on the blue device only. A second device was not available for validation. The repository source and build are portable C++17, but GPIO numbering, mixer control IDs, input paths, and sysfs paths are hardware/firmware-specific and should be verified before deployment to another model or firmware.
+
+## Music Pocket Mode integration
+
+Phase 4.5B extends this same hardware service; it does not add another daemon
+or change global logind configuration. While the existing `MUSIC_ACTIVE`
+heartbeat lease is valid, the service locates `rk8xx_pwrkey` by evdev name and
+claims its input descriptor with `EVIOCGRAB`. The descriptor is closed on
+music exit, UI control-socket loss, session lease expiry, device disconnect,
+or service shutdown, returning normal power-key handling to logind. A brief
+press/release (under 1.5 seconds) toggles Pocket Mode. A hold of at least 1.5
+seconds requests the currently observed logind power action, `systemctl
+suspend`.
+
+Pocket Mode powers the display down via
+`/sys/class/backlight/backlight/bl_power=4`; while pocketed, the service does
+not write the brightness sysfs attribute. Music inactivity dimming and parent
+brightness-limit changes do not write hardware brightness while pocketed. On
+restoration, the service writes the saved brightness after applying the
+current parent maximum, then writes `bl_power=0`. During music, inactivity
+dims to the minimum after 10 seconds and uses the same backlight power-off
+after 15 seconds, locking face/D-pad/START/SELECT input. Ordinary controls do
+not wake the display. A short power press restores the display and resets the
+inactivity timer. Volume and L/R skipping remain available while pocketed;
+the inward volume-rocker mute toggle and Home rocker exit are ignored while
+pocketed. The Home gesture's pressed/pending state is cleared on lock and
+ignored input is consumed until unlock. The UI also disables START+SELECT while
+locked, drains its independent evdev chord queue, and discards the first poll
+after unlock so a held or pending chord cannot exit music. Both exit mechanisms
+remain available when unlocked.
+
+For a nonzero gain adjustment while the shared playback path is already open,
+the service writes and verifies only the parent-capped mixer value. It does
+not close the ALSA output guard around active playback, avoiding an audible
+dropout. Route activation, mute, zero-volume silence, and error recovery retain
+the guarded sequence and fail-closed behavior.
+
+Blue's physical off/on tests confirmed that the stock backlight driver's
+`bl_power=4` control extinguishes the backlight when the Linux DTB assigns its
+`vcc_bl` LDO1 supply to pwm-backlight. Initial repeated tests used the corrected
+DTB with the experimental kernel. The owner subsequently passed all 18
+Phase 4.5 physical checks on the original stock kernel with this corrected
+DTB, confirming normal brightness and repeated backlight off/on behavior.
+The DTB correction preserves logical brightness. The 2026-12-06 stock-kernel
+boot check also found hardware/UI/ConnMan/SSH active, `/flash` read-only,
+`/storage` writable, and `bl_power=0` with brightness and actual brightness at
+50.
+
+The service restores brightness and unblanks on orderly shutdown and at
+startup, so the transient unit's restart after a crash clears a stale blanked
+display. A lost UI socket ends interception immediately; an abrupt UI exit is
+also bounded by the existing 20-second music heartbeat lease. Blue hardware
+reports the `rk8xx_pwrkey` node, `KEY_POWER` capability, and
+`HandlePowerKey=suspend`. The owner passed all 18 Phase 4.5 physical acceptance
+checks on the original stock-kernel/corrected-DTB pairing, then passed the six
+final pocket-lock checks. Volume changes do not gate active music for ordinary
+nonzero adjustments; inward mute is suppressed while pocketed; Home and
+START+SELECT exits are blocked until short-power unlock; fresh gestures work
+after unlock, and queued/held locked gestures are consumed. These behaviors
+are physically accepted, not only host-tested.
+
+Blue deployment record for Phase 4.5B is in
+[`PHASE4.5-HANDOFF.md`](PHASE4.5-HANDOFF.md), including the installed service
+checksum and retained pre-deploy rollback copy.
