@@ -69,6 +69,23 @@ BOOT_LABEL = "RETROPIXEL"
 GAMES_LABEL = "GAMES"
 GAMES_GUID = "2d5d765b-f0b0-4b5d-8e49-2dd77c6d5e5f"
 GAME_PROGRESS_STATE_DIR = "/storage/.config/kiddos/game-progress/states"
+FIRSTBOOT_GATED_UNITS = (
+    "kiddos-identity.service", "kiddos-runtime-integrity.service",
+    "kiddos-hardware.service", "kiddos-home.service",
+    "kiddos-wifi-policy.service", "kiddos-offline-network-recovery.service",
+    "kiddos-storage-sync.service", "kiddos-journal-storage.service",
+    "kiddos-boot-diagnostics.service", "kiddos-boot-diagnostics-snapshot.service",
+    "kiddos-boot-diagnostics.timer", "rpp-wireless-select.service",
+    "rpp-wireless-consume.service", "rpp-wireless-health.service",
+    "rpp-wireless-health.timer", "rpp-wireless-clean-shutdown.service",
+    "tmp-assets.mount", "tmp-cores.mount", "tmp-database.mount",
+    "tmp-joypads.mount", "tmp-overlays.mount", "tmp-shaders.mount",
+)
+FIRSTBOOT_GATE_CONTENT = (
+    "[Unit]\n"
+    "ConditionPathExists=!/storage/.please_resize_me\n"
+    "ConditionPathExists=!/run/kiddos-resize-in-progress\n"
+)
 RETROARCH_HOTKEY_ACTIONS = (
     "ai_service", "audio_mute", "cheat_index_minus", "cheat_index_plus",
     "cheat_toggle", "close_content", "desktop_menu_toggle",
@@ -732,6 +749,21 @@ def unit_link(rootfs: Path, directory: str, unit: str) -> None:
     link.symlink_to(f"../{unit}")
 
 
+def install_firstboot_gates(rootfs: Path) -> None:
+    """Hold every STORAGE consumer until first-boot expansion is complete."""
+    for unit in FIRSTBOOT_GATED_UNITS:
+        dropin = rootfs / "usr/lib/systemd/system" / f"{unit}.d/10-kiddos-firstboot.conf"
+        dropin.parent.mkdir(parents=True, exist_ok=True)
+        dropin.write_text(FIRSTBOOT_GATE_CONTENT, encoding="ascii")
+
+
+def verify_firstboot_gates(rootfs: Path) -> None:
+    for unit in FIRSTBOOT_GATED_UNITS:
+        gate = rootfs / "usr/lib/systemd/system" / f"{unit}.d/10-kiddos-firstboot.conf"
+        if not gate.is_file() or gate.read_text(encoding="ascii") != FIRSTBOOT_GATE_CONTENT:
+            raise ValueError(f"STORAGE consumer is not held during first-boot expansion: {unit}")
+
+
 def mask_unit(rootfs: Path, unit: str) -> None:
     target = rootfs / "etc/systemd/system" / unit
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -900,30 +932,9 @@ def prepare_rootfs(rootfs: Path, storage: Path, games: Path,
         unit_link(rootfs, "kiddos.target.wants", unit)
     unit_link(rootfs, "local-fs.target.wants", "storage.mount")
 
-    # Hold every KiddOS runtime writer and launcher behind the persistent
-    # resize marker and the per-boot gate, including services queued in
-    # parallel with the first-boot transaction.
-    firstboot_gated_units = (
-        "kiddos-identity.service", "kiddos-runtime-integrity.service",
-        "kiddos-hardware.service", "kiddos-home.service",
-        "kiddos-wifi-policy.service", "kiddos-offline-network-recovery.service",
-        "kiddos-storage-sync.service", "kiddos-boot-diagnostics.service",
-        "kiddos-boot-diagnostics-snapshot.service", "kiddos-boot-diagnostics.timer",
-        "rpp-wireless-select.service", "rpp-wireless-consume.service",
-        "rpp-wireless-health.service", "rpp-wireless-health.timer",
-        "rpp-wireless-clean-shutdown.service", "tmp-assets.mount",
-        "tmp-cores.mount", "tmp-database.mount", "tmp-joypads.mount",
-        "tmp-overlays.mount", "tmp-shaders.mount",
-    )
-    for unit in firstboot_gated_units:
-        dropin = rootfs / "usr/lib/systemd/system" / f"{unit}.d/10-kiddos-firstboot.conf"
-        dropin.parent.mkdir(parents=True, exist_ok=True)
-        dropin.write_text(
-            "[Unit]\n"
-            "ConditionPathExists=!/storage/.please_resize_me\n"
-            "ConditionPathExists=!/run/kiddos-resize-in-progress\n",
-            encoding="ascii",
-        )
+    # Journal setup is a STORAGE writer too: it must not redirect journald onto
+    # STORAGE before the first-boot partition transaction can unmount it.
+    install_firstboot_gates(rootfs)
     sysinit = rootfs / "usr/lib/systemd/system/sysinit.target.wants"
     for unit in ("userconfig.service", "usercache.service", "debug-shell.service",
                  "debugconfig.service", "wait-time-sync.service"):
@@ -1610,6 +1621,7 @@ def verify_systemd_inventory(rootfs: Path) -> None:
                     "kiddos-journal-storage.service"):
         if not (sysinit_wants / required).is_symlink():
             raise ValueError(f"early KiddOS service is not enabled: {required}")
+    verify_firstboot_gates(rootfs)
     if (sysinit_wants / "rpp-wireless-consume.service").exists():
         raise ValueError("wireless diagnostic recorder must not gate early initialization")
     target_wants = rootfs / "usr/lib/systemd/system/kiddos.target.wants"
@@ -1956,6 +1968,9 @@ def validate_assembled_diagnostics(system_root: Path, storage_final: Path) -> li
             "Before=systemd-journal-flush.service" not in journal_text or \
             "RequiresMountsFor" in journal_text:
         raise ValueError("assembled journal setup lacks direct optional STORAGE ordering or gates boot")
+    if not (sysinit / journal.name).is_symlink():
+        raise ValueError("assembled persistent journal setup is not enabled")
+    verify_firstboot_gates(system_root)
     journal_config = system_root / "etc/systemd/journald.conf.d/kiddos-storage.conf"
     config_text = journal_config.read_text(encoding="ascii")
     if "SystemMaxUse=16M" not in config_text or "RuntimeMaxUse=8M" not in config_text:
@@ -2336,6 +2351,7 @@ def build(output_arg: Path, *, development_intermediate: bool = False) -> None:
                     validate_units(rootfs)
                     build_runtime_inventory_test(rootfs, build_dir)
                     run(["python3", SCRIPT_DIR / "tests/firstboot-resize-test.py"])
+                    run(["python3", SCRIPT_DIR / "tests/firstboot-storage-busy-regression-test.py"])
                     run(["python3", SCRIPT_DIR / "tests/factory_audit_test.py"])
 
                     system = build_dir / "SYSTEM.kiddos.squashfs"
