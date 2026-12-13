@@ -27,6 +27,10 @@ separate gates.
   identities, saves, and personal settings.
 - Validate image assembly, filesystem geometry, provisioning, recovery, and
   readback on host-generated media before Green boot testing.
+- Run content-free build and validation checks automatically in CI from pinned
+  inputs; publish an input/version manifest and output hashes with each
+  candidate. Keep regression results and licensing clearance as separate
+  release gates.
 - Record input manifests and artifact hashes. Call a build reproducible only
   after an equivalent rebuild is demonstrated.
 
