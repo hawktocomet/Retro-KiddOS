@@ -26,7 +26,7 @@ jobs:
       - name: Install SDL2 development libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake g++ pkg-config libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev
+          sudo apt-get install -y cmake g++ pkg-config python3-pil libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev
 
       - name: Run focused test suites
         working-directory: device/working-ui
