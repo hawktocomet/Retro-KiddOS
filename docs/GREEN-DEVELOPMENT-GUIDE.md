@@ -140,9 +140,11 @@ relying on it.
   gates first.
 - Build and pass the host checks above at the reviewed commit. Record the
   exact commit and artifact hashes privately.
-- Inspect the current firmware's supported UI deployment path and the service
-  binary/source mismatch before deployment. That device-specific deployment
-  path is not established by this clean host build.
+- Inspect and validate Green's supported UI deployment path. Keep its existing
+  hardware service unchanged during UI acceptance; the tracked service ELF is
+  a separate licensing/distribution blocker in issue #11 and must not be
+  packaged or deployed until that review is cleared. Reconstructing the exact
+  historical service binary is not a Green bring-up requirement.
 - Stage the UI without overwriting the known-good copy, verify transferred
   hashes, retain the prior UI and configuration, and agree on a tested
   recovery route before the first write. Stop if any path or artifact differs
