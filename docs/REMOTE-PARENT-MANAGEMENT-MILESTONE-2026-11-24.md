@@ -89,7 +89,7 @@ Test command:
 python -m unittest discover -s device/management-server/tests -v
 ## Deployment state
 
-The current management implementation is deployed on the blue Retro Pixel Pocket at `192.168.0.89`.
+The current management implementation is deployed on the blue Retro Pixel Pocket at `PRIVATE_DEVICE_ENDPOINT`.
 
 The following local and device files were verified byte-for-byte by matching SHA-256 hashes:
 

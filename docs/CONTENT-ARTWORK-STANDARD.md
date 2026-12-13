@@ -1,39 +1,33 @@
 # KiddOS Game Artwork Standard
 
 Use original front-of-box artwork as the preferred image for console and
-handheld games. Prefer North American editions when they are available.
+handheld games. Prefer North American editions when available. For arcade
+games, prefer original promotional flyers or official cover artwork. Do not
+use gameplay screenshots or title-screen captures as the default substitute
+for representative cover art.
 
-For arcade games, prefer the original promotional flyer artwork or official
-cover artwork. Do not use gameplay screenshots or title-screen captures as the
-default substitute for representative box or promotional art.
+## Image preparation
 
-The existing KiddOS artwork grid preserves source aspect ratios and fills the
-unused part of each tile with the active theme. Keep the platform badge at the
-top right and the category badge at the bottom right as separate UI overlays;
-do not bake either badge into source artwork. Keep original artwork files
-unchanged when preparing or importing content.
+- The longest edge must be no more than 720 pixels.
+- Preserve the source aspect ratio. Never upscale an image.
+- Keep the complete source image visible inside the grid tile; use the active
+  theme to fill unused space.
+- Keep platform and category badges as separate UI overlays. Never bake them
+  into imported artwork.
+- Keep imported originals unchanged. Generate resized derivatives
+  proportionally and keep their source/provenance records with the content
+  management workflow.
 
-For the temporary Blue development library, a private 45-image replacement
-package was deployed as generation `20261211T012400Z-boxart`. The images were
-matched to exact game titles using Libretro's `Named_Boxarts` set for console
-and handheld games, preferring North American editions when indexed. The five
-existing Neo Geo Pocket front covers were retained. Arcade games use exact
-shortname promotional flyer matches from ArcadeDB. All 50 entries were
-visually reviewed; no title lacked a suitable match. Provider, match, source
-URL, dimensions and SHA-256 are recorded in the private development update
-manifest outside this repository. This private content is not part of release
-packaging. The owner physically accepted the Blue artwork update at generation
-`20261211T012400Z-boxart`.
+## Provenance and quality
 
-Artwork is contained in the existing grid tile without changing the source
-image's aspect ratio. The active theme fills unused tile space. Do not stretch,
-crop, or bake platform/category badges into imported artwork. The original
-ROM collection and its artwork remain unchanged; the package targets only
-Blue's disposable test-library sidecars.
+Record the provider or creator, source URL or collection, match rationale,
+source and derivative dimensions, and a SHA-256 digest for each imported
+image. Check that the image matches the exact game or media entry. Review
+orientation, transparency, color profile, decode errors, and crop before
+acceptance. Do not import personal artwork or media into public source,
+issues, or release artifacts without documented permission.
 
-The private Blue Arcade flyer copies are reduced proportionally to a 512 px
-maximum edge for the 720x720 artwork tiles. The full flyer remains visible;
-the original source downloads and ROM collection are unchanged.
-
-Apply this preference during Christmas content preparation and when designing
-future artwork discovery, matching and import flows in KiddOS Media Manager.
+These are preparation rules. Supported formats, naming, folder association,
+alpha/animation behavior, failure handling, cache limits, memory use, and UI
+performance remain acceptance work tracked in issue #10. Physical performance
+measurement must wait for Green bring-up.

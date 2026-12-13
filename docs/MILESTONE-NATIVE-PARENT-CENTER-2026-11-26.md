@@ -100,7 +100,7 @@ The verified ARM64 executable SHA-256 at the time of deployment was:
 
 `47673a8e03dac8c508bdc95b0a80c4be539e87ac6ced260f136a05f260fbb722`
 
-The deployment target was the blue device at `root@192.168.0.89`.
+The deployment target was the blue device at `PRIVATE_DEVICE_ENDPOINT`.
 
 This checksum identifies that deployed build; it is not a promise that later builds will have the same checksum.
 

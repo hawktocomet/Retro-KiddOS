@@ -23,7 +23,7 @@
   `d1f9493797456f0f0b3147f44da4f571b0876a4a61e56113aff083c70635b0cd`
 - Device test passed: after 15 seconds idle, brightness drops to `1`;
   pressing any button restores brightness to `99`.
-- Rollback backup retained on RPPBLUE:
+- Rollback backup retained on the device:
   `/storage/.config/kiddos/retropixel-server.pre-deploy-20261129-153927`
 
 This fixes and verifies the existing Now Playing inactivity dimming behavior.

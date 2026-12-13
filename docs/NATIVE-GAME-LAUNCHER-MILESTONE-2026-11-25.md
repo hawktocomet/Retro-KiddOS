@@ -1,7 +1,7 @@
 # Native Game Launcher & EmulationStation Independence
 
 **Milestone date:** 2026-11-25
-**Device tested:** RPPBLUE
+**Device tested:** the device
 **Status:** Implemented, deployed, and functionally verified on hardware
 
 ## Goal
@@ -98,7 +98,7 @@ The deployment includes:
 
 The script includes backup and rollback handling for the deployed files.
 
-Deployed executable path on RPPBLUE:
+Deployed executable path on the device:
 
 `/storage/roms/.kiddos-ui-test-20261116/kiddos-ui`
 
@@ -112,7 +112,7 @@ SHA256:
 
 ## Hardware verification
 
-User-confirmed tests on RPPBLUE:
+User-confirmed tests on the device:
 
 - [x] GB/GBC games launch through the native KiddOS launcher.
 - [x] RetroArch firmware gamepad hotkeys are disabled.
