@@ -1,0 +1,16 @@
+[Unit]
+Description=Expand compact KiddOS STORAGE and create GAMES on first boot
+Requires=storage.mount
+After=local-fs.target storage.mount systemd-udevd.service
+Before=storage-roms.mount kiddos.target
+ConditionPathExists=/storage/.please_resize_me
+
+[Service]
+Type=oneshot
+ExecStartPre=/usr/bin/touch /run/kiddos-resize-in-progress
+ExecStart=/usr/bin/python3 /usr/libexec/kiddos-firstboot-resize
+TimeoutStartSec=infinity
+RemainAfterExit=no
+
+[Install]
+WantedBy=kiddos.target

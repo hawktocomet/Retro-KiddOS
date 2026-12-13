@@ -1,0 +1,16 @@
+[Unit]
+Description=KiddOS GAMES content partition
+DefaultDependencies=no
+Requires=storage.mount kiddos-firstboot-resize.service
+After=local-fs.target storage.mount kiddos-firstboot-resize.service
+Before=umount.target
+Conflicts=umount.target
+
+[Mount]
+What=/dev/disk/by-label/GAMES
+Where=/storage/roms
+Type=exfat
+Options=noatime
+
+[Install]
+WantedBy=kiddos.target

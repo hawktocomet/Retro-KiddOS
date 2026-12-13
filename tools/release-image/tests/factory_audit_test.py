@@ -50,7 +50,7 @@ class FactoryAuditTests(unittest.TestCase):
 
     def test_rejects_smaller_card_and_extra_partitions(self):
         image = self.image("layout.img")
-        with self.assertRaisesRegex(ValueError, "capacity"):
+        with self.assertRaisesRegex(ValueError, "too small"):
             audit.compact(image, audit.IMAGE_BYTES - 512)
         with image.open("r+b") as stream:
             stream.seek(446 + 2 * 16 + 4)
@@ -69,27 +69,30 @@ class FactoryAuditTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "boot area differs"):
             audit.boot_prefix(result, stock)
 
-    def test_fresh_storage_rejects_personal_entry(self):
+    def test_storage_requires_firstboot_markers(self):
         partition = self.root / "storage.ext4"
         source = self.root / "fixture"
         source.mkdir()
         (source / ".please_resize_me").touch()
-        subprocess.run(["mkfs.ext4", "-q", "-d", str(source), str(partition), "32M"], check=True)
+        (source / ".kiddos-firstboot-resize-state").write_bytes(audit.RESIZE_STATE)
+        subprocess.run(["mkfs.ext4", "-q", "-d", str(source), str(partition), "512M"], check=True)
         audit.storage(partition)
-        subprocess.run(["debugfs", "-w", "-R", "mkdir /personal", str(partition)],
+        subprocess.run(["debugfs", "-w", "-R", "rm /.please_resize_me", str(partition)],
                        check=True, capture_output=True)
-        with self.assertRaisesRegex(ValueError, "unexpected entries"):
+        with self.assertRaisesRegex(ValueError, "lacks its first-boot"):
             audit.storage(partition)
 
-    def test_resize_patch_matches_stock_and_refuses_drift(self):
-        script = self.root / "fs-resize"
-        script.write_text(f'#!/bin/sh\n    StartProgress spinner "resize" "{audit.RESIZE_COMMAND}"\n'
-                          f'    StartProgress spinner "games" "{audit.GAMES_COMMAND}"\n')
-        audit.patch_resize(script)
-        self.assertIn("GAMESSTART_WITH_UNIT=6324224s", script.read_text())
-        subprocess.run(["sh", "-n", script], check=True)
-        with self.assertRaisesRegex(ValueError, "audited V1.1.3"):
-            audit.patch_resize(script)
+    def test_capacity_layout_fills_growing_card_without_green_geometry(self):
+        for card_bytes in (8_000_000_000, 32_000_000_000, 64_000_000_000):
+            layout = audit.card_layout(card_bytes)
+            self.assertEqual(layout["games_start"], 6_324_224)
+            self.assertEqual(layout["games_sectors"],
+                             card_bytes // audit.SECTOR - layout["games_start"])
+            self.assertEqual(layout["storage_initial_sectors"], 1_048_576)
+        with self.assertRaisesRegex(ValueError, "too small"):
+            audit.card_layout(audit.MIN_CARD_BYTES - audit.SECTOR)
+        with self.assertRaisesRegex(ValueError, "MBR"):
+            audit.card_layout((audit.MAX_MBR_SECTORS + 1) * audit.SECTOR)
 
     def test_flash_identity_blocks_duplicate_wrong_and_mounted_disks(self):
         target = Path("/dev/sdz")
@@ -102,7 +105,7 @@ class FactoryAuditTests(unittest.TestCase):
             "sysfs_name": "SD/MMC",
             "udev": {"ID_BUS": "usb", "ID_SERIAL_SHORT": "verified"},
         }
-        disk = {"name": str(target), "type": "disk", "tran": "usb", "size": flash.CARD_BYTES,
+        disk = {"name": str(target), "type": "disk", "tran": "usb", "size": 8_000_000_000,
                 "serial": "verified", "ro": False, "rm": True, "log-sec": 512,
                 "pttype": "dos", "model": "SD/MMC", "mountpoints": [None],
                 "children": [{"type": "part", "fstype": "vfat", "parttype": "0xc", "mountpoints": [None]}]}

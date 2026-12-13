@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the fixed-geometry KiddOS-owned 8 GB release image offline."""
+"""Build a compact, expandable KiddOS development or release image offline."""
 
 from __future__ import annotations
 
@@ -50,14 +50,17 @@ SCRATCH_ROOT = Path(os.environ.get(
     "KIDDOS_IMAGE_SCRATCH_ROOT", str(WORKSPACE / ".kiddos-image-scratch")
 ))
 SOURCE_DATE_EPOCH = 1796601600
-CARD_BYTES = 7948206080
 SECTOR = 512
 P1_START = 32768
 P1_SIZE = 4194304
 P2_START = 4227072
-P2_SIZE = 2064385
+P2_SIZE = 1_048_576
 P3_START = 6324224
-P3_SIZE = 9199616
+EXPANDED_P2_SIZE = 2064385
+GAMES_TEMPLATE_BYTES = 128 * 1024 * 1024
+MIN_GAMES_SECTORS = 2097152
+MIN_CARD_BYTES = (P3_START + MIN_GAMES_SECTORS) * SECTOR
+FIRSTBOOT_STATE_CONTENT = "KIDDOS_EXPANDABLE_FACTORY_V1\n"
 SYSTEM_OFFSET = 16777216
 STORAGE_UUID = "66a1cba6-bd6c-4d85-8545-c508246ae2ee"
 STORAGE_LABEL = "STORAGE"
@@ -80,8 +83,8 @@ RETROARCH_HOTKEY_ACTIONS = (
     "toggle_fast_forward", "toggle_fullscreen", "toggle_slowmotion",
     "volume_down", "volume_up",
 )
-INTERMEDIATE_DEVELOPMENT_IMAGE_NAME = "kiddos-intermediate-development-2026-12-09.img"
-CHRISTMAS_RELEASE_IMAGE_NAME = "kiddos-christmas-release-2026-12-11.img"
+INTERMEDIATE_DEVELOPMENT_IMAGE_NAME = "kiddos-green-development-expandable.img"
+CHRISTMAS_RELEASE_IMAGE_NAME = "kiddos-compact-expandable-release.img"
 DISK_ID = 0xC2D0771B
 
 EXPECTED = {
@@ -89,10 +92,11 @@ EXPECTED = {
     "kernel": "3d93a7e8a2bd3e5b5a378ec8e0fcb841a85e9af1f95f62307bf41dc6629329be",
     "aircrack": "2c151d52a9cf120653cdd04e58cacaa497f5ce0c12cda22714771f4948d136cf",
     "dtb": "72a9e2edb56ddf5f1fb9d96c67278597683b1a5944fbdfa9462f0c3cfd1bd782",
-    "ui": "ae9a0eefce8cec506f4ddb52de13d888ab4587cf3308b667fd0f9c073eea5be1",
-    "hardware": "b7798907ca044ea1cad9e130900a4dc0ccd0524729adfc4de2435eb5e24f8c24",
+    "ui": "6ad86f3cc308569f6447a3f255d7a9bbe2ce03393617d689753aa29d76e5fcf0",
+    "hardware": "16b2024033fd49fc8732922b5762914b8d43fcde914f563eb397b8431fd01587",
 }
-EXPECTED_DEVICE_TREE = "7a01e72f7f87d2db9052c5cd3a7336645b4813f1"
+EXPECTED_DEVICE_TREE = "30dc00a6b4cb577357f757a091f3ffb4f8ade75f"
+DEVELOPMENT_BASE_COMMIT = "e6331384cd854bb4aff32da4c53098c76fc8af05"
 AIRCRACK_VERSION = "v5.3.9_28540.20180627"
 AIRCRACK_SRCVERSION = "533BB7E5866E52F63B9ACCB"
 KERNEL_RELEASE = "4.4.189"
@@ -201,24 +205,26 @@ def validate_inputs(*, development_intermediate: bool = False) -> None:
     if development_intermediate:
         if UI.is_symlink() or not UI.is_file() or not UI.stat().st_mode & stat.S_IXUSR:
             raise ValueError(f"intermediate-development UI must be an executable file: {UI}")
-        EXPECTED["ui"] = sha256(UI)
+        require_hash(UI, "ui")
     else:
         require_hash(UI, "ui")
     require_hash(HARDWARE, "hardware")
-    if not development_intermediate:
-        device_tree = run(
-            ["git", "-C", ROOT, "rev-parse", "HEAD:device"], capture=True
-        ).strip()
-        if device_tree != EXPECTED_DEVICE_TREE:
-            raise ValueError(
-                "handheld application source tree differs from the pinned stabilization build"
-            )
-        result = subprocess.run(
-            ["git", "-C", str(ROOT), "diff", "--quiet", "HEAD", "--", "device"],
-            check=False,
-        )
-        if result.returncode != 0:
-            raise ValueError("handheld application has uncommitted source changes")
+    expected_device_tree = (
+        run(["git", "-C", ROOT, "rev-parse", f"{DEVELOPMENT_BASE_COMMIT}:device"],
+            capture=True).strip()
+        if development_intermediate else EXPECTED_DEVICE_TREE
+    )
+    device_tree = run(
+        ["git", "-C", ROOT, "rev-parse", "HEAD:device"], capture=True
+    ).strip()
+    if device_tree != expected_device_tree:
+        raise ValueError("handheld application source tree differs from its pinned main baseline")
+    result = subprocess.run(
+        ["git", "-C", str(ROOT), "diff", "--quiet", "HEAD", "--", "device"],
+        check=False,
+    )
+    if result.returncode != 0:
+        raise ValueError("handheld application has uncommitted source changes")
     if run(["modinfo", "-F", "vermagic", AIRCRACK], capture=True).strip() != \
             f"{KERNEL_RELEASE} SMP mod_unload aarch64":
         raise ValueError("Aircrack module vermagic is incompatible with the stock kernel")
@@ -500,6 +506,7 @@ def create_games_tree(rootfs: Path, storage: Path, games: Path,
     (storage / ".config/kiddos/game-progress/states").mkdir(
         parents=True, exist_ok=True
     )
+    (storage / "roms").mkdir(parents=True, exist_ok=True)
     (runtime / "cheat-data").mkdir(parents=True, exist_ok=True)
     (runtime / "cores").mkdir(parents=True, exist_ok=True)
     assets.mkdir(parents=True, exist_ok=True)
@@ -760,6 +767,7 @@ def prepare_rootfs(rootfs: Path, storage: Path, games: Path,
     fallback = rootfs / "usr/share/kiddos-release/runtime/roms"
     inventory = runtime_manifest(games, fallback)
     for source_name, destination in (
+        ("kiddos-firstboot-resize.py", "usr/libexec/kiddos-firstboot-resize"),
         ("kiddos-runtime-integrity.py", "usr/libexec/kiddos-runtime-integrity"),
         ("kiddos-boot-diagnostics.py", "usr/libexec/kiddos-boot-diagnostics"),
         ("kiddos_mountinfo.py", "usr/libexec/kiddos_mountinfo.py"),
@@ -772,6 +780,7 @@ def prepare_rootfs(rootfs: Path, storage: Path, games: Path,
         install(SCRIPT_DIR / "system" / source_name, rootfs / destination, 0o755)
 
     unit_names = (
+        "storage.mount", "kiddos-firstboot-resize.service", "storage-roms.mount",
         "kiddos.target", "kiddos-runtime-integrity.service",
         "kiddos-hardware.service", "kiddos-home.service",
         "kiddos-identity.service", "kiddos-wifi-policy.service",
@@ -818,7 +827,8 @@ def prepare_rootfs(rootfs: Path, storage: Path, games: Path,
         encoding="ascii",
     )
 
-    # No stock process copies configuration, resizes partitions, or starts the UI.
+    # Keep stock initialization disabled. KiddOS provisions the compact image
+    # with its own checked first-boot partition-expansion transaction.
     for path in (
         rootfs / "usr/bin/autostart.sh",
         rootfs / "usr/bin/startservices.sh",
@@ -877,6 +887,7 @@ def prepare_rootfs(rootfs: Path, storage: Path, games: Path,
         unit_link(rootfs, "multi-user.target.wants", unit)
     clear_wants(rootfs, "kiddos.target.wants")
     for unit in (
+        "kiddos-firstboot-resize.service", "storage-roms.mount",
         "kiddos-runtime-integrity.service", "kiddos-hardware.service",
         "kiddos-home.service", "kiddos-wifi-policy.service",
         "kiddos-offline-network-recovery.service",
@@ -887,6 +898,32 @@ def prepare_rootfs(rootfs: Path, storage: Path, games: Path,
         "tmp-joypads.mount", "tmp-overlays.mount", "tmp-shaders.mount",
     ):
         unit_link(rootfs, "kiddos.target.wants", unit)
+    unit_link(rootfs, "local-fs.target.wants", "storage.mount")
+
+    # Hold every KiddOS runtime writer and launcher behind the persistent
+    # resize marker and the per-boot gate, including services queued in
+    # parallel with the first-boot transaction.
+    firstboot_gated_units = (
+        "kiddos-identity.service", "kiddos-runtime-integrity.service",
+        "kiddos-hardware.service", "kiddos-home.service",
+        "kiddos-wifi-policy.service", "kiddos-offline-network-recovery.service",
+        "kiddos-storage-sync.service", "kiddos-boot-diagnostics.service",
+        "kiddos-boot-diagnostics-snapshot.service", "kiddos-boot-diagnostics.timer",
+        "rpp-wireless-select.service", "rpp-wireless-consume.service",
+        "rpp-wireless-health.service", "rpp-wireless-health.timer",
+        "rpp-wireless-clean-shutdown.service", "tmp-assets.mount",
+        "tmp-cores.mount", "tmp-database.mount", "tmp-joypads.mount",
+        "tmp-overlays.mount", "tmp-shaders.mount",
+    )
+    for unit in firstboot_gated_units:
+        dropin = rootfs / "usr/lib/systemd/system" / f"{unit}.d/10-kiddos-firstboot.conf"
+        dropin.parent.mkdir(parents=True, exist_ok=True)
+        dropin.write_text(
+            "[Unit]\n"
+            "ConditionPathExists=!/storage/.please_resize_me\n"
+            "ConditionPathExists=!/run/kiddos-resize-in-progress\n",
+            encoding="ascii",
+        )
     sysinit = rootfs / "usr/lib/systemd/system/sysinit.target.wants"
     for unit in ("userconfig.service", "usercache.service", "debug-shell.service",
                  "debugconfig.service", "wait-time-sync.service"):
@@ -923,14 +960,8 @@ def prepare_rootfs(rootfs: Path, storage: Path, games: Path,
             "After=local-fs.target systemd-tmpfiles-setup.service\n",
         )
 
-    # The stock tmpfiles list creates directories for every vendor platform on
-    # every boot.  Keep its general cache/log setup and the product's actual
-    # categories, while leaving the offline-created GAMES tree authoritative.
-    tmpfiles = rootfs / "usr/lib/tmpfiles.d/amberelec-dirs.conf"
-    if tmpfiles.is_file():
-        lines = [line for line in tmpfiles.read_text(encoding="utf-8").splitlines()
-                 if not line.lstrip().startswith("d    /storage/roms")]
-        tmpfiles.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    # GAMES is formatted at first boot. Retain stock directory-only tmpfiles
+    # entries so empty media catalogs are recreated after its mount.
 
     # SSH host keys are created on the device and persist only in STORAGE.
     ssh_dir = rootfs / "etc/ssh"
@@ -996,13 +1027,7 @@ def make_mbr(image: Path) -> None:
             raise ValueError("stock STORAGE partition start changed")
         struct.pack_into("<I", p2, 12, P2_SIZE)
         mbr[462:478] = p2
-        p3 = bytearray(16)
-        p3[0] = 0
-        p3[1:4] = b"\xfe\xff\xff"
-        p3[4] = 0x07
-        p3[5:8] = b"\xfe\xff\xff"
-        struct.pack_into("<II", p3, 8, P3_START, P3_SIZE)
-        mbr[478:494] = p3
+        mbr[478:494] = bytes(16)
         mbr[494:510] = bytes(16)
         stream.seek(0)
         stream.write(mbr)
@@ -1011,18 +1036,20 @@ def make_mbr(image: Path) -> None:
 
 
 def geometry_check() -> None:
-    partitions = ((P1_START, P1_SIZE), (P2_START, P2_SIZE), (P3_START, P3_SIZE))
-    if P3_START + P3_SIZE != CARD_BYTES // SECTOR:
-        raise ValueError("the requested third partition does not end at card capacity")
+    partitions = ((P1_START, P1_SIZE), (P2_START, P2_SIZE))
     for start, size in partitions:
         if start % 2048:
             raise ValueError(f"partition start is not 1 MiB aligned: {start}")
-        if size <= 0 or start + size > CARD_BYTES // SECTOR:
-            raise ValueError("partition exceeds requested card geometry")
+        if size <= 0:
+            raise ValueError("compact partition has no sectors")
     if P1_START + P1_SIZE != P2_START:
         raise ValueError("the boot and STORAGE partitions must be contiguous")
     if P2_START + P2_SIZE >= P3_START:
         raise ValueError("the reserved STORAGE/GAMES alignment gap is missing")
+    if (P2_START + EXPANDED_P2_SIZE) != P3_START - 32767:
+        raise ValueError("first-boot STORAGE growth no longer preserves the GAMES start")
+    if MIN_CARD_BYTES != (P3_START + MIN_GAMES_SECTORS) * SECTOR:
+        raise ValueError("minimum expandable card capacity is inconsistent")
 
 
 def copy_partition(image: Path, source: Path, start_sector: int) -> None:
@@ -1070,6 +1097,7 @@ def debugfs_root_owned(output: str) -> bool:
 
 def validate_units(rootfs: Path) -> None:
     names = (
+        "storage.mount", "kiddos-firstboot-resize.service", "storage-roms.mount",
         "kiddos.target", "kiddos-runtime-integrity.service",
         "kiddos-hardware.service", "kiddos-home.service",
         "kiddos-identity.service", "kiddos-wifi-policy.service",
@@ -1124,7 +1152,12 @@ def prepare_filesystems(rootfs: Path, storage: Path, games: Path,
     games_raw = build / "games.exfat"
     storage_raw = build / "storage.ext4"
     storage_bytes = P2_SIZE * SECTOR
-    games_bytes = P3_SIZE * SECTOR
+    games_bytes = GAMES_TEMPLATE_BYTES
+    (storage / ".please_resize_me").touch(mode=0o600)
+    (storage / ".please_resize_me").chmod(0o600)
+    resize_state = storage / ".kiddos-firstboot-resize-state"
+    resize_state.write_text(FIRSTBOOT_STATE_CONTENT, encoding="ascii")
+    resize_state.chmod(0o600)
     storage_bytes_used = sum(path.stat().st_size for path in storage.rglob("*") if path.is_file())
     if storage_bytes_used > storage_bytes * 0.75:
         raise ValueError(f"STORAGE defaults use too much of the fixed partition: {storage_bytes_used} bytes")
@@ -1535,8 +1568,9 @@ def verify_ext4_ownership(storage_raw: Path) -> None:
 
 
 def validate_layout(image: Path) -> None:
-    if image.stat().st_size != CARD_BYTES:
-        raise ValueError(f"image size is not the exact target capacity: {image.stat().st_size}")
+    expected_image_bytes = (P2_START + P2_SIZE) * SECTOR
+    if image.stat().st_size != expected_image_bytes:
+        raise ValueError(f"image size is not compact: {image.stat().st_size}")
     table = json.loads(run(["sfdisk", "--json", image], capture=True))["partitiontable"]
     if (table.get("label"), table.get("id", "").lower(), table.get("sectorsize"),
             table.get("unit")) != ("dos", "0xc2d0771b", SECTOR, "sectors"):
@@ -1544,7 +1578,6 @@ def validate_layout(image: Path) -> None:
     expected = [
         (P1_START, P1_SIZE, "c", True),
         (P2_START, P2_SIZE, "83", False),
-        (P3_START, P3_SIZE, "7", False),
     ]
     actual = [
         (part.get("start"), part.get("size"), part.get("type", "").lower(),
@@ -1553,8 +1586,8 @@ def validate_layout(image: Path) -> None:
     ]
     if actual != expected:
         raise ValueError(f"partition entries differ from the required geometry: {actual}")
-    if CARD_BYTES != (P3_START + P3_SIZE) * SECTOR:
-        raise ValueError("third partition end differs from card capacity")
+    if (P2_START + P2_SIZE) * SECTOR != image.stat().st_size:
+        raise ValueError("compact image contains unallocated tail space")
 
 
 def verify_systemd_inventory(rootfs: Path) -> None:
@@ -1586,6 +1619,42 @@ def verify_systemd_inventory(rootfs: Path) -> None:
         raise ValueError("wireless diagnostic recorder is not deferred until KiddOS startup")
     if not (target_wants / "kiddos-offline-network-recovery.service").is_symlink():
         raise ValueError("offline Wi-Fi/SSH recovery is not available without SSH access")
+    local_fs_wants = rootfs / "usr/lib/systemd/system/local-fs.target.wants"
+    for required in ("storage.mount",):
+        if not (local_fs_wants / required).is_symlink():
+            raise ValueError(f"compact-image local-filesystem unit is not enabled: {required}")
+    for required in ("kiddos-firstboot-resize.service", "storage-roms.mount"):
+        if not (target_wants / required).is_symlink():
+            raise ValueError(f"KiddOS target does not order its storage setup: {required}")
+    storage_mount = rootfs / "usr/lib/systemd/system/storage.mount"
+    storage_mount_text = storage_mount.read_text() if storage_mount.is_file() else ""
+    if f"What=/dev/disk/by-uuid/{STORAGE_UUID}" not in storage_mount_text or \
+            "Where=/storage" not in storage_mount_text:
+        raise ValueError("persistent STORAGE mount is not bound to the KiddOS EXT4 UUID")
+    resize_service = rootfs / "usr/lib/systemd/system/kiddos-firstboot-resize.service"
+    games_mount = rootfs / "usr/lib/systemd/system/storage-roms.mount"
+    if "ConditionPathExists=/storage/.please_resize_me" not in resize_service.read_text():
+        raise ValueError("first-boot expansion is not gated by the persistent marker")
+    if "After=local-fs.target storage.mount kiddos-firstboot-resize.service" not in \
+            games_mount.read_text():
+        raise ValueError("GAMES can mount before first-boot expansion completes")
+    resize_program = rootfs / "usr/libexec/kiddos-firstboot-resize"
+    if not resize_program.is_file() or not os.access(resize_program, os.X_OK) or \
+            resize_program.read_bytes() != \
+            (SCRIPT_DIR / "system/kiddos-firstboot-resize.py").read_bytes():
+        raise ValueError("packaged first-boot expansion helper differs from its source")
+    formatter = rootfs / "usr/sbin/mkfs.exfat"
+    if not formatter.is_file():
+        raise ValueError("stock firmware exFAT formatter is missing")
+    formatter_bytes = formatter.read_bytes()
+    if b"-n label" not in formatter_bytes or b"-s sectors-per-cluster" not in formatter_bytes:
+        raise ValueError("stock firmware exFAT formatter lacks the expected legacy CLI")
+    for name in ("kiddos-runtime-integrity.service", "kiddos-hardware.service",
+                 "kiddos-home.service", "rpp-wireless-consume.service"):
+        gate = rootfs / "usr/lib/systemd/system" / f"{name}.d/10-kiddos-firstboot.conf"
+        if not gate.is_file() or "ConditionPathExists=!/storage/.please_resize_me" not in \
+                gate.read_text():
+            raise ValueError(f"KiddOS startup is not gated during expansion: {name}")
     if (rootfs / "storage/.please_resize_me").exists():
         raise ValueError("stock resize marker exists in SYSTEM")
     if any((rootfs / "usr/lib/systemd/system/multi-user.target.wants" / name).exists()
@@ -1621,6 +1690,7 @@ def verify_storage_defaults(storage: Path) -> None:
         ".config/kiddos/home-timezone.conf", ".cache/shadow",
         ".cache/ssh", ".cache/kernel-overlays", ".config/rpp-wireless-persist/desired",
         ".config/kiddos/game-progress/states", ".kiddos-diagnostics",
+        "roms",
     )
     for relative in required:
         if not (storage / relative).exists():
@@ -1827,11 +1897,25 @@ def validate_assembled_storage(image: Path, build: Path) -> None:
     ssh, _, _ = debugfs_read(storage_final, "ls -p /.cache/ssh")
     if any(name in ssh for name in ("ssh_host_rsa_key", "ssh_host_ecdsa_key", "ssh_host_ed25519_key")):
         raise ValueError("assembled STORAGE contains cloned SSH host keys")
-    for path in ("/.please_resize_me", "/.configured", "/.cache/systemd-machine-id",
+    for path in ("/.configured", "/.cache/systemd-machine-id",
                  "/.config/kiddos/hostname"):
         output, error, _ = debugfs_read(storage_final, f"stat {path}")
         if "File not found" not in (output + error):
             raise ValueError(f"assembled STORAGE contains first-boot or device identity state: {path}")
+    resize_marker, marker_error, marker_status = debugfs_read(
+        storage_final, "stat /.please_resize_me"
+    )
+    if marker_status != 0 or "Type: regular" not in resize_marker or \
+            "Size: 0" not in resize_marker or not debugfs_root_owned(resize_marker):
+        raise ValueError("compact STORAGE lacks its empty, root-owned resize marker")
+    resize_state, state_error, state_status = debugfs_read(
+        storage_final, "cat /.kiddos-firstboot-resize-state"
+    )
+    if state_status != 0 or resize_state != FIRSTBOOT_STATE_CONTENT:
+        raise ValueError(
+            "compact STORAGE lacks the checked first-boot recovery state: "
+            + state_error.strip()
+        )
     for path in ("/.cache/connman", "/.config/connman"):
         output, error, _ = debugfs_read(storage_final, f"ls -p {path}")
         if any(profile in (output + error) for profile in ("wifi_", "wifi-")):
@@ -1946,16 +2030,18 @@ def write_manifest(out: Path, image: Path, compressed: Path,
     input_hashes = {
         "stock": sha256(STOCK), "dtb": sha256(DTB), "aircrack": sha256(AIRCRACK),
         "ui": sha256(UI), "hardware": sha256(HARDWARE),
+        "firstboot_resize_helper": sha256(SCRIPT_DIR / "system/kiddos-firstboot-resize.py"),
         "boot_logo_source": sha256(ROOT / "firmware/branding/kiddos-boot-logo.png"),
         "boot_logo_png": sha256(out / "branding/kiddos-boot-logo-720.png"),
         "boot_logo_bmp": sha256(out / "branding/kiddos-boot-logo-720.bmp"),
     }
     lines = [
-        ("product=KiddOS-intermediate-development 2026-12-09"
-         if development_intermediate else "product=KiddOS Christmas release 2026-12-11"),
-        f"image_variant={'intermediate-development' if development_intermediate else 'release'}",
+        ("product=KiddOS Green development 2026-12-13"
+         if development_intermediate else "product=KiddOS compact expandable release"),
+        f"image_variant={'compact-expandable-development' if development_intermediate else 'compact-expandable-release'}",
         f"branch={branch}",
         f"commit={source_commit}",
+        f"product_main_commit={DEVELOPMENT_BASE_COMMIT}",
         f"validation_commit={validation_commit}",
         f"image={image.name}",
         f"image_bytes={image.stat().st_size}",
@@ -1966,22 +2052,25 @@ def write_manifest(out: Path, image: Path, compressed: Path,
         f"games_template={games_template.name}",
         f"games_template_bytes={games_template.stat().st_size}",
         f"games_template_sha256={hashes['games_template']}",
-        f"games_partition_sha256={hashes['games_template']}",
         f"storage_partition_sha256={hashes['storage']}",
         f"system_squashfs_sha256={hashes['system']}",
         "games_template_entertainment_content=included:false",
-        f"target_card_bytes={CARD_BYTES}",
+        f"raw_image_bytes={(P2_START + P2_SIZE) * SECTOR}",
+        f"minimum_supported_card_bytes={MIN_CARD_BYTES}",
+        f"minimum_supported_games_sectors={MIN_GAMES_SECTORS}",
         "partition_table=dos-mbr",
         f"disk_identifier=0x{DISK_ID:08x}",
         f"partition1_start={P1_START}",
         f"partition1_sectors={P1_SIZE}",
         f"partition1_fat_uuid={BOOT_UUID}",
         f"partition2_start={P2_START}",
-        f"partition2_sectors={P2_SIZE}",
+        f"partition2_initial_sectors={P2_SIZE}",
+        f"partition2_firstboot_sectors={EXPANDED_P2_SIZE}",
         f"partition2_ext4_uuid={STORAGE_UUID}",
         f"partition3_start={P3_START}",
-        f"partition3_sectors={P3_SIZE}",
-        f"partition3_exfat_guid={GAMES_GUID}",
+        "partition3_sectors=card_sector_count-minus-partition3_start",
+        f"games_template_exfat_guid={GAMES_GUID}",
+        "firstboot_games_formatter=stock-mkfs.exfat-label-GAMES-128KiB-clusters",
         f"kernel_sha256={hashes['kernel']}",
         f"linux_dtb_sha256={hashes['dtb']}",
         f"aircrack_module_sha256={hashes['aircrack']}",
@@ -1990,7 +2079,11 @@ def write_manifest(out: Path, image: Path, compressed: Path,
         f"accepted_hardware_sha256={hashes['hardware']}",
         f"runtime_inventory_files={len(inventory['files'])}",
         "factory_wifi=disabled",
-        "stock_resize_marker=included:false",
+        "stock_resize_unit=masked",
+        "kiddos_firstboot_resize_marker=included:true",
+        "kiddos_firstboot_expansion=included:true",
+        "games_partition=created-on-first-boot-through-card-end",
+        "games_template=128MiB-content-free-validation-template-not-flash-source",
         "stock_userconfig_service=masked",
         "stock_frontend_startup=removed",
         "aircrack_first_boot_selection=preprovisioned-no-bootstrap-reboot",
@@ -2005,6 +2098,8 @@ def write_manifest(out: Path, image: Path, compressed: Path,
         "diagnostics=systemd-persistent-storage-with-boot-fat-fallback",
         "storage_ext4_features=stock-checker-compatible-no-orphan_file",
         "filesystem_checks=FAT32-ext4-exFAT-SquashFS-passed",
+        "firstboot_expansion_tests=8GB-32GB-64GB-simulation-passed",
+        "content_free=verified",
         "image_geometry=validated",
         "systemd_dependencies=verified-no-cycles",
         "device_bootability=not-tested",
@@ -2020,6 +2115,59 @@ def write_manifest(out: Path, image: Path, compressed: Path,
         ))
     lines.extend(f"input_{name}_sha256={digest}" for name, digest in input_hashes.items())
     (out / "manifest.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    build_manifest = {
+        "schema_version": 1,
+        "product": "KiddOS Green content-free development image",
+        "product_main_commit": DEVELOPMENT_BASE_COMMIT,
+        "factory_builder": {"branch": branch, "commit": source_commit},
+        "validation_commit": validation_commit,
+        "artifacts": {
+            "raw_image": {"name": image.name, "bytes": image.stat().st_size,
+                          "sha256": hashes["image"]},
+            "compressed_image": {"name": compressed.name,
+                                  "bytes": compressed.stat().st_size,
+                                  "sha256": hashes["compressed"]},
+            "games_template": {"name": games_template.name,
+                               "bytes": games_template.stat().st_size,
+                               "sha256": hashes["games_template"],
+                               "exfat_volume_guid": GAMES_GUID,
+                               "purpose": "content-free filesystem validation template; not a card image"},
+            "source_snapshot": {"name": "source-snapshot.tar.gz",
+                                "sha256": source_snapshot_hash}
+            if development_intermediate else None,
+        },
+        "inputs_sha256": input_hashes,
+        "partition_contract": {
+            "table": "DOS/MBR",
+            "image_partitions": [
+                {"name": "RETROPIXEL", "type": "0x0c", "start_sector": P1_START,
+                 "sectors": P1_SIZE, "filesystem": "FAT32", "uuid": BOOT_UUID},
+                {"name": "STORAGE", "type": "0x83", "start_sector": P2_START,
+                 "initial_sectors": P2_SIZE, "filesystem": "ext4",
+                 "uuid": STORAGE_UUID},
+            ],
+            "first_boot": {
+                "storage_sectors": EXPANDED_P2_SIZE,
+                "games_start_sector": P3_START,
+                "games_sectors": "actual-card-sectors-minus-games-start",
+                "games_filesystem": "exFAT",
+                "games_label": GAMES_LABEL,
+                "games_formatter": "stock firmware mkfs.exfat (mkexfatfs CLI), 128 KiB clusters",
+                "games_volume_serial": "generated by stock formatter; runtime mounts by label",
+                "minimum_card_bytes": MIN_CARD_BYTES,
+                "maximum_card_sectors": 0xFFFFFFFF,
+                "retry_safe": True,
+                "idempotent": True,
+            },
+        },
+        "content_free": True,
+        "physical_flash_performed": False,
+        "hardware_boot_tested": False,
+    }
+    (out / "BUILD-MANIFEST.json").write_text(
+        json.dumps(build_manifest, sort_keys=True, indent=2) + "\n",
+        encoding="utf-8",
+    )
 
 
 def source_snapshot_entries() -> list[Path]:
@@ -2187,6 +2335,8 @@ def build(output_arg: Path, *, development_intermediate: bool = False) -> None:
                     verify_systemd_inventory(rootfs)
                     validate_units(rootfs)
                     build_runtime_inventory_test(rootfs, build_dir)
+                    run(["python3", SCRIPT_DIR / "tests/firstboot-resize-test.py"])
+                    run(["python3", SCRIPT_DIR / "tests/factory_audit_test.py"])
 
                     system = build_dir / "SYSTEM.kiddos.squashfs"
                     run([
@@ -2203,6 +2353,7 @@ def build(output_arg: Path, *, development_intermediate: bool = False) -> None:
                     storage_raw, games_raw = prepare_filesystems(
                         rootfs, storage_tree, games_tree, build_dir
                     )
+                    run(["python3", SCRIPT_DIR / "factory-audit.py", "storage", storage_raw])
                     storage_uuid, games_uuid = verify_filesystem_metadata(storage_raw, games_raw)
                     verify_ext4_ownership(storage_raw)
                     self_test_units = out / "systemd-verify.txt"
@@ -2212,14 +2363,13 @@ def build(output_arg: Path, *, development_intermediate: bool = False) -> None:
                     )
 
                     with image.open("wb") as stream:
-                        stream.truncate(CARD_BYTES)
+                        stream.truncate((P2_START + P2_SIZE) * SECTOR)
                     run([
                         "dd", f"if={STOCK}", f"of={image}", "bs=512",
                         f"count={P2_START}", "conv=sparse,notrunc", "status=none",
                     ])
                     make_mbr(image)
                     copy_partition(image, storage_raw, P2_START)
-                    copy_partition(image, games_raw, P3_START)
 
                     # Replace only release-owned files on the retained boot FAT.
                     for name in ("SYSTEM", "SYSTEM.MD5", "KERNEL", "KERNEL.MD5",
@@ -2263,8 +2413,11 @@ def build(output_arg: Path, *, development_intermediate: bool = False) -> None:
                         str(SOURCE_DATE_EPOCH), str(SYSTEM_OFFSET), str(P1_SIZE * SECTOR),
                     ])
                     validate_layout(image)
-                    if image.stat().st_size != CARD_BYTES:
-                        raise ValueError("assembled raw image no longer matches the exact card capacity")
+                    run(["python3", SCRIPT_DIR / "factory-audit.py", "compact",
+                         image, str(MIN_CARD_BYTES)])
+                    expected_image_bytes = (P2_START + P2_SIZE) * SECTOR
+                    if image.stat().st_size != expected_image_bytes:
+                        raise ValueError("assembled raw image has an unexpected compact length")
 
                     boot_raw = build_dir / "RETROPIXEL.final.fat"
                     extract_partition(image, boot_raw, P1_START, P1_SIZE)
@@ -2306,8 +2459,6 @@ def build(output_arg: Path, *, development_intermediate: bool = False) -> None:
                     p3_hash = sha256(games_raw)
                     if hash_region(image, P2_START * SECTOR, P2_SIZE * SECTOR) != p2_hash:
                         raise ValueError("final STORAGE partition differs from its verified ext4 image")
-                    if hash_region(image, P3_START * SECTOR, P3_SIZE * SECTOR) != p3_hash:
-                        raise ValueError("final GAMES partition differs from its verified exFAT image")
                     if hash_region(image, SECTOR, P1_START * SECTOR - SECTOR) != \
                             hash_region(STOCK, SECTOR, P1_START * SECTOR - SECTOR):
                         raise ValueError("pre-partition bootloader area changed from the accepted image")
@@ -2317,9 +2468,9 @@ def build(output_arg: Path, *, development_intermediate: bool = False) -> None:
                         build_dir / "STORAGE.final.ext4",
                     )
                     copy_sparse(games_raw, games_template)
-                    if games_template.stat().st_size != P3_SIZE * SECTOR or \
+                    if games_template.stat().st_size != GAMES_TEMPLATE_BYTES or \
                             sha256(games_template) != p3_hash:
-                        raise ValueError("standalone GAMES template differs from the verified image partition")
+                        raise ValueError("standalone GAMES template differs from its verified exFAT source")
                     verify_games_inventory(games_template, games_tree, build_dir)
 
                     report = [
@@ -2327,17 +2478,27 @@ def build(output_arg: Path, *, development_intermediate: bool = False) -> None:
                         f"FAT32: UUID={BOOT_UUID}, label={BOOT_LABEL}; extracted from final image.",
                         "EXT4: e2fsck -fn passed; final image region SHA-256 matches verified filesystem.",
                         f"EXT4: UUID={storage_uuid}, label={STORAGE_LABEL}; ownership/modes verified.",
-                        "exFAT: fsck.exfat -n passed; final image region SHA-256 matches verified filesystem.",
-                        f"exFAT: volume GUID={games_uuid}, label={GAMES_LABEL}; content read-back verified.",
+                        "exFAT: fsck.exfat -n passed on the compact validation template.",
+                        f"exFAT validation template: volume GUID={games_uuid}, label={GAMES_LABEL}; first-boot uses the stock firmware legacy formatter CLI.",
                         "SquashFS: unsquashfs -s passed on final FAT-installed SYSTEM; full extract validated.",
-                        "MBR: 3 partitions, DOS identifier and exact aligned geometry validated.",
+                        "MBR: compact raw image has RETROPIXEL plus 512 MiB STORAGE; GAMES is created on first boot.",
+                        f"First boot: STORAGE grows to {EXPANDED_P2_SIZE} sectors; GAMES starts at sector {P3_START} and fills actual card capacity.",
+                        f"Capacity range: {MIN_CARD_BYTES} bytes minimum through {0xFFFFFFFF * SECTOR} bytes MBR limit.",
                         "Kernel: KERNEL is byte-for-byte identical to the pinned stock file; initramfs is untouched.",
                         "Boot configuration, nosplash selection, bootloader pre-partition bytes, and accepted DTB validated.",
                         "EXT4: feature set exactly matches the stock filesystem's supported baseline; orphan_file is excluded and fsck remains enabled.",
-                        "SYSTEM, STORAGE and GAMES content and release-owned hashes validated from assembled image.",
+                        "SYSTEM and STORAGE contents are validated in the raw image; GAMES runtime is recoverable from immutable SYSTEM and the separate validation template has no entertainment content.",
+                        "First-boot expansion simulations passed on 8 GB, 32 GB and 64 GB cards; the second call was a no-op.",
                         "Physical bootability has not been claimed; owner acceptance remains pending.",
                     ]
                     (out / "filesystem-validation.txt").write_text("\n".join(report) + "\n", encoding="utf-8")
+                    (out / "firstboot-expansion-validation.txt").write_text(
+                        "Host simulation passed for 8 GB, 32 GB and 64 GB SD capacities.\n"
+                        "Verified: unchanged RETROPIXEL, initial STORAGE growth to the established 1 GiB geometry, 16 MiB alignment gap, GAMES from sector 6324224 through the actual card end, exFAT GAMES label, safe resume after partition creation, no reformat of a valid GAMES volume, and no second-boot partition operations after marker removal.\n"
+                        f"Minimum supported card size: {MIN_CARD_BYTES} bytes.\n"
+                        "Host-side simulation only; no SD card was connected or written.\n",
+                        encoding="utf-8",
+                    )
                     (out / "boot-diagnostics-validation.txt").write_text(
                         "\n".join(diagnostic_report) + "\n", encoding="utf-8"
                     )
