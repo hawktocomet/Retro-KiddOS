@@ -18,6 +18,12 @@ export KIDDOS_IMAGE_SCRATCH_ROOT=/path/to/local/image-scratch
 tools/release-image/build.sh /path/to/new-output --development-intermediate
 ```
 
+Keep the current corrected Green image and pinned inputs on the laptop. Put
+historical firmware images and large inactive build outputs under
+`/mnt/basement-d/KiddOS-Archives/` after checksum verification. See
+[`docs/DEVELOPMENT-STORAGE.md`](../../docs/DEVELOPMENT-STORAGE.md) for worktree
+and private-recovery handling.
+
 `tools/release-image/build.sh` with no arguments defaults to the compact expandable development image. Every builder variant uses compact, expandable geometry. Required host tools include SquashFS 4.7.5, mtools, EXT4/FAT/exFAT filesystem tools, `fakeroot`, ImageMagick, `systemd-analyze`, UDisks and Python 3. Root is not required. The builder only creates regular files and uses loop devices for host-side filesystem checks; it does not write to an SD card.
 
 The output contains the raw image, gzip image, content-free 128 MiB GAMES validation template, build manifest, SHA-256 sums, source snapshot and validation reports. The GAMES template is not the card image and must not be flashed.
