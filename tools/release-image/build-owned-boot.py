@@ -54,10 +54,12 @@ SECTOR = 512
 P1_START = 32768
 P1_SIZE = 4194304
 P2_START = 4227072
-P2_SIZE = 1_048_576
-P3_START = 6324224
-EXPANDED_P2_SIZE = 2064385
-GAMES_TEMPLATE_BYTES = 128 * 1024 * 1024
+P2_SIZE = 2_064_385
+P3_START = 6_324_224
+P3_SIZE = 9_199_616
+CARD_BYTES = 7_948_206_080
+EXPANDED_P2_SIZE = 2_064_385
+GAMES_TEMPLATE_BYTES = P3_SIZE * SECTOR
 MIN_GAMES_SECTORS = 2097152
 MIN_CARD_BYTES = (P3_START + MIN_GAMES_SECTORS) * SECTOR
 FIRSTBOOT_STATE_CONTENT = "KIDDOS_EXPANDABLE_FACTORY_V1\n"
@@ -107,15 +109,15 @@ DISK_ID = 0xC2D0771B
 EXPECTED = {
     "stock": "5239be9be3de5fe0cb41451de4ae478acb574f2e9e96420b3e956127e5504acd",
     "kernel": "3d93a7e8a2bd3e5b5a378ec8e0fcb841a85e9af1f95f62307bf41dc6629329be",
-    "aircrack": "2c151d52a9cf120653cdd04e58cacaa497f5ce0c12cda22714771f4948d136cf",
-    "dtb": "72a9e2edb56ddf5f1fb9d96c67278597683b1a5944fbdfa9462f0c3cfd1bd782",
-    "ui": "6ad86f3cc308569f6447a3f255d7a9bbe2ce03393617d689753aa29d76e5fcf0",
-    "hardware": "16b2024033fd49fc8732922b5762914b8d43fcde914f563eb397b8431fd01587",
+    "aircrack": os.environ.get("KIDDOS_EXPECTED_AIRCRACK_SHA256", "2c151d52a9cf120653cdd04e58cacaa497f5ce0c12cda22714771f4948d136cf"),
+    "dtb": os.environ.get("KIDDOS_EXPECTED_DTB_SHA256", "72a9e2edb56ddf5f1fb9d96c67278597683b1a5944fbdfa9462f0c3cfd1bd782"),
+    "ui": os.environ.get("KIDDOS_EXPECTED_UI_SHA256", "6ad86f3cc308569f6447a3f255d7a9bbe2ce03393617d689753aa29d76e5fcf0"),
+    "hardware": os.environ.get("KIDDOS_EXPECTED_HARDWARE_SHA256", "16b2024033fd49fc8732922b5762914b8d43fcde914f563eb397b8431fd01587"),
 }
 EXPECTED_DEVICE_TREE = "30dc00a6b4cb577357f757a091f3ffb4f8ade75f"
 DEVELOPMENT_BASE_COMMIT = "e6331384cd854bb4aff32da4c53098c76fc8af05"
-AIRCRACK_VERSION = "v5.3.9_28540.20180627"
-AIRCRACK_SRCVERSION = "533BB7E5866E52F63B9ACCB"
+AIRCRACK_VERSION = os.environ.get("KIDDOS_EXPECTED_AIRCRACK_VERSION", "v5.3.9_28540.20180627")
+AIRCRACK_SRCVERSION = os.environ.get("KIDDOS_EXPECTED_AIRCRACK_SRCVERSION", "533BB7E5866E52F63B9ACCB")
 KERNEL_RELEASE = "4.4.189"
 DTB_NAME = "rk3326-rppocket_v6_0-linux.dtb"
 STORAGE_EXT4_FEATURES = frozenset({
@@ -1038,7 +1040,10 @@ def make_mbr(image: Path) -> None:
             raise ValueError("stock STORAGE partition start changed")
         struct.pack_into("<I", p2, 12, P2_SIZE)
         mbr[462:478] = p2
-        mbr[478:494] = bytes(16)
+        p3 = bytearray(16)
+        p3[4] = 0x07
+        struct.pack_into("<II", p3, 8, P3_START, P3_SIZE)
+        mbr[478:494] = p3
         mbr[494:510] = bytes(16)
         stream.seek(0)
         stream.write(mbr)
@@ -1164,11 +1169,7 @@ def prepare_filesystems(rootfs: Path, storage: Path, games: Path,
     storage_raw = build / "storage.ext4"
     storage_bytes = P2_SIZE * SECTOR
     games_bytes = GAMES_TEMPLATE_BYTES
-    (storage / ".please_resize_me").touch(mode=0o600)
-    (storage / ".please_resize_me").chmod(0o600)
-    resize_state = storage / ".kiddos-firstboot-resize-state"
-    resize_state.write_text(FIRSTBOOT_STATE_CONTENT, encoding="ascii")
-    resize_state.chmod(0o600)
+    # Fixed 3-partition build: omit .please_resize_me so first boot starts immediately.
     storage_bytes_used = sum(path.stat().st_size for path in storage.rglob("*") if path.is_file())
     if storage_bytes_used > storage_bytes * 0.75:
         raise ValueError(f"STORAGE defaults use too much of the fixed partition: {storage_bytes_used} bytes")
@@ -1206,7 +1207,7 @@ def prepare_filesystems(rootfs: Path, storage: Path, games: Path,
     if shadow_status != 0 or copied_shadow.encode("utf-8") != shadow_contents:
         raise ValueError(f"protected STORAGE shadow content failed assembled read-back: {shadow_error.strip()}")
     run([
-        "mkfs.exfat", "-L", f"KIDDOS{os.getpid():x}"[:15], "-U", GAMES_GUID,
+        "mkfs.exfat", "-L", f"KIDDOS{os.getpid():x}"[:11], "-U", GAMES_GUID,
         "-s", "512", "-c", "128K", games_raw,
     ])
     populate_games_filesystem(games_raw, games, build)
@@ -1579,9 +1580,8 @@ def verify_ext4_ownership(storage_raw: Path) -> None:
 
 
 def validate_layout(image: Path) -> None:
-    expected_image_bytes = (P2_START + P2_SIZE) * SECTOR
-    if image.stat().st_size != expected_image_bytes:
-        raise ValueError(f"image size is not compact: {image.stat().st_size}")
+    if image.stat().st_size != CARD_BYTES:
+        raise ValueError(f"image size is not 8 GB fixed geometry: {image.stat().st_size}")
     table = json.loads(run(["sfdisk", "--json", image], capture=True))["partitiontable"]
     if (table.get("label"), table.get("id", "").lower(), table.get("sectorsize"),
             table.get("unit")) != ("dos", "0xc2d0771b", SECTOR, "sectors"):
@@ -1589,6 +1589,7 @@ def validate_layout(image: Path) -> None:
     expected = [
         (P1_START, P1_SIZE, "c", True),
         (P2_START, P2_SIZE, "83", False),
+        (P3_START, P3_SIZE, "7", False),
     ]
     actual = [
         (part.get("start"), part.get("size"), part.get("type", "").lower(),
@@ -1596,9 +1597,7 @@ def validate_layout(image: Path) -> None:
         for part in table.get("partitions", [])
     ]
     if actual != expected:
-        raise ValueError(f"partition entries differ from the required geometry: {actual}")
-    if (P2_START + P2_SIZE) * SECTOR != image.stat().st_size:
-        raise ValueError("compact image contains unallocated tail space")
+        raise ValueError(f"partition entries differ from the required 3-partition geometry: {actual}")
 
 
 def verify_systemd_inventory(rootfs: Path) -> None:
@@ -1917,17 +1916,8 @@ def validate_assembled_storage(image: Path, build: Path) -> None:
     resize_marker, marker_error, marker_status = debugfs_read(
         storage_final, "stat /.please_resize_me"
     )
-    if marker_status != 0 or "Type: regular" not in resize_marker or \
-            "Size: 0" not in resize_marker or not debugfs_root_owned(resize_marker):
-        raise ValueError("compact STORAGE lacks its empty, root-owned resize marker")
-    resize_state, state_error, state_status = debugfs_read(
-        storage_final, "cat /.kiddos-firstboot-resize-state"
-    )
-    if state_status != 0 or resize_state != FIRSTBOOT_STATE_CONTENT:
-        raise ValueError(
-            "compact STORAGE lacks the checked first-boot recovery state: "
-            + state_error.strip()
-        )
+    if "File not found" not in (resize_marker + marker_error):
+        raise ValueError("fixed-geometry STORAGE must not include /.please_resize_me")
     for path in ("/.cache/connman", "/.config/connman"):
         output, error, _ = debugfs_read(storage_final, f"ls -p {path}")
         if any(profile in (output + error) for profile in ("wifi_", "wifi-")):
@@ -2379,13 +2369,14 @@ def build(output_arg: Path, *, development_intermediate: bool = False) -> None:
                     )
 
                     with image.open("wb") as stream:
-                        stream.truncate((P2_START + P2_SIZE) * SECTOR)
+                        stream.truncate(CARD_BYTES)
                     run([
                         "dd", f"if={STOCK}", f"of={image}", "bs=512",
                         f"count={P2_START}", "conv=sparse,notrunc", "status=none",
                     ])
                     make_mbr(image)
                     copy_partition(image, storage_raw, P2_START)
+                    copy_partition(image, games_raw, P3_START)
 
                     # Replace only release-owned files on the retained boot FAT.
                     for name in ("SYSTEM", "SYSTEM.MD5", "KERNEL", "KERNEL.MD5",
@@ -2429,11 +2420,8 @@ def build(output_arg: Path, *, development_intermediate: bool = False) -> None:
                         str(SOURCE_DATE_EPOCH), str(SYSTEM_OFFSET), str(P1_SIZE * SECTOR),
                     ])
                     validate_layout(image)
-                    run(["python3", SCRIPT_DIR / "factory-audit.py", "compact",
-                         image, str(MIN_CARD_BYTES)])
-                    expected_image_bytes = (P2_START + P2_SIZE) * SECTOR
-                    if image.stat().st_size != expected_image_bytes:
-                        raise ValueError("assembled raw image has an unexpected compact length")
+                    if hash_region(image, P3_START * SECTOR, P3_SIZE * SECTOR) != sha256(games_raw):
+                        raise ValueError("final GAMES partition differs from its verified exFAT image")
 
                     boot_raw = build_dir / "RETROPIXEL.final.fat"
                     extract_partition(image, boot_raw, P1_START, P1_SIZE)

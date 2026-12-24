@@ -46,6 +46,16 @@ The fresh-clone host commands and gated Green bring-up plan are in
 The local active-input and archive storage policy is in
 [`docs/DEVELOPMENT-STORAGE.md`](docs/DEVELOPMENT-STORAGE.md).
 
+## Quick image build and SD card flash
+
+Build a first-boot-ready 8 GB owned-boot image from `main` and flash it to an SD card (with automatic host-side `GAMES` expansion for 32 GB+ cards):
+
+    git pull origin main
+    ./tools/release-image/build.sh
+    ./tools/release-image/flash-sd.sh /path/to/output/kiddos-green-development-expandable.img /dev/mmcblk0
+
+See [`tools/release-image/README.md`](tools/release-image/README.md) for host prerequisites and firmware input paths.
+
 ## Licensing and distribution
 
 KiddOS source is GPL-3.0-or-later; see [`LICENSE`](LICENSE). Third-party
