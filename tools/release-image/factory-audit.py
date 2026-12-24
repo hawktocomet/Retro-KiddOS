@@ -125,20 +125,14 @@ def directory_listing(image, path):
 
 
 def storage(image):
-    if image.stat().st_size != P2[2] * SECTOR:
-        raise ValueError("Unexpected initial STORAGE partition size")
+    if image.stat().st_size != 2_064_385 * SECTOR:
+        raise ValueError("Unexpected fixed 1 GiB STORAGE partition size")
     files = directory_listing(image, "/")
-    if ".please_resize_me" not in files or ".kiddos-firstboot-resize-state" not in files:
-        raise ValueError("Compact STORAGE lacks its first-boot expansion markers")
-    if not stat.S_ISREG(files[".please_resize_me"][0]):
-        raise ValueError("First-boot resize marker is not a regular file")
-    if not stat.S_ISREG(files[".kiddos-firstboot-resize-state"][0]):
-        raise ValueError("First-boot recovery state is not a regular file")
-    if debugfs(image, "cat /.kiddos-firstboot-resize-state").encode() != RESIZE_STATE:
-        raise ValueError("First-boot recovery state does not match the expandable-image protocol")
+    if ".please_resize_me" in files or ".kiddos-firstboot-resize-state" in files:
+        raise ValueError("Fixed-geometry STORAGE must not include first-boot expansion markers")
     if not stat.S_ISDIR(files.get("lost+found", (0, 0))[0]):
         raise ValueError("STORAGE lost+found directory is missing")
-    print("Compact STORAGE inventory: KiddOS defaults plus checked first-boot markers")
+    print("Fixed 1 GiB STORAGE inventory: KiddOS defaults verified without resize markers")
 
 
 def readback(image, device):

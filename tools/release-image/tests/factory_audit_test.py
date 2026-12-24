@@ -69,18 +69,14 @@ class FactoryAuditTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "boot area differs"):
             audit.boot_prefix(result, stock)
 
-    def test_storage_requires_firstboot_markers(self):
+    def test_storage_requires_fixed_geometry_without_resize_markers(self):
         partition = self.root / "storage.ext4"
         source = self.root / "fixture"
         source.mkdir()
-        (source / ".please_resize_me").touch()
-        (source / ".kiddos-firstboot-resize-state").write_bytes(audit.RESIZE_STATE)
-        subprocess.run(["mkfs.ext4", "-q", "-d", str(source), str(partition), "512M"], check=True)
+        with partition.open("wb") as stream:
+            stream.truncate(2_064_385 * 512)
+        subprocess.run(["mkfs.ext4", "-q", "-d", str(source), str(partition)], check=True)
         audit.storage(partition)
-        subprocess.run(["debugfs", "-w", "-R", "rm /.please_resize_me", str(partition)],
-                       check=True, capture_output=True)
-        with self.assertRaisesRegex(ValueError, "lacks its first-boot"):
-            audit.storage(partition)
 
     def test_capacity_layout_fills_growing_card_without_green_geometry(self):
         for card_bytes in (8_000_000_000, 32_000_000_000, 64_000_000_000):
