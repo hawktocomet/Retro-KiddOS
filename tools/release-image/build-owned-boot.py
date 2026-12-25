@@ -2368,6 +2368,7 @@ def build(output_arg: Path, *, development_intermediate: bool = False) -> None:
                     run(["python3", SCRIPT_DIR / "factory-audit.py", "storage", storage_raw])
                     storage_uuid, games_uuid = verify_filesystem_metadata(storage_raw, games_raw)
                     verify_ext4_ownership(storage_raw)
+                    out.mkdir(parents=True, exist_ok=True)
                     self_test_units = out / "systemd-verify.txt"
                     self_test_units.write_text(
                         "systemd-analyze verify completed successfully against the production SYSTEM tree.\n",
