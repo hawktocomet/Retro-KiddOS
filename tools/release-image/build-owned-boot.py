@@ -847,6 +847,12 @@ def prepare_rootfs(rootfs: Path, storage: Path, games: Path,
         "clean-shutdown.sh", "device-control.sh",
     ):
         install(SCRIPT_DIR / "wireless" / name, wireless_dir / name, 0o755)
+    hc_target = wireless_dir / "health-check.sh"
+    hc_text = hc_target.read_text(encoding="utf-8")
+    hc_text = re.sub(r"AIRCRACK_SHA=\$\{KIDDOS_HEALTH_AIRCRACK_SHA:-[^}]+\}", f"AIRCRACK_SHA=${{KIDDOS_HEALTH_AIRCRACK_SHA:-{EXPECTED['aircrack']}}}", hc_text)
+    hc_text = re.sub(r"AIRCRACK_SRC=\$\{KIDDOS_HEALTH_AIRCRACK_SRC:-[^}]+\}", f"AIRCRACK_SRC=${{KIDDOS_HEALTH_AIRCRACK_SRC:-{AIRCRACK_SRCVERSION}}}", hc_text)
+    hc_text = re.sub(r"AIRCRACK_VERSION=\$\{KIDDOS_HEALTH_AIRCRACK_VERSION:-[^}]+\}", f"AIRCRACK_VERSION=${{KIDDOS_HEALTH_AIRCRACK_VERSION:-{AIRCRACK_VERSION}}}", hc_text)
+    hc_target.write_text(hc_text, encoding="utf-8")
     runtime_doc = rootfs / "usr/share/kiddos-release/runtime/runtime-inventory.json"
     runtime_doc.parent.mkdir(parents=True, exist_ok=True)
     runtime_doc.write_text(

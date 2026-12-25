@@ -71,6 +71,19 @@ if [ -f "$STATE/force-health-fail" ]; then
     fail_and_reboot "forced-marker-health-test"
 fi
 
+# A parent-requested radio-off state is a valid offline configuration. Keep
+# the driver/service health gate, but do not wait for Wi-Fi association or
+# roll back/reboot merely because Wi-Fi was intentionally disabled.
+WIFI_PREFERENCE_CONFIG="$STORAGE_ROOT/.config/kiddos/wifi-enabled.conf"
+WIFI_PREFERENCE=$(cat "$WIFI_PREFERENCE_CONFIG" 2>/dev/null || true)
+if [ "$WIFI_PREFERENCE" = wifi-enabled=0 ]; then
+    atomic_write "$STATE/healthy" "$BOOT_ID"
+    rm -f "$STATE/wifi-fail-count" "$STATE/wifi-stable-since"
+    log "health=PASS mode=$mode wifi=disabled-by-parent driver=$module_sha usb=$usb_driver services=active"
+    sync
+    exit 0
+fi
+
 version=$(cat "$SYS_ROOT/module/8188eu/version" 2>/dev/null || true)
 srcversion=$(cat "$SYS_ROOT/module/8188eu/srcversion" 2>/dev/null || true)
 kernel_release=${KIDDOS_HEALTH_KERNEL_RELEASE:-$(uname -r)}
@@ -109,7 +122,7 @@ fi
 usb_ok=false
 case "$mode:$usb_driver" in
     marker:*/drivers/rtl8188eu) usb_ok=true ;;
-    aircrack:*/drivers/8188eu) usb_ok=true ;;
+    aircrack:*/drivers/8188eu|aircrack:*/drivers/rtl8188eu) usb_ok=true ;;
 esac
 core_ok=false
 if [ "$driver_ok" = true ] && [ "$usb_ok" = true ] && [ "$interfaces_ok" = true ] && [ "$services_ok" = true ]; then
@@ -127,18 +140,6 @@ if [ "$core_ok" != true ]; then
 fi
 rm -f "$STATE/core-fail-count"
 
-# A parent-requested radio-off state is a valid offline configuration. Keep
-# the driver/service health gate, but do not wait for Wi-Fi association or
-# roll back/reboot merely because Wi-Fi was intentionally disabled.
-WIFI_PREFERENCE_CONFIG="$STORAGE_ROOT/.config/kiddos/wifi-enabled.conf"
-WIFI_PREFERENCE=$(cat "$WIFI_PREFERENCE_CONFIG" 2>/dev/null || true)
-if [ "$WIFI_PREFERENCE" = wifi-enabled=0 ]; then
-    atomic_write "$STATE/healthy" "$BOOT_ID"
-    rm -f "$STATE/wifi-fail-count" "$STATE/wifi-stable-since"
-    log "health=PASS mode=$mode wifi=disabled-by-parent driver=$module_sha usb=$usb_driver services=active"
-    sync
-    exit 0
-fi
 
 # Once a boot is healthy, a later brief AP drop does not disarm the driver.
 if [ "$(cat "$STATE/healthy" 2>/dev/null || true)" = "$BOOT_ID" ]; then
