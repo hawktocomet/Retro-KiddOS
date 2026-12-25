@@ -15,6 +15,36 @@ for req in "$STOCK_IMG" "$PWM_DTB" "$AIRCRACK_KO"; do
     [[ -f "$req" ]] || { echo "Missing required firmware input: $req" >&2; exit 2; }
 done
 
+SDL_DIR="$WORKSPACE/build/deps/SDL2-2.30.3"
+SYSROOT_DIR="$WORKSPACE/build/device-sysroot"
+SDL_CFG_DIR="$WORKSPACE/build/arm64/sdl2-config/include-config-release/SDL2"
+DEPS_CACHE="$INPUTS_DIR/deps-cache"
+
+if [[ ! -f "$SYSROOT_DIR/usr/lib/libSDL2-2.0.so.0.3000.3" ]]; then
+    echo "=== [0/3] Bootstrapping AArch64 device sysroot from stock image ==="
+    mkdir -p "$WORKSPACE/build" "$SYSROOT_DIR"
+    MTOOLS_SKIP_CHECK=1 mcopy -n -i "${STOCK_IMG}@@16777216" ::SYSTEM "$WORKSPACE/build/stock-SYSTEM.squashfs"
+    unsquashfs -f -d "$SYSROOT_DIR" "$WORKSPACE/build/stock-SYSTEM.squashfs" usr/lib lib >/dev/null
+    rm -f "$SYSROOT_DIR/usr/lib/libc.so" "$SYSROOT_DIR/usr/lib/libm.so"
+    rm -f "$WORKSPACE/build/stock-SYSTEM.squashfs"
+fi
+
+if [[ ! -f "$SDL_CFG_DIR/SDL_config.h" ]]; then
+    echo "=== [0/3] Bootstrapping SDL2 2.30.3 headers ==="
+    mkdir -p "$WORKSPACE/build/deps" "$SDL_CFG_DIR" "$DEPS_CACHE"
+    for spec in \
+        "libsdl-org/SDL|release-2.30.3|SDL2-2.30.3.tar.gz" \
+        "libsdl-org/SDL_image|release-2.8.2|SDL2_image-2.8.2.tar.gz" \
+        "libsdl-org/SDL_ttf|release-2.22.0|SDL2_ttf-2.22.0.tar.gz"; do
+        REPO="${spec%%|*}" ; REST="${spec#*|}" ; TAG="${REST%%|*}" ; ARCHIVE="${REST##*|}"
+        [[ -f "$DEPS_CACHE/$ARCHIVE" ]] || gh release download "$TAG" -R "$REPO" -p "$ARCHIVE" -D "$DEPS_CACHE"
+        tar -xzf "$DEPS_CACHE/$ARCHIVE" -C "$WORKSPACE/build/deps"
+    done
+    cp -f "$WORKSPACE/build/deps/SDL2_image-2.8.2/include/SDL_image.h" "$SDL_DIR/include/"
+    cp -f "$WORKSPACE/build/deps/SDL2_ttf-2.22.0/SDL_ttf.h" "$SDL_DIR/include/"
+    rm -rf "$WORKSPACE/build/arm64/sdl2-config" && cmake -S "$SDL_DIR" -B "$WORKSPACE/build/arm64/sdl2-config" -DCMAKE_BUILD_TYPE=Release -DSDL_SHARED=ON -DSDL_STATIC=OFF >/dev/null
+fi
+
 echo "=== [1/3] Compiling ARM64 kiddos-ui and retropixel-server from current tree ==="
 KIDDOS_BUILD_WORKSPACE="$WORKSPACE" bash "$ROOT/device/working-ui/build-kiddos-ui.sh"
 mkdir -p "$WORKSPACE/build/arm64/hardware-service"
