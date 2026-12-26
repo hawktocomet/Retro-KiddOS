@@ -14,8 +14,7 @@ and historical records remain preserved for reference.
 
 The active product boundaries and future backlog are documented in
 [`docs/CURRENT-PRODUCT-DIRECTION-2026-11-30.md`](docs/CURRENT-PRODUCT-DIRECTION-2026-11-30.md),
-[`docs/DEVELOPMENT-ROADMAP-2026-12-13.md`](docs/DEVELOPMENT-ROADMAP-2026-12-13.md),
-and [`docs/PROJECT-BOUNDARIES.md`](docs/PROJECT-BOUNDARIES.md).
+[`docs/DEVELOPMENT-ROADMAP-2026-12-13.md`](docs/DEVELOPMENT-ROADMAP-2026-12-13.md).
 
 ## Project boundaries
 
