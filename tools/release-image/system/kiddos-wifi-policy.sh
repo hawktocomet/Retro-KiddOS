@@ -9,9 +9,16 @@ if [ -z "${KIDDOS_WIFI_POLICY_CONFIG:-}" ]; then
         chmod 0600 "$CONFIG.tmp.$$" 2>/dev/null || true
         mv -f "$CONFIG.tmp.$$" "$CONFIG"
     fi
-    CONNMAN_SETTINGS=/storage/.cache/connman/settings
-    if [ -f "$CONNMAN_SETTINGS" ]; then
-        sed -i '/^\[WiFi\]/,/^\[/ s/^Enable=true$/Enable=false/' "$CONNMAN_SETTINGS" 2>/dev/null || true
+    if [ -d /storage/.cache ]; then
+        mkdir -p /storage/.cache/connman
+        CONNMAN_SETTINGS=/storage/.cache/connman/settings
+        if [ -f "$CONNMAN_SETTINGS" ]; then
+            sed -i '/^\[WiFi\]/,/^\[/ s/^Enable=true$/Enable=false/' "$CONNMAN_SETTINGS" 2>/dev/null || true
+        else
+            printf '[global]\nOfflineMode=false\n\n[Wired]\nEnable=true\n\n[WiFi]\nEnable=false\nTethering=false\nTethering.Freq=2412\n\n[P2P]\nEnable=false\nTethering=false\nTethering.Freq=2412\n' > "$CONNMAN_SETTINGS.tmp.$$"
+            chmod 0600 "$CONNMAN_SETTINGS.tmp.$$" 2>/dev/null || true
+            mv -f "$CONNMAN_SETTINGS.tmp.$$" "$CONNMAN_SETTINGS"
+        fi
     fi
 else
     CONFIG="$KIDDOS_WIFI_POLICY_CONFIG"

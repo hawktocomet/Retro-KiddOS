@@ -616,17 +616,6 @@ def create_games_tree(rootfs: Path, storage: Path, games: Path,
         (config / name).chmod(0o600)
     config.chmod(0o700)
 
-    connman_cache = storage / ".cache/connman"
-    connman_cache.mkdir(parents=True, exist_ok=True)
-    connman_settings = connman_cache / "settings"
-    connman_settings.write_text(
-        "[global]\nOfflineMode=false\n\n[Wired]\nEnable=true\n\n"
-        "[WiFi]\nEnable=false\nTethering=false\nTethering.Freq=2412\n\n"
-        "[P2P]\nEnable=false\nTethering=false\nTethering.Freq=2412\n",
-        encoding="ascii",
-    )
-    connman_settings.chmod(0o600)
-    connman_cache.chmod(0o755)
     (storage / ".cache/ssh").mkdir(parents=True, exist_ok=True)
     (storage / ".cache/kernel-overlays").mkdir(parents=True, exist_ok=True)
     (storage / ".kiddos-diagnostics").mkdir(mode=0o700, parents=True, exist_ok=True)
