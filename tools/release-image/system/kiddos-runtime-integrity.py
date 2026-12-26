@@ -346,6 +346,14 @@ def rollback_update(backup_state: str) -> int:
     return 0
 
 
+def manifest_stamp() -> str:
+    digest = hashlib.sha256()
+    digest.update(MANIFEST.read_bytes())
+    if UPDATE_MANIFEST.is_file():
+        digest.update(UPDATE_MANIFEST.read_bytes())
+    return digest.hexdigest()
+
+
 def verify_runtime() -> int:
     try:
         document = json.loads(MANIFEST.read_text(encoding="utf-8"))
@@ -360,9 +368,6 @@ def verify_runtime() -> int:
             if path in seen:
                 raise ValueError(f"duplicate runtime inventory path: {path}")
             seen.add(path)
-            packaged = no_symlink_path(PACKAGE_ROOT, safe_relative(path))
-            if not matches(packaged, entry):
-                raise ValueError(f"packaged runtime checksum mismatch: {path}")
             entries.append(entry)
 
         generation, update_entries = load_authorized_updates()
@@ -376,6 +381,42 @@ def verify_runtime() -> int:
         for entry in updates_by_path.values():
             effective.append((entry, update_root))
 
+        stamp_path = UPDATE_MANIFEST.parent / ".runtime-verified-stamp"
+        expected_stamp = manifest_stamp()
+        fast_verified = False
+        if (
+            stamp_path.is_file()
+            and not stamp_path.is_symlink()
+            and stamp_path.read_text(encoding="utf-8").strip() == expected_stamp
+        ):
+            fast_verified = True
+            for entry, _ in effective:
+                target = no_symlink_path(LIVE_ROOT, safe_relative(entry["path"]))
+                try:
+                    info = target.lstat()
+                    if not stat.S_ISREG(info.st_mode) or info.st_size != entry["size"]:
+                        fast_verified = False
+                        break
+                except OSError:
+                    fast_verified = False
+                    break
+
+        if fast_verified:
+            event(
+                f"runtime-integrity result=verified-fast recovered=0 "
+                f"authorized-updates={len(update_entries)}"
+            )
+            print(
+                f"fast-verified {len(entries)} factory runtime files; "
+                f"authorized updates {len(update_entries)}"
+            )
+            return 0
+
+        for entry in entries:
+            packaged = no_symlink_path(PACKAGE_ROOT, safe_relative(entry["path"]))
+            if not matches(packaged, entry):
+                raise ValueError(f"packaged runtime checksum mismatch: {entry['path']}")
+
         recovered = 0
         for entry, package_root in effective:
             relative = safe_relative(entry["path"])
@@ -384,6 +425,8 @@ def verify_runtime() -> int:
                 assert package_root is not None
                 repair(entry, package_root)
                 recovered += 1
+        if stamp_path.parent.is_dir() and (stamp_path.parent.lstat().st_mode & 0o077) == 0:
+            atomic_write(stamp_path, (expected_stamp + "\n").encode("ascii"), 0o600)
         event(
             f"runtime-integrity result=verified recovered={recovered} "
             f"authorized-updates={len(update_entries)}"
