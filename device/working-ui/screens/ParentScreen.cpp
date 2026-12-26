@@ -272,8 +272,6 @@ void drawParentLibrary(UI& ui, const ParentCenterController& parentCenter) {
             parentCenter.directAssignmentName());
     if (parentCenter.category() == KiddosLibrary::Category::Games) {
         labels.emplace_back("GAME SETTINGS");
-        labels.emplace_back(std::string("MASTER EASY MODE: ") +
-            (parentCenter.easyMode() ? "ON" : "OFF"));
         labels.emplace_back("GAME VISUAL SETTINGS");
     } else if (parentCenter.category() == KiddosLibrary::Category::Movies ||
                parentCenter.category() == KiddosLibrary::Category::TVShows) {
@@ -969,13 +967,12 @@ void drawParentGameProgress(
         "RESUME AUTOMATIC PROGRESS",
         "FRESH START",
         "RESET RESUME POINT",
-        "CONFIGURE GAME ASSISTANCE",
         parentCenter.selectedGameVisualStyle() ==
                 KiddosGames::VisualStyle::UseSystemDefault
             ? "VISUAL STYLE: USE SYSTEM DEFAULT"
             : "VISUAL STYLE: ORIGINAL OVERRIDE"
     };
-    for (int row = 0; row < 5; ++row) {
+    for (int row = 0; row < 4; ++row) {
         const int y = 208 + row * 68;
         SDL_Rect box{42, y, 636, 58};
         const auto fill = row == parentCenter.gameProgressSelection()
@@ -993,85 +990,10 @@ void drawParentGameProgress(
             row == 2 ? ui.palette.warning : ui.palette.text);
     }
     drawTextAt(r, ui.footerFont,
-        "Master Easy Mode is set in the Games menu; selections stay saved when off.",
-        46, 574, ui.palette.muted);
-    drawTextAt(r, ui.footerFont,
         "Changes apply on the next game launch.", 188, 600,
         ui.palette.muted);
     drawTextAt(r, ui.footerFont, "A SELECT   B BACK", 270, 656,
                ui.palette.muted);
-    drawHardwareNotice(ui);
-    SDL_RenderPresent(r);
-}
-
-void drawParentGameAssistance(
-    UI& ui, const ParentCenterController& parentCenter) {
-    SDL_Renderer* r = ui.renderer;
-    drawSimplePanel(ui);
-    drawSharedHeader(ui, KiddosUI::HeaderContext::ParentGameAssistance);
-    drawTextAt(r, ui.headingFont, "GAME ASSISTANCE", 42, 98,
-               ui.palette.text);
-    drawTextAt(r, ui.parentLibraryFont,
-               parentCenter.selectedProgressGameName(), 42, 144,
-               ui.palette.accent);
-
-    const char* filters[] = {"RECOMMENDED", "ALL CHEATS", "ENABLED"};
-    const int filter = static_cast<int>(parentCenter.assistanceFilter());
-    drawTextAt(r, ui.footerFont,
-        std::string("FILTER: ") + filters[std::clamp(filter, 0, 2)] +
-            "    LEFT/RIGHT CHANGE",
-        42, 186, ui.palette.muted);
-
-    SDL_Rect gameToggle{32, 207, 656, 40};
-    const bool gameToggleAvailable = parentCenter.assistanceAvailable();
-    const auto gameFill = gameToggleAvailable &&
-            parentCenter.assistanceSelection() == 0
-        ? ui.palette.selection : ui.palette.panel;
-    SDL_SetRenderDrawColor(r, gameFill.r, gameFill.g, gameFill.b, 255);
-    drawParentRoundedRect(r, gameToggle, 10);
-    drawTextAt(r, ui.footerFont,
-        gameToggleAvailable
-            ? std::string("GAME ASSISTANCE: ") +
-                (parentCenter.assistanceGameEnabled() ? "ON" : "OFF")
-            : "GAME ASSISTANCE: UNAVAILABLE",
-        50, 218,
-        gameToggleAvailable && parentCenter.assistanceGameEnabled()
-            ? ui.palette.text : ui.palette.muted);
-
-    if (!parentCenter.assistanceAvailable()) {
-        drawTextAt(r, ui.labelFont,
-            "NO VERIFIED CHEATS FOR THIS ROM REVISION",
-            44, 302, ui.palette.warning);
-        drawTextAt(r, ui.footerFont,
-            "OTHER SYSTEMS AND UNMATCHED ROMS STAY DISABLED",
-            44, 346, ui.palette.muted);
-    } else if (parentCenter.assistanceCheats().empty()) {
-        const char* message = filter == 2
-            ? "NO CHEATS ENABLED" : "NO CHEATS IN THIS FILTER";
-        drawTextAt(r, ui.labelFont, message, 44, 302,
-                   ui.palette.muted);
-    } else {
-        const auto& cheats = parentCenter.assistanceCheats();
-        const int scroll = parentCenter.assistanceScroll();
-        const int end = std::min(static_cast<int>(cheats.size()), scroll + 6);
-        for (int row = scroll; row < end; ++row) {
-            const int y = 258 + (row - scroll) * 55;
-            SDL_Rect box{32, y, 656, 49};
-            const auto fill = row + 1 == parentCenter.assistanceSelection()
-                ? ui.palette.selection : ui.palette.panel;
-            SDL_SetRenderDrawColor(r, fill.r, fill.g, fill.b, 255);
-            drawParentRoundedRect(r, box, 9);
-            const auto& cheat = cheats[static_cast<std::size_t>(row)];
-            drawTextAt(r, ui.labelFont,
-                cheat.enabled ? "[X]" : "[ ]", 48, y + 13,
-                cheat.enabled ? ui.palette.success : ui.palette.muted);
-            drawTextAt(r, ui.footerFont, cheat.description, 108, y + 16,
-                ui.palette.text);
-        }
-    }
-    drawTextAt(r, ui.footerFont,
-        "UP/DOWN SELECT   A TOGGLE   LEFT/RIGHT FILTER   L/R PAGE   B BACK",
-        28, 660, ui.palette.muted);
     drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }

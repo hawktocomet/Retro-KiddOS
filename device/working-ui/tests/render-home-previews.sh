@@ -52,7 +52,6 @@ g++ -std=c++17 -Wall -Wextra -Werror \
     "$REPO_ROOT/device/working-ui/ui/SharedHeader.cpp" \
     "$REPO_ROOT/device/working-ui/ui/ArtworkGrid.cpp" \
     "$REPO_ROOT/device/working-ui/services/GameProgressStore.cpp" \
-    "$REPO_ROOT/device/working-ui/services/GameAssistanceStore.cpp" \
     "$REPO_ROOT/device/working-ui/services/GameVisualStyleStore.cpp" \
     "$REPO_ROOT/device/working-ui/services/GameDisplayProfileStore.cpp" \
     "$REPO_ROOT/device/working-ui/services/MediaDisplayProfileStore.cpp" \

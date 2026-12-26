@@ -70,7 +70,6 @@ set(KIDDOS_SOURCES
     services/TVShowLauncher.cpp
     services/GameLauncher.cpp
     services/GameProgressStore.cpp
-    services/GameAssistanceStore.cpp
     services/GameVisualStyleStore.cpp
     services/GameDisplayProfileStore.cpp
     services/MediaDisplayProfileStore.cpp

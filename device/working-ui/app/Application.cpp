@@ -179,7 +179,6 @@ int Application::run() {
                 destination == ParentSystemVisualStyles ||
                 destination == ParentMediaDisplay || destination == ParentAudio ||
                 destination == ParentGameProgress ||
-                destination == ParentGameAssistance ||
                 destination == ConfirmGameProgressReset ||
                 destination == ParentAppearance || destination == ParentDeviceInfo ||
                 destination == WifiSettings || destination == WifiPassword ||
@@ -436,8 +435,6 @@ int Application::run() {
                     drawParentItemList(ui, parentCenter);
                 else if (screen == ParentGameProgress)
                     drawParentGameProgress(ui, parentCenter);
-                else if (screen == ParentGameAssistance)
-                    drawParentGameAssistance(ui, parentCenter);
                 else if (screen == ConfirmGameProgressReset)
                     drawParentGameProgressResetConfirm(ui, parentCenter);
                 else if (screen == ParentAudio)

@@ -5,7 +5,6 @@
 
 #include "../services/LibraryData.hpp"
 #include "../services/GameProgressStore.hpp"
-#include "../services/GameAssistanceStore.hpp"
 #include "../services/GameVisualStyleStore.hpp"
 #include "../services/GameDisplayProfileStore.hpp"
 #include "../services/MediaDisplayProfileStore.hpp"
@@ -44,8 +43,6 @@ public:
     int librarySelection() const;
     std::string directAssignmentName() const;
     bool togglePlayMode();
-    bool toggleEasyMode();
-    bool easyMode() const;
     std::vector<std::string> systemVisualStyleRows() const;
     bool openGameDisplaySettings();
     void moveGameDisplayPlatform(int delta);
@@ -110,16 +107,6 @@ public:
     KiddosGames::ProgressMode selectedGameProgressMode() const;
     KiddosGames::VisualStyle selectedGameVisualStyle() const;
     const std::string& selectedProgressGameName() const;
-    bool openGameAssistance();
-    void cycleAssistanceFilter(int direction);
-    void moveAssistanceSelection(int delta);
-    bool toggleSelectedAssistance();
-    bool assistanceAvailable() const;
-    bool assistanceGameEnabled() const;
-    KiddosGames::AssistanceFilter assistanceFilter() const;
-    const std::vector<KiddosGames::CheatOption>& assistanceCheats() const;
-    int assistanceSelection() const;
-    int assistanceScroll() const;
 
 private:
     KiddosLibrary::Slots slots_{};
@@ -147,7 +134,6 @@ private:
     int orderScroll_ = 0;
     bool orderMovePending_ = false;
     KiddosGames::ProgressStore progressStore_;
-    KiddosGames::GameAssistanceStore assistanceStore_;
     KiddosGames::GameVisualStyleStore visualStyleStore_;
     KiddosGames::GameDisplayProfileStore gameDisplayProfileStore_;
     KiddosServices::MediaDisplayProfileStore mediaDisplayProfileStore_;
@@ -158,11 +144,6 @@ private:
     KiddosGames::ProgressMode progressMode_ = KiddosGames::ProgressMode::Resume;
     KiddosGames::VisualStyle visualStyle_ =
         KiddosGames::VisualStyle::UseSystemDefault;
-    KiddosGames::AssistanceFilter assistanceFilter_ =
-        KiddosGames::AssistanceFilter::Recommended;
-    std::vector<KiddosGames::CheatOption> assistanceCheats_;
-    int assistanceSelection_ = 0;
-    int assistanceScroll_ = 0;
     bool assistanceAvailable_ = false;
     bool assistanceGameEnabled_ = true;
     int audioMaximum_ = 40;

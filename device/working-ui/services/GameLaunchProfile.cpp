@@ -72,7 +72,6 @@ std::string escapeConfig(const std::string& value) {
 std::string buildRuntimeProfileConfig(
     const std::string& baseProfile,
     const ProgressLaunch& progress,
-    const AssistanceLaunch& assistance,
     const GameDisplayProfile* displayProfile,
     const std::string& coreOptionsPath,
     const std::string& overlayConfigPath,
@@ -178,16 +177,8 @@ std::string buildRuntimeProfileConfig(
         output << "global_core_options = \"true\"\n"
                << "game_specific_options = \"false\"\n";
 
-    if (assistance.compatible) {
-        output << "cheat_database_path = \""
-               << escapeConfig(assistance.databasePath.string()) << "\"\n"
-               << "apply_cheats_after_load = \""
-               << (assistance.applyAfterLoad ? "true" : "false")
-               << "\"\n";
-    } else {
-        output << "cheat_database_path = \"/storage/.config/kiddos/disabled-cheats\"\n"
-               << "apply_cheats_after_load = \"false\"\n";
-    }
+    output << "cheat_database_path = \"/storage/.config/kiddos/disabled-cheats\"\n"
+           << "apply_cheats_after_load = \"false\"\n";
     return output.str();
 }
 

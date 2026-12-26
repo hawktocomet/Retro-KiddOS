@@ -23,7 +23,6 @@ enum class HeaderContext {
     ParentSystemVisualStyles,
     ParentAppearance,
     ParentDeviceInfo,
-    ParentGameAssistance,
     ConfirmReset,
     Navigation,
     Adjust,
@@ -66,7 +65,6 @@ constexpr HeaderHints headerHints(HeaderContext context) {
         case HeaderContext::ParentSystemVisualStyles:
         case HeaderContext::ParentAppearance:
         case HeaderContext::ParentDeviceInfo:
-        case HeaderContext::ParentGameAssistance:
         case HeaderContext::ConfirmReset:
         case HeaderContext::Navigation:
         case HeaderContext::Adjust:

@@ -11,7 +11,6 @@ trap 'rm -rf "$TEMP_DIR"' EXIT
     "$SCRIPT_DIR/parent_center_content_test.cpp" \
     "$SCRIPT_DIR/../app/ParentCenter.cpp" \
     "$SCRIPT_DIR/../services/GameProgressStore.cpp" \
-    "$SCRIPT_DIR/../services/GameAssistanceStore.cpp" \
     "$SCRIPT_DIR/../services/GameVisualStyleStore.cpp" \
     "$SCRIPT_DIR/../services/GameDisplayProfileStore.cpp" \
     "$SCRIPT_DIR/../services/MediaDisplayProfileStore.cpp" \
