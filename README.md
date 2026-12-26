@@ -1,44 +1,39 @@
 # Retro KiddOS
 
-Retro KiddOS is an offline, single-player entertainment frontend for a small
-Linux handheld. It provides game, movie, music, TV, and Parent Center
-workflows. Story and audiobook playback code from the December 12 development
-branch is included in the current source baseline; hardware acceptance remains
-separate from host-side testing.
+Retro KiddOS is an offline, single-player entertainment frontend for the
+FunnyPlaying Retro Pixel Pocket handheld. It provides game, movie, music
+(including story/audiobook playlists), TV show, and PIN-protected Parent Center
+workflows.
 
 ## Current development direction
 
-`main` is the authoritative single-player development baseline. Multiplayer
-has been retired from the active product direction. Its unfinished branches
-and historical records remain preserved for reference.
+`main` is the authoritative single-player development baseline.
 
-The active product boundaries and future backlog are documented in
-[`docs/CURRENT-PRODUCT-DIRECTION-2026-11-30.md`](docs/CURRENT-PRODUCT-DIRECTION-2026-11-30.md),
-[`docs/DEVELOPMENT-ROADMAP-2026-12-13.md`](docs/DEVELOPMENT-ROADMAP-2026-12-13.md).
+The active product scope and future backlog are documented in
+[`docs/CURRENT-PRODUCT-DIRECTION-2026-11-30.md`](docs/CURRENT-PRODUCT-DIRECTION-2026-11-30.md)
+and [`docs/DEVELOPMENT-ROADMAP-2026-12-13.md`](docs/DEVELOPMENT-ROADMAP-2026-12-13.md).
 
 ## Project boundaries
 
 - KiddOS owns the handheld UI, content visibility, navigation, Parent Center,
-  and playback behavior.
-- Media Manager owns content import, organization, and artwork management.
-  Its unfinished development stays in the KiddOS repository and on its own
-  branch until reviewed.
-- Factory tools build and validate content-free outputs from explicitly
-  supplied inputs. Do not include personal content, device identity, or
-  credentials in distributable output.
+  and playback behavior (`device/working-ui/`).
+- The native ARM64 hardware service (`device/hardware-service/`) manages
+  audio routing, volume, backlight brightness, and battery status.
+- Factory tools (`tools/release-image/`) build and validate content-free
+  owned-boot SD card images from explicitly supplied inputs.
 
 ## Host-side checks
 
-The SDL application and its host regression suites are under
-[`device/working-ui/`](device/working-ui/). Run the relevant existing
-`run-*-tests.sh` suites from that directory's `tests/` folder. Shared controls
+The SDL2 application and its host regression suites are under
+[`device/working-ui/`](device/working-ui/). Run the relevant
+`run-*-tests.sh` suites from `device/working-ui/tests/`. Shared controls
 and the hardware service have their own host tests under `device/shared/` and
 `device/hardware-service/`.
 
 The application build instructions and required external toolchain are in
 [`device/working-ui/README.md`](device/working-ui/README.md). This repository
 does not include the external sysroot or a complete firmware image.
-The fresh-clone host commands and gated Green bring-up plan are in
+The fresh-clone host commands and Green bring-up guide are in
 [`docs/GREEN-DEVELOPMENT-GUIDE.md`](docs/GREEN-DEVELOPMENT-GUIDE.md).
 The local active-input and archive storage policy is in
 [`docs/DEVELOPMENT-STORAGE.md`](docs/DEVELOPMENT-STORAGE.md).
