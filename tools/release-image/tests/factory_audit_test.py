@@ -12,9 +12,6 @@ import unittest
 spec = importlib.util.spec_from_file_location("factory_audit", Path(__file__).parents[1] / "factory-audit.py")
 audit = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(audit)
-flash_spec = importlib.util.spec_from_file_location("flash_test_card", Path(__file__).parents[1] / "flash-test-card-linux.py")
-flash = importlib.util.module_from_spec(flash_spec)
-flash_spec.loader.exec_module(flash)
 
 
 class FactoryAuditTests(unittest.TestCase):
