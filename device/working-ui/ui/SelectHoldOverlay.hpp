@@ -69,7 +69,7 @@ inline void drawSelectHoldOverlay(SDL_Renderer* renderer, TTF_Font* font,
 inline bool saveSelectHoldOverlayFrame(
     const std::string& path, const std::string& fontPath,
     SDL_Color panel, SDL_Color accent, SDL_Color text, unsigned percent,
-    const std::string& bezelPath = {}, bool showHoldCard = true) {
+    bool showHoldCard = true) {
     bool initializedTtf = false;
     if (!TTF_WasInit()) {
         if (TTF_Init() != 0) return false;
@@ -90,22 +90,6 @@ inline bool saveSelectHoldOverlayFrame(
         SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
         SDL_RenderClear(renderer);
-        if (!bezelPath.empty()) {
-            SDL_Surface* bezel = IMG_Load(bezelPath.c_str());
-            SDL_Texture* bezelTexture = bezel
-                ? SDL_CreateTextureFromSurface(renderer, bezel) : nullptr;
-            if (bezelTexture) {
-                SDL_SetTextureBlendMode(bezelTexture, SDL_BLENDMODE_BLEND);
-                const SDL_Rect target{0, 0, 720, 720};
-                if (SDL_RenderCopy(renderer, bezelTexture, nullptr,
-                                   &target) != 0)
-                    ok = false;
-                SDL_DestroyTexture(bezelTexture);
-            } else {
-                ok = false;
-            }
-            if (bezel) SDL_FreeSurface(bezel);
-        }
         if (ok) {
             if (showHoldCard)
                 drawSelectHoldOverlay(renderer, font, percent, panel, accent,

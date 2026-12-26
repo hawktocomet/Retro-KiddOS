@@ -26,10 +26,6 @@ struct GameplayViewportResolution {
     // Arcade bezel openings have a fixed viewport ratio while arcade titles
     // can report different native ratios. This pass fits OriginalAspect
     // inside that viewport before the selected screen effect is applied.
-    bool aspectFitShader = false;
-    bool bezelApplied = false;
-    std::string bezelAssetName;
-    std::string bezelSourceAssetName;
 };
 
 // Resolve one display profile for both the RetroArch launch configuration and
@@ -40,7 +36,6 @@ bool resolveGameplayViewport(
     const GameDisplayProfile& profile,
     GameplayViewportResolution& result,
     int canvasWidth = 720,
-    int canvasHeight = 720,
-    std::string_view themeName = "Blue");
+    int canvasHeight = 720);
 
 } // namespace KiddosGames

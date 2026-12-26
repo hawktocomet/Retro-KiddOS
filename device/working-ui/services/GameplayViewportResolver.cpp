@@ -3,16 +3,11 @@
 
 #include "GameplayViewportResolver.hpp"
 
-#include "GameplayBezelCatalog.hpp"
-
 #include <cmath>
 #include <utility>
 
 namespace KiddosGames {
 namespace {
-
-constexpr int kBezelCanvasWidth = 720;
-constexpr int kBezelCanvasHeight = 720;
 
 bool nativeAspect(std::string_view platform, double& aspect) {
     if (platform == "gb" || platform == "gbc") aspect = 10.0 / 9.0;
@@ -43,48 +38,10 @@ GameViewport fitAspect(double aspect, int width, int height) {
 
 bool resolveGameplayViewport(
     std::string_view platform, const GameDisplayProfile& profile,
-    GameplayViewportResolution& result, int canvasWidth, int canvasHeight,
-    std::string_view themeName) {
+    GameplayViewportResolution& result, int canvasWidth, int canvasHeight) {
     if (canvasWidth <= 0 || canvasHeight <= 0) return false;
 
     GameplayViewportResolution resolved;
-    if (profile.bezelEnabled) {
-        const auto* definition = findGameplayBezelForPlatform(
-            platform, false);
-        if (!definition || definition->x < 0 || definition->y < 0 ||
-            definition->width <= 0 || definition->height <= 0 ||
-            definition->x > kBezelCanvasWidth - definition->width ||
-            definition->y > kBezelCanvasHeight - definition->height)
-            return false;
-
-        const double scaleX = static_cast<double>(canvasWidth) /
-                              kBezelCanvasWidth;
-        const double scaleY = static_cast<double>(canvasHeight) /
-                              kBezelCanvasHeight;
-        resolved.viewport = {
-            static_cast<int>(std::lround(definition->x * scaleX)),
-            static_cast<int>(std::lround(definition->y * scaleY)),
-            static_cast<int>(std::lround(definition->width * scaleX)),
-            static_cast<int>(std::lround(definition->height * scaleY))};
-        if (!insideCanvas(resolved.viewport, canvasWidth, canvasHeight))
-            return false;
-        if (platform == "arcade" &&
-            profile.screenScaling == KiddosDisplay::Scaling::Stretch) {
-            // Stretch deliberately fills the manifest opening.
-            resolved.preserveAspectRatio = false;
-        } else {
-            resolved.preserveAspectRatio = true;
-            resolved.aspectFitShader = platform == "arcade";
-        }
-        resolved.bezelApplied = true;
-        resolved.bezelAssetName = std::string(
-            findGameplayBezelAssetForTheme(*definition, themeName));
-        resolved.bezelSourceAssetName = std::string(
-            findGameplayBezelSourceAssetForTheme(*definition, themeName));
-        result = std::move(resolved);
-        return true;
-    }
-
     if (profile.screenScaling == KiddosDisplay::Scaling::Stretch) {
         resolved.viewport = {0, 0, canvasWidth, canvasHeight};
         resolved.preserveAspectRatio = false;
@@ -93,9 +50,6 @@ bool resolveGameplayViewport(
     }
 
     if (platform == "arcade") {
-        // FBNeo reports each game's geometry, including portrait titles, to
-        // RetroArch. A global Arcade ratio would stretch one orientation or
-        // require the removed household-wide orientation selector.
         resolved.viewport = {0, 0, canvasWidth, canvasHeight};
         resolved.preserveAspectRatio = true;
         resolved.coreProvidedAspectRatio = true;

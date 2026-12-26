@@ -23,7 +23,6 @@ import uuid
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-from gameplay_bezels import theme_runtime_filename
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -544,7 +543,6 @@ def create_games_tree(rootfs: Path, storage: Path, games: Path,
         asset_root / "branding/retro-kiddos-emblem.png",
         asset_root / "branding/kiddos-home-badge.png",
         asset_root / "platform-icons/platform-icons.png",
-        asset_root / "bezels/kiddos-minimal-bezel.png",
         asset_root / "tabler-icons/settings.png",
         asset_root / "tabler-icons/lock.png",
         asset_root / "tabler-icons/arrows-move.png",
@@ -557,32 +555,6 @@ def create_games_tree(rootfs: Path, storage: Path, games: Path,
         if source.parent.name == "lucide-icons":
             name = "lucide-icons-LICENSE.txt"
         install(source, assets / name, 0o644)
-    bezel_manifest = json.loads(
-        (ROOT / "design/kiddos-bezels/viewports.json").read_text(
-            encoding="utf-8"))
-    for key, definition in bezel_manifest.items():
-        if not re.fullmatch(r"[a-z0-9-]+", key):
-            raise ValueError(f"invalid gameplay bezel key: {key}")
-        filename = definition.get("png")
-        if not isinstance(filename, str) or Path(filename).name != filename:
-            raise ValueError(f"invalid gameplay bezel PNG filename for {key}")
-        install(ROOT / "design/kiddos-bezels" / filename,
-                assets / f"kiddos-bezel-{key}.png", 0o644)
-        theme_assets = definition.get("theme_assets", {})
-        if not isinstance(theme_assets, dict):
-            raise ValueError(f"invalid theme asset map for bezel {key}")
-        for theme_name, relative_name in theme_assets.items():
-            if (not isinstance(theme_name, str) or
-                    not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", theme_name) or
-                    not isinstance(relative_name, str)):
-                raise ValueError(f"invalid theme asset entry for bezel {key}")
-            relative_path = Path(relative_name)
-            if relative_path.is_absolute() or any(
-                    part in ("", ".", "..") for part in relative_path.parts):
-                raise ValueError(f"unsafe theme asset path for bezel {key}")
-            runtime_filename = theme_runtime_filename(key, theme_name)
-            install(ROOT / "design/kiddos-bezels" / relative_path,
-                    assets / runtime_filename, 0o644)
     install(branding / "kiddos-boot-logo-720.png",
             rootfs / "usr/share/kiddos-release/branding/kiddos-boot-logo-720.png", 0o644)
     install(branding / "kiddos-boot-logo-640x480.png",
@@ -1759,27 +1731,9 @@ def verify_runtime_inventory(games: Path, inventory: dict[str, object]) -> None:
                      ".kiddos-ui-assets/retro-kiddos-emblem.png",
                      ".kiddos-ui-assets/kiddos-home-badge.png",
                      ".kiddos-ui-assets/platform-icons.png",
-                     ".kiddos-ui-assets/kiddos-minimal-bezel.png",
                      ):
         if not (games / relative).is_file():
             raise ValueError(f"mandatory KiddOS UI asset is missing: {relative}")
-    bezel_manifest = json.loads(
-        (ROOT / "design/kiddos-bezels/viewports.json").read_text(
-            encoding="utf-8"))
-    for key in bezel_manifest:
-        definition = bezel_manifest[key]
-        relatives = [f".kiddos-ui-assets/kiddos-bezel-{key}.png"]
-        relatives.extend(
-            f".kiddos-ui-assets/{theme_runtime_filename(key, theme_name)}"
-            for theme_name in definition.get("theme_assets", {})
-        )
-        for relative in relatives:
-            path = games / relative
-            if not path.is_file():
-                raise ValueError(f"mandatory KiddOS gameplay bezel is missing: {relative}")
-            record = records.get(relative)
-            if record is None or sha256(path) != record["sha256"]:
-                raise ValueError(f"runtime checksum mismatch for gameplay bezel: {relative}")
 
 
 def validate_assembled_storage(image: Path, build: Path) -> None:
@@ -2140,7 +2094,7 @@ def write_manifest(out: Path, image: Path, compressed: Path,
 
 def source_snapshot_entries() -> list[Path]:
     roots = (ROOT / "device", ROOT / "firmware/branding",
-             ROOT / "tools/release-image", ROOT / "design/kiddos-bezels")
+             ROOT / "tools/release-image")
     entries: list[Path] = []
     ignored_directories = {".git", "__pycache__", "build"}
     for root in roots:

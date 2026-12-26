@@ -221,11 +221,8 @@ void ParentCenterController::moveGameDisplaySelection(int delta) {
     const bool hasExtendedSetting =
         KiddosGames::GameDisplayProfileStore::supportsGameBoyPalette(
             platform->id);
-    const int last = hasExtendedSetting ? 3 : 2;
-    int next = std::clamp(gameDisplaySettingSelection_ + delta, 0, last);
-    if (gameDisplayProfile_.bezelEnabled && next == 2)
-        next = delta > 0 && last >= 3 ? 3 : 1;
-    gameDisplaySettingSelection_ = next;
+    const int last = hasExtendedSetting ? 2 : 1;
+    gameDisplaySettingSelection_ = std::clamp(gameDisplaySettingSelection_ + delta, 0, last);
 }
 
 bool ParentCenterController::adjustGameDisplaySetting(int direction) {
@@ -235,17 +232,15 @@ bool ParentCenterController::adjustGameDisplaySetting(int direction) {
     const auto step = [direction](int value, int count) {
         return (value + direction + count) % count;
     };
+    next.bezelEnabled = false;
     if (gameDisplaySettingSelection_ == 0) {
-        next.bezelEnabled = !next.bezelEnabled;
-    } else if (gameDisplaySettingSelection_ == 1) {
         next.effect = static_cast<KiddosGames::GameScreenEffect>(step(
             static_cast<int>(next.effect), 5));
-    } else if (gameDisplaySettingSelection_ == 2) {
-        if (next.bezelEnabled) return false;
+    } else if (gameDisplaySettingSelection_ == 1) {
         int value = static_cast<int>(next.screenScaling);
         const int candidate = step(value, 2);
         next.screenScaling = static_cast<KiddosDisplay::Scaling>(candidate);
-    } else if (gameDisplaySettingSelection_ == 3 &&
+    } else if (gameDisplaySettingSelection_ == 2 &&
                KiddosGames::GameDisplayProfileStore::
                    supportsGameBoyPalette(platform->id)) {
         next.gameBoyPalette = static_cast<KiddosGames::GameBoyPalette>(step(

@@ -106,33 +106,13 @@ int main() {
           parent.selectedGameDisplayPlatform()->id == "gb" &&
           parent.selectGameDisplayPlatform() && parent.gameDisplayEditing(),
           "first platform opens its independent profile editor");
-    check(parent.adjustGameDisplaySetting(1) &&
-          parent.gameDisplayProfile().bezelEnabled &&
-          parent.gameDisplayProfile().screenScaling ==
-              KiddosDisplay::Scaling::Stretch,
-          "turning the bezel on preserves the stored Fit/Stretch preference");
-    parent.moveGameDisplaySelection(1);
-    check(parent.gameDisplaySettingSelection() == 1,
-          "bezel profile still allows independent screen-effect selection");
-    parent.moveGameDisplaySelection(1);
-    check(parent.gameDisplaySettingSelection() == 3 &&
-          parent.gameDisplayProfile().screenScaling ==
-              KiddosDisplay::Scaling::Stretch,
-          "bezel disables scaling changes and skips directly to GB palette");
-    check(parent.gameDisplaySettingSelection() == 3 &&
-          parent.adjustGameDisplaySetting(1) &&
-          parent.gameDisplayProfile().gameBoyPalette ==
-              KiddosGames::GameBoyPalette::ClassicGreen,
-          "GB palette choices persist independently of individual game progress");
-    parent.moveGameDisplaySelection(-3);
     check(parent.gameDisplaySettingSelection() == 0 &&
           parent.adjustGameDisplaySetting(1) &&
-          !parent.gameDisplayProfile().bezelEnabled &&
-          parent.gameDisplayProfile().screenScaling ==
-              KiddosDisplay::Scaling::Stretch,
-          "disabling bezel restores the previously saved scaling preference");
-    parent.moveGameDisplaySelection(2);
-    check(parent.gameDisplaySettingSelection() == 2 &&
+          parent.gameDisplayProfile().effect ==
+              KiddosGames::GameScreenEffect::Scanlines,
+          "first row adjusts screen effect independently");
+    parent.moveGameDisplaySelection(1);
+    check(parent.gameDisplaySettingSelection() == 1 &&
           parent.adjustGameDisplaySetting(1) &&
           parent.gameDisplayProfile().screenScaling ==
               KiddosDisplay::Scaling::Fit &&
@@ -144,25 +124,12 @@ int main() {
           parent.gameDisplayProfile().screenScaling ==
               KiddosDisplay::Scaling::Fit,
           "Fit remains the migrated replacement for integer scaling");
-    parent.moveGameDisplaySelection(-2);
-    check(parent.gameDisplaySettingSelection() == 0 &&
+    parent.moveGameDisplaySelection(1);
+    check(parent.gameDisplaySettingSelection() == 2 &&
           parent.adjustGameDisplaySetting(1) &&
-          parent.gameDisplayProfile().bezelEnabled &&
-          parent.gameDisplayProfile().screenScaling ==
-              KiddosDisplay::Scaling::Fit,
-          "enabling bezel preserves the selected Fit preference");
-    parent.moveGameDisplaySelection(2);
-    check(parent.gameDisplaySettingSelection() == 3 &&
-          parent.gameDisplayProfile().screenScaling ==
-              KiddosDisplay::Scaling::Fit,
-          "bezel disables scaling edits without changing the saved preference");
-    parent.moveGameDisplaySelection(-3);
-    check(parent.gameDisplaySettingSelection() == 0 &&
-          parent.adjustGameDisplaySetting(1) &&
-          !parent.gameDisplayProfile().bezelEnabled &&
-          parent.gameDisplayProfile().screenScaling ==
-              KiddosDisplay::Scaling::Fit,
-          "disabling bezel restores the saved Fit preference");
+          parent.gameDisplayProfile().gameBoyPalette ==
+              KiddosGames::GameBoyPalette::ClassicGreen,
+          "GB palette choices persist independently of individual game progress");
     check(parent.backGameDisplayLevel() && !parent.gameDisplayEditing() &&
           !parent.backGameDisplayLevel(),
           "B returns from profile editing to platforms, then to the Games menu");
@@ -195,33 +162,23 @@ int main() {
           parent.selectGameDisplayPlatform(),
           "Arcade profile remains sourced from the supported platform registry");
     parent.moveGameDisplaySelection(1);
+    check(parent.gameDisplaySettingSelection() == 1,
+          "Arcade scaling is immediately available on row 1");
     parent.moveGameDisplaySelection(1);
-    check(parent.gameDisplaySettingSelection() == 2,
-          "Arcade scaling is initially available before bezel mode");
-    parent.moveGameDisplaySelection(1);
-    check(parent.gameDisplaySettingSelection() == 2,
-          "Arcade has no fourth orientation setting");
+    check(parent.gameDisplaySettingSelection() == 1,
+          "Arcade has no third GB palette setting");
     check(parent.adjustGameDisplaySetting(1) &&
           parent.gameDisplayProfile().screenScaling ==
               KiddosDisplay::Scaling::Fit,
-          "Arcade retains Fit as its saved scaling preference");
-    parent.moveGameDisplaySelection(-2);
-    check(parent.gameDisplaySettingSelection() == 0 &&
-          parent.adjustGameDisplaySetting(1),
-          "Arcade bezel can be enabled without changing saved scaling");
-    parent.moveGameDisplaySelection(1);
-    parent.moveGameDisplaySelection(1);
-    check(parent.gameDisplaySettingSelection() == 1,
-          "bezel mode skips scaling and exposes no orientation selector");
+          "Arcade saves Fit as its scaling preference");
     check(parent.backGameDisplayLevel() &&
           parent.openGameDisplaySettings(),
           "Arcade display settings remain saved after leaving the editor");
     parent.moveGameDisplayPlatform(8);
     check(parent.selectGameDisplayPlatform() &&
-          parent.gameDisplayProfile().bezelEnabled &&
           parent.gameDisplayProfile().screenScaling ==
               KiddosDisplay::Scaling::Fit,
-          "reopening Arcade restores its bezel and saved Fit preference");
+          "reopening Arcade restores its saved Fit preference");
 
     fs::remove_all(root);
     return failures == 0 ? 0 : 1;
