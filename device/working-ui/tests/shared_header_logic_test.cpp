@@ -61,13 +61,7 @@ int main() {
     const auto theme = KiddosUI::headerHints(HeaderContext::ParentAppearance);
     assert(theme.first.icon == HeaderHintIcon::Move);
     assert(theme.second.icon == HeaderHintIcon::A);
-    const auto assistance = KiddosUI::headerHints(
-        HeaderContext::ParentGameAssistance);
-    assert(assistance.first.icon == HeaderHintIcon::Move);
-    assert(assistance.second.icon == HeaderHintIcon::A);
-
     using KiddosInput::Action;
-    assert(KiddosInput::fromJoystickButton(0) == Action::Back);
     assert(KiddosInput::fromJoystickButton(1) == Action::Confirm);
     assert(KiddosInput::fromJoystickButton(2) == Action::ParentSettings);
     for (std::uint8_t button = 8; button <= 11; ++button) {

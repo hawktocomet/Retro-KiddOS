@@ -87,10 +87,10 @@ int main() {
           "Choose and Play exposes one Arrange action for the complete collection");
 
     parent.openCategory(Category::Games);
-    check(parent.categoryMenuRowCount() == 5,
-          "Games additionally exposes game settings, Easy Mode, and visual profiles");
+    check(parent.categoryMenuRowCount() == 4,
+          "Games additionally exposes game settings and visual profiles");
     parent.moveLibrary(99);
-    check(parent.librarySelection() == 4,
+    check(parent.librarySelection() == 3,
           "Games category menu clamps to its last visible action");
     parent.moveLibrary(-99);
     check(parent.librarySelection() == 0,

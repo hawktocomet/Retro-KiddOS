@@ -52,9 +52,6 @@ NavigationCommand NavigationController::handleAction(KiddosInput::Action action)
                 }
                 if (!changed && context_.musicPlayback.currentTrackIndex() >= 0)
                     SDL_Delay(1200);
-            } else if (context_.navigation.current() ==
-                       Screen::ParentGameAssistance) {
-                context_.parentCenter.moveAssistanceSelection(-6);
             } else pageCollection(-1);
             break;
         case KiddosInput::Action::NextSection:
@@ -77,9 +74,6 @@ NavigationCommand NavigationController::handleAction(KiddosInput::Action action)
                 }
                 if (!changed && context_.musicPlayback.currentTrackIndex() >= 0)
                     SDL_Delay(1200);
-            } else if (context_.navigation.current() ==
-                       Screen::ParentGameAssistance) {
-                context_.parentCenter.moveAssistanceSelection(6);
             } else pageCollection(1);
             break;
         case KiddosInput::Action::Back: handleBack(); break;
@@ -140,8 +134,6 @@ void NavigationController::handleBack() {
             screen = Screen::ParentLibrary;
     } else if (screen == Screen::ParentGameProgress) {
         screen = Screen::ParentItemList;
-    } else if (screen == Screen::ParentGameAssistance) {
-        screen = Screen::ParentGameProgress;
     } else if (screen == Screen::ConfirmGameProgressReset) {
         screen = Screen::ParentGameProgress;
     } else if (screen == Screen::ParentSlots) {
@@ -384,15 +376,6 @@ NavigationCommand NavigationController::handleConfirm() {
                 if (context_.parentCenter.openGameList())
                     screen = Screen::ParentItemList;
             } else if (selection == 3) {
-                if (context_.parentCenter.toggleEasyMode()) {
-                    ui.hardwareNotice = context_.parentCenter.easyMode()
-                        ? "MASTER EASY MODE ON"
-                        : "MASTER EASY MODE OFF - PICKS RETAINED";
-                } else {
-                    ui.hardwareNotice = "EASY MODE SETTING FAILED";
-                }
-                ui.hardwareNoticeUntil = SDL_GetTicks() + 1700;
-            } else if (selection == 4) {
                 if (context_.parentCenter.openGameDisplaySettings())
                     screen = Screen::ParentSystemVisualStyles;
             }
@@ -440,20 +423,12 @@ NavigationCommand NavigationController::handleConfirm() {
     } else if (screen == Screen::ParentGameProgress) {
         if (context_.parentCenter.gameProgressSelection() == 2) {
             screen = Screen::ConfirmGameProgressReset;
-        } else if (context_.parentCenter.gameProgressSelection() == 3) {
-            if (context_.parentCenter.openGameAssistance())
-                screen = Screen::ParentGameAssistance;
         } else if (context_.parentCenter.applyGameProgressSelection()) {
             ui.hardwareNotice = "GAME SETTING SAVED FOR NEXT LAUNCH";
             ui.hardwareNoticeUntil = SDL_GetTicks() + 1500;
         } else {
             ui.hardwareNotice = "GAME SETTING COULD NOT BE SAVED";
             ui.hardwareNoticeUntil = SDL_GetTicks() + 1800;
-        }
-    } else if (screen == Screen::ParentGameAssistance) {
-        if (!context_.parentCenter.toggleSelectedAssistance()) {
-            ui.hardwareNotice = "GAME ASSISTANCE SETTING FAILED";
-            ui.hardwareNoticeUntil = SDL_GetTicks() + 1700;
         }
     } else if (screen == Screen::ConfirmGameProgressReset) {
         const auto result = context_.parentCenter.resetSelectedResumePoint();
@@ -530,8 +505,6 @@ void NavigationController::handleUp() {
         context_.parentCenter.moveItemList(-1);
     } else if (screen == Screen::ParentGameProgress) {
         context_.parentCenter.moveGameProgressSelection(-1);
-    } else if (screen == Screen::ParentGameAssistance) {
-        context_.parentCenter.moveAssistanceSelection(-1);
     } else if (screen == Screen::ParentSystemVisualStyles) {
         if (context_.parentCenter.gameDisplayEditing())
             context_.parentCenter.moveGameDisplaySelection(-1);
@@ -581,8 +554,6 @@ void NavigationController::handleDown() {
         context_.parentCenter.moveItemList(1);
     } else if (screen == Screen::ParentGameProgress) {
         context_.parentCenter.moveGameProgressSelection(1);
-    } else if (screen == Screen::ParentGameAssistance) {
-        context_.parentCenter.moveAssistanceSelection(1);
     } else if (screen == Screen::ParentSystemVisualStyles) {
         if (context_.parentCenter.gameDisplayEditing())
             context_.parentCenter.moveGameDisplaySelection(1);
@@ -628,8 +599,6 @@ void NavigationController::handleLeft() {
             context_.parentCenter.adjustAudioMaximum(-1);
         else
             context_.parentCenter.adjustBrightnessMaximum(-1);
-    } else if (screen == Screen::ParentGameAssistance) {
-        context_.parentCenter.cycleAssistanceFilter(-1);
     } else if (screen == Screen::ParentMediaDisplay) {
         if (!context_.parentCenter.adjustMediaDisplayScaling(-1)) {
             ui.hardwareNotice = "PLAYBACK SCALING SAVE FAILED";
@@ -672,8 +641,6 @@ void NavigationController::handleRight() {
             context_.parentCenter.adjustAudioMaximum(1);
         else
             context_.parentCenter.adjustBrightnessMaximum(1);
-    } else if (screen == Screen::ParentGameAssistance) {
-        context_.parentCenter.cycleAssistanceFilter(1);
     } else if (screen == Screen::ParentMediaDisplay) {
         if (!context_.parentCenter.adjustMediaDisplayScaling(1)) {
             ui.hardwareNotice = "PLAYBACK SCALING SAVE FAILED";

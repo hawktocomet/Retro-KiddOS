@@ -59,7 +59,6 @@ build_kiddos() {
         "$SCRIPT_DIR/services/StoryProgressStore.cpp"
         "$SCRIPT_DIR/services/GameLauncher.cpp"
         "$SCRIPT_DIR/services/GameProgressStore.cpp"
-        "$SCRIPT_DIR/services/GameAssistanceStore.cpp"
         "$SCRIPT_DIR/services/GameVisualStyleStore.cpp"
         "$SCRIPT_DIR/services/GameDisplayProfileStore.cpp"
         "$SCRIPT_DIR/services/MediaDisplayProfileStore.cpp"

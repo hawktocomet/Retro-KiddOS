@@ -63,14 +63,6 @@ early_unit_hash="$(sha256sum "$source_dir/../../firmware/boot/kiddos-early.servi
         "asset_circle-letter-a_png:$source_dir/assets/tabler-icons/circle-letter-a.png" \
         "asset_LICENSE:$source_dir/assets/tabler-icons/LICENSE" \
         "asset_lucide-icons-LICENSE_txt:$source_dir/assets/lucide-icons/LICENSE" \
-        "cheat_0:$source_dir/cheat-data/Nintendo - Game Boy/Captain America and the Avengers (USA).cht" \
-        "cheat_1:$source_dir/cheat-data/Nintendo - Game Boy/Choplifter II - Rescue _ Survive (USA).cht" \
-        "cheat_2:$source_dir/cheat-data/Nintendo - Game Boy/Kirby's Dream Land (USA, Europe).cht" \
-        "cheat_3:$source_dir/cheat-data/Nintendo - Game Boy/Teenage Mutant Ninja Turtles - Fall of the Foot Clan (USA).cht" \
-        "cheat_4:$source_dir/cheat-data/Nintendo - Game Boy Color/Game _ Watch Gallery 3 (USA, Europe) (SGB Enhanced) (GB Compatible).cht" \
-        "cheat_5:$source_dir/cheat-data/Nintendo - Game Boy Color/Microsoft - The 6 in 1 Puzzle Collection Entertainment Pack (USA).cht" \
-        "cheat_notice:$source_dir/cheat-data/NOTICE.md" \
-        "cheat_license:$source_dir/cheat-data/LICENSE"; do
         id="${pair%%:*}"
         path="${pair#*:}"
         printf '%s %s\n' "$id" "$(sha256sum "$path" | cut -d ' ' -f 1)"

@@ -526,7 +526,6 @@ def create_games_tree(rootfs: Path, storage: Path, games: Path,
         parents=True, exist_ok=True
     )
     (storage / "roms").mkdir(parents=True, exist_ok=True)
-    (runtime / "cheat-data").mkdir(parents=True, exist_ok=True)
     (runtime / "cores").mkdir(parents=True, exist_ok=True)
     assets.mkdir(parents=True, exist_ok=True)
     for name in ("kiddos-ui", "retropixel-server"):
@@ -535,13 +534,6 @@ def create_games_tree(rootfs: Path, storage: Path, games: Path,
     install(ROOT / "device/working-ui/wifi_helper.py", runtime / "wifi_helper.py", 0o755)
     install(rootfs / "usr/lib/libretro/gambatte_libretro.so",
             runtime / "cores/gambatte_libretro.so", 0o644)
-    for source in sorted((ROOT / "device/working-ui/cheat-data").rglob("*")):
-        relative = source.relative_to(ROOT / "device/working-ui/cheat-data")
-        target = runtime / "cheat-data" / relative
-        if source.is_dir():
-            target.mkdir(parents=True, exist_ok=True)
-        else:
-            install(source, target, 0o644)
 
     asset_root = ROOT / "device/working-ui/assets"
     asset_files = (
@@ -1788,41 +1780,6 @@ def verify_runtime_inventory(games: Path, inventory: dict[str, object]) -> None:
             record = records.get(relative)
             if record is None or sha256(path) != record["sha256"]:
                 raise ValueError(f"runtime checksum mismatch for gameplay bezel: {relative}")
-    if not (games / ".kiddos/cheat-data/LICENSE").is_file():
-        raise ValueError("mandatory emulator cheat-data license is missing")
-    trust_header = ROOT / "device/working-ui/services/GameAssistanceCatalogTrust.hpp"
-    trust_text = trust_header.read_text(encoding="utf-8")
-    match = re.search(
-        r'kCatalogDirectory\[\]\s*=\s*"(catalogs/[0-9a-f]{64})";',
-        trust_text,
-    )
-    if match is None:
-        raise ValueError("compiled Game Assistance catalog trust path is invalid")
-    catalog_relative = Path(".kiddos/cheat-data") / match.group(1)
-    catalog_bundle = games / catalog_relative
-    validator = ROOT / "tools/game-assistance/validate-cheat-catalog.py"
-    run([sys.executable, validator, catalog_bundle,
-         "--trust-header", trust_header])
-    catalog_path = catalog_bundle / "catalog.tsv"
-    catalog_text = catalog_path.read_text(encoding="utf-8")
-    if not any(
-            line.split("\t")[:6] == [
-                "gb", "11c49d405eef2174d9c14682204bb458", "131072",
-                "569881bea21cf5fd542ff3dfc40e1626c6748ceb",
-                "gambatte_libretro.so", "Gambatte",
-            ] for line in catalog_text.splitlines()
-            if line and not line.startswith(("#", "KIDDOS_")) and "=" not in line):
-        raise ValueError("Bubble Bobble exact GB metadata is missing from the cheat catalog")
-    for name in ("catalog.tsv", "cheats.bin", "catalog.sha256",
-                 "cheats.sha256", "LICENSE", "NOTICE.md"):
-        relative = (catalog_relative / name).as_posix()
-        record = records.get(relative)
-        path = games / relative
-        if record is None or not path.is_file() or sha256(path) != record["sha256"]:
-            raise ValueError(f"runtime inventory is missing or mis-hashes cheat catalog file: {relative}")
-    if not (games / ".kiddos/cheat-data/Nintendo - Game Boy/"
-            "Bubble Bobble (USA, Europe).cht").is_file():
-        raise ValueError("Bubble Bobble assistance data is missing from runtime payload")
 
 
 def validate_assembled_storage(image: Path, build: Path) -> None:

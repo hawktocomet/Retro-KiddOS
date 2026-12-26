@@ -189,8 +189,6 @@ void drawParentSlots(UI& ui, const ParentCenterController& parentCenter);
 void drawParentLibrary(UI& ui, const ParentCenterController& parentCenter);
 void drawParentGameProgress(UI& ui,
                             const ParentCenterController& parentCenter);
-void drawParentGameAssistance(
-    UI& ui, const ParentCenterController& parentCenter);
 void drawParentGameProgressResetConfirm(
     UI& ui, const ParentCenterController& parentCenter);
 void drawWifiSettings(UI& ui);

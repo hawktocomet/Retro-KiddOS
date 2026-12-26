@@ -5,7 +5,6 @@
 #include "GamePlatform.hpp"
 #include "GameProgressStore.hpp"
 #include "GameProgressTrace.hpp"
-#include "GameAssistanceStore.hpp"
 #include "GameDisplayProfileStore.hpp"
 #include "GameLaunchProfile.hpp"
 #include "ArcadeAspectFitShader.hpp"
@@ -301,7 +300,6 @@ std::string buildSelectHoldOverlayConfig(
 
 bool createRuntimeProfile(const std::string& baseProfile,
                           const KiddosGames::ProgressLaunch& progress,
-                          const KiddosGames::AssistanceLaunch& assistance,
                           const KiddosGames::GameDisplayProfile& display,
                           const std::string& platform,
                           const KiddosThemePalette& theme,
@@ -436,7 +434,7 @@ bool createRuntimeProfile(const std::string& baseProfile,
     }
 
     const std::string config = KiddosGames::buildRuntimeProfileConfig(
-        profile, progress, assistance, &effectiveDisplay, coreOptionsPath,
+        profile, progress, &effectiveDisplay, coreOptionsPath,
         overlayConfigPath, joypadAutoconfigDir, &viewport);
     if (!writeTemporaryFile(path, config)) {
         return false;
@@ -524,13 +522,6 @@ bool launchGame(const Game& game,
             game.name.c_str());
     }
 
-    KiddosGames::GameAssistanceStore assistanceStore;
-    const auto assistance = assistanceStore.prepareLaunch(game.rom, core);
-    if (assistance.applyAfterLoad) {
-        std::printf("KiddOS: preparing selected game assistance for launch\n");
-        std::fflush(stdout);
-    }
-
     KiddosGames::GameDisplayProfileStore displayStore;
     KiddosGames::GameDisplayProfile display =
         KiddosGames::GameDisplayProfileStore::defaultsFor(game.platform);
@@ -562,7 +553,7 @@ bool launchGame(const Game& game,
     std::string overlayAssetsDirectory;
     std::string joypadAutoconfigDir;
     bool selectHoldOverlayReady = false;
-    if (!createRuntimeProfile(profile, progress, assistance, display,
+    if (!createRuntimeProfile(profile, progress, display,
                               game.platform, theme, runtimeProfile,
                               coreOptionsPath, overlayConfigPath,
                               overlayAssetsDirectory, joypadAutoconfigDir,

@@ -28,7 +28,6 @@ enum Screen {
     ParentAppearance,
     ParentDeviceInfo,
     ParentGameProgress,
-    ParentGameAssistance,
     ConfirmGameProgressReset,
     WifiSettings,
     WifiPassword,

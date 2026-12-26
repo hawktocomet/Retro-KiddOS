@@ -25,8 +25,6 @@ ParentCenterController::ParentCenterController(
       coreRoots_(std::move(coreRoots)),
       progressStore_(configRoot_ / "game-progress", romRoot_,
           "/storage/.config/retroarch/retroarch.cfg", "/usr/lib/libretro"),
-      assistanceStore_(configRoot_ / "game-assistance",
-          romRoot_ / ".kiddos/cheat-data", romRoot_),
       visualStyleStore_(configRoot_ / "game-visual-styles.conf"),
       gameDisplayProfileStore_(configRoot_ / "game-display-profiles.conf"),
       mediaDisplayProfileStore_(configRoot_ / "media-display-profiles.conf") {
@@ -132,7 +130,7 @@ void ParentCenterController::moveSlot(int rowDelta, int columnDelta) {
 int ParentCenterController::slotSelection() const { return slotSelection_; }
 
 int ParentCenterController::categoryMenuRowCount() const {
-    if (category_ == KiddosLibrary::Category::Games) return 5;
+    if (category_ == KiddosLibrary::Category::Games) return 4;
     if (category_ == KiddosLibrary::Category::Movies ||
         category_ == KiddosLibrary::Category::TVShows)
         return 3;
@@ -172,14 +170,6 @@ bool ParentCenterController::togglePlayMode() {
     }
     librarySelection_ = 0;
     return true;
-}
-
-bool ParentCenterController::toggleEasyMode() {
-    return assistanceStore_.toggleEasyMode();
-}
-
-bool ParentCenterController::easyMode() const {
-    return assistanceStore_.easyMode();
 }
 
 std::vector<std::string> ParentCenterController::systemVisualStyleRows() const {
@@ -610,12 +600,12 @@ bool ParentCenterController::setThemeIndex(int themeIndex) {
 }
 
 void ParentCenterController::moveGameProgressSelection(int delta) {
-    progressSelection_ = std::clamp(progressSelection_ + delta, 0, 4);
+    progressSelection_ = std::clamp(progressSelection_ + delta, 0, 3);
 }
 
 bool ParentCenterController::applyGameProgressSelection() {
     if (progressGamePath_.empty()) return false;
-    if (progressSelection_ == 4) {
+    if (progressSelection_ == 3) {
         const auto next = visualStyle_ ==
                 KiddosGames::VisualStyle::UseSystemDefault
             ? KiddosGames::VisualStyle::Original
@@ -669,91 +659,6 @@ ParentCenterController::selectedGameVisualStyle() const {
 const std::string& ParentCenterController::selectedProgressGameName() const {
     return progressGameName_;
 }
-
-bool ParentCenterController::openGameAssistance() {
-    if (progressGamePath_.empty()) return false;
-    KiddosGames::AssistanceGame game;
-    assistanceAvailable_ = assistanceStore_.gameForRom(progressGamePath_, game);
-    assistanceGameEnabled_ = assistanceAvailable_ ? game.enabled : true;
-    assistanceFilter_ = KiddosGames::AssistanceFilter::Recommended;
-    assistanceCheats_ = assistanceStore_.cheatsForRom(
-        progressGamePath_, assistanceFilter_);
-    if (assistanceCheats_.empty() && assistanceAvailable_) {
-        assistanceFilter_ = KiddosGames::AssistanceFilter::All;
-        assistanceCheats_ = assistanceStore_.cheatsForRom(
-            progressGamePath_, assistanceFilter_);
-    }
-    assistanceSelection_ = 0;
-    assistanceScroll_ = 0;
-    return true;
-}
-
-void ParentCenterController::cycleAssistanceFilter(int direction) {
-    if (direction == 0) return;
-    constexpr int count = 3;
-    int filter = static_cast<int>(assistanceFilter_);
-    filter = (filter + (direction > 0 ? 1 : count - 1)) % count;
-    assistanceFilter_ = static_cast<KiddosGames::AssistanceFilter>(filter);
-    assistanceCheats_ = assistanceStore_.cheatsForRom(
-        progressGamePath_, assistanceFilter_);
-    assistanceSelection_ = std::clamp(assistanceSelection_, 0,
-        static_cast<int>(assistanceCheats_.size()));
-    assistanceScroll_ = std::min(assistanceScroll_,
-        std::max(0, static_cast<int>(assistanceCheats_.size()) - 6));
-}
-
-void ParentCenterController::moveAssistanceSelection(int delta) {
-    assistanceSelection_ = std::clamp(
-        assistanceSelection_ + delta, 0,
-        static_cast<int>(assistanceCheats_.size()));
-    if (assistanceSelection_ == 0) {
-        assistanceScroll_ = 0;
-        return;
-    }
-    const int cheatSelection = assistanceSelection_ - 1;
-    if (cheatSelection < assistanceScroll_)
-        assistanceScroll_ = cheatSelection;
-    if (cheatSelection >= assistanceScroll_ + 6)
-        assistanceScroll_ = cheatSelection - 5;
-}
-
-bool ParentCenterController::toggleSelectedAssistance() {
-    if (progressGamePath_.empty() || !assistanceAvailable_) return false;
-    if (assistanceSelection_ == 0) {
-        if (!assistanceStore_.toggleGameEnabled(progressGamePath_)) return false;
-        assistanceGameEnabled_ = !assistanceGameEnabled_;
-        return true;
-    }
-    const int cheatSelection = assistanceSelection_ - 1;
-    if (cheatSelection < 0 ||
-        static_cast<std::size_t>(cheatSelection) >= assistanceCheats_.size())
-        return false;
-    const std::string id = assistanceCheats_[
-        static_cast<std::size_t>(cheatSelection)].id;
-    if (!assistanceStore_.toggleCheat(progressGamePath_, id)) return false;
-    assistanceCheats_ = assistanceStore_.cheatsForRom(
-        progressGamePath_, assistanceFilter_);
-    assistanceSelection_ = std::clamp(assistanceSelection_, 0,
-        static_cast<int>(assistanceCheats_.size()));
-    assistanceScroll_ = std::min(assistanceScroll_,
-        std::max(0, static_cast<int>(assistanceCheats_.size()) - 6));
-    return true;
-}
-
-bool ParentCenterController::assistanceAvailable() const {
-    return assistanceAvailable_;
-}
-bool ParentCenterController::assistanceGameEnabled() const {
-    return assistanceGameEnabled_;
-}
-KiddosGames::AssistanceFilter
-ParentCenterController::assistanceFilter() const { return assistanceFilter_; }
-const std::vector<KiddosGames::CheatOption>&
-ParentCenterController::assistanceCheats() const { return assistanceCheats_; }
-int ParentCenterController::assistanceSelection() const {
-    return assistanceSelection_;
-}
-int ParentCenterController::assistanceScroll() const { return assistanceScroll_; }
 
 bool ParentCenterController::persistSlots() {
     return ready_ && KiddosLibrary::saveSlots(slotsPath_, slots_);

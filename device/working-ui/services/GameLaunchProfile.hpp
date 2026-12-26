@@ -2,7 +2,6 @@
 // Copyright (C) 2026 hawktocomet
 #pragma once
 
-#include "GameAssistanceStore.hpp"
 #include "GameDisplayProfileStore.hpp"
 #include "GameProgressStore.hpp"
 #include "GameplayViewportResolver.hpp"
@@ -16,7 +15,6 @@ namespace KiddosGames {
 std::string buildRuntimeProfileConfig(
     const std::string& baseProfile,
     const ProgressLaunch& progress,
-    const AssistanceLaunch& assistance,
     const GameDisplayProfile* displayProfile = nullptr,
     const std::string& coreOptionsPath = {},
     const std::string& overlayConfigPath = {},
