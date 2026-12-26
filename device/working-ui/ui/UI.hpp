@@ -30,8 +30,6 @@ struct UI {
     SDL_Texture* homeIcons[4] = {};
     SDL_Texture* platformIcons = nullptr;
     SDL_Texture* homeBrandingBadge = nullptr;
-    SDL_Texture* gameDisplayBezelPreview = nullptr;
-    std::string gameDisplayBezelPreviewPath;
     SDL_Surface* homeBrandingBadgeSource = nullptr;
     SDL_Texture* homeSelectionFrame = nullptr;
     SDL_Texture* controllerMoveIcon = nullptr;

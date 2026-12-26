@@ -63,7 +63,6 @@ build_kiddos() {
         "$SCRIPT_DIR/services/GameDisplayProfileStore.cpp"
         "$SCRIPT_DIR/services/MediaDisplayProfileStore.cpp"
         "$SCRIPT_DIR/services/GameplayViewportResolver.cpp"
-        "$SCRIPT_DIR/services/ArcadeAspectFitShader.cpp"
         "$SCRIPT_DIR/services/GameLaunchProfile.cpp"
         "$SCRIPT_DIR/services/BatteryService.cpp"
         "$SCRIPT_DIR/services/DeviceInfoService.cpp"
@@ -72,8 +71,6 @@ build_kiddos() {
     )
     BUILD="$WORKSPACE/build/arm64"
     GENERATED="$BUILD/generated"
-    BEZEL_MANIFEST="$PROJECT_ROOT/design/kiddos-bezels/viewports.json"
-    BEZEL_GENERATOR="$PROJECT_ROOT/tools/release-image/generate-gameplay-bezel-catalog.py"
     SDL="$WORKSPACE/build/deps/SDL2-2.30.3"
     CONFIG="$BUILD/sdl2-config/include-config-release/SDL2"
     SYS="$WORKSPACE/build/device-sysroot/usr/lib"
@@ -107,12 +104,6 @@ build_kiddos() {
 
     if ! mkdir -p "$BUILD" "$GENERATED"; then
         echo "ERROR: Cannot create build directory."
-        return 1
-    fi
-
-    if ! python3 "$BEZEL_GENERATOR" --manifest "$BEZEL_MANIFEST" \
-        --output "$GENERATED/GameplayBezelCatalog.hpp" --all; then
-        echo "ERROR: Could not generate gameplay bezel catalog from viewports.json."
         return 1
     fi
 

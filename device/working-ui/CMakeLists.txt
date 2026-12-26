@@ -74,7 +74,6 @@ set(KIDDOS_SOURCES
     services/GameDisplayProfileStore.cpp
     services/MediaDisplayProfileStore.cpp
     services/GameplayViewportResolver.cpp
-    services/ArcadeAspectFitShader.cpp
     services/GameLaunchProfile.cpp
     services/BatteryService.cpp
     services/DeviceInfoService.cpp
@@ -87,7 +86,6 @@ add_executable(kiddos-ui ${KIDDOS_SOURCES})
 target_compile_definitions(kiddos-ui PRIVATE KIDDOS_VERSION="${PROJECT_VERSION}")
 
 target_include_directories(kiddos-ui PRIVATE
-    "${GENERATED_INCLUDE_DIR}"
     ${SDL2_INCLUDE_DIRS}
     ${SDL2_IMAGE_INCLUDE_DIRS}
     ${SDL2_TTF_INCLUDE_DIRS}

@@ -122,7 +122,7 @@ bool loadProfiles(const std::filesystem::path& path, Profiles& output) {
             ok = false;
             break;
         }
-        profile.bezelEnabled = bezel == "on";
+        profile.bezelEnabled = false;
         const auto known = std::find_if(
             GameDisplayProfileStore::platforms().begin(),
             GameDisplayProfileStore::platforms().end(),

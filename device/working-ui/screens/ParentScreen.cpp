@@ -518,11 +518,9 @@ void drawParentSystemVisualStyles(
         const char* paletteLabels[] = {
             "GBC Colorized", "Classic Green", "Grayscale"
         };
-        std::array<std::string, 4> values = {
-            profile.bezelEnabled ? "On" : "Off",
+        std::array<std::string, 3> values = {
             effectLabels[static_cast<int>(profile.effect)],
-            profile.bezelEnabled ? "Fixed by bezel"
-                : scalingLabels[static_cast<int>(profile.screenScaling)],
+            scalingLabels[static_cast<int>(profile.screenScaling)],
             KiddosGames::GameDisplayProfileStore::supportsGameBoyPalette(
                 platform->id)
                 ? paletteLabels[static_cast<int>(profile.gameBoyPalette)]
@@ -531,9 +529,9 @@ void drawParentSystemVisualStyles(
         const bool supportsPalette =
             KiddosGames::GameDisplayProfileStore::supportsGameBoyPalette(
                 platform->id);
-        const int rowCount = supportsPalette ? 4 : 3;
+        const int rowCount = supportsPalette ? 3 : 2;
         const char* labels[] = {
-            "BEZEL", "SCREEN EFFECT", "SCREEN SCALING",
+            "SCREEN EFFECT", "SCREEN SCALING",
             "GAME BOY PALETTE"
         };
         for (int row = 0; row < rowCount; ++row) {
@@ -547,11 +545,6 @@ void drawParentSystemVisualStyles(
                        ui.palette.muted);
             drawTextAt(r, ui.labelFont, values[static_cast<std::size_t>(row)],
                        52, y + 33, ui.palette.text);
-            if (row == 2 && profile.bezelEnabled)
-                drawTextAt(r, ui.footerFont,
-                    std::string("Saved: ") +
-                        scalingLabels[static_cast<int>(profile.screenScaling)],
-                    52, y + 54, ui.palette.muted);
         }
 
         const SDL_Rect card{382, 168, 306, 322};
@@ -569,7 +562,7 @@ void drawParentSystemVisualStyles(
         const bool previewViewportValid =
             KiddosGames::resolveGameplayViewport(
                 platform->id, profile, previewResolution,
-                displayArea.w, displayArea.h, ui.palette.name);
+                displayArea.w, displayArea.h);
         const SDL_Rect viewport = previewViewportValid
             ? SDL_Rect{displayArea.x + previewResolution.viewport.x,
                        displayArea.y + previewResolution.viewport.y,
@@ -580,19 +573,6 @@ void drawParentSystemVisualStyles(
             drawTextAt(r, ui.footerFont, "VIEWPORT UNAVAILABLE",
                 430, 338, ui.palette.warning);
         SDL_Rect gameplayPreviewViewport = viewport;
-        const bool portraitArcadeFit =
-            platform->id == "arcade" && profile.bezelEnabled &&
-            profile.screenScaling == KiddosDisplay::Scaling::Fit;
-        if (portraitArcadeFit) {
-            const auto portrait = KiddosDisplay::resolveScaling(
-                KiddosDisplay::Scaling::Fit, 3.0 / 4.0,
-                viewport.w, viewport.h);
-            gameplayPreviewViewport = {
-                viewport.x + portrait.x, viewport.y + portrait.y,
-                portrait.width, portrait.height};
-            SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
-            SDL_RenderFillRect(r, &viewport);
-        }
         SDL_Color sceneSky{22, 39, 54, 255};
         SDL_Color sceneSun{255, 202, 77, 255};
         SDL_Color sceneBack{73, 173, 116, 255};
@@ -674,45 +654,13 @@ void drawParentSystemVisualStyles(
         }
         SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
 
-        if (previewResolution.bezelApplied) {
-            const char* previewRoot = std::getenv(
-                "KIDDOS_BEZEL_PREVIEW_ROOT");
-            const std::string path = previewRoot && *previewRoot
-                ? (std::filesystem::path(previewRoot) /
-                    previewResolution.bezelSourceAssetName).string()
-                : "/storage/roms/.kiddos-ui-assets/" +
-                    previewResolution.bezelAssetName;
-            if (ui.gameDisplayBezelPreviewPath != path) {
-                if (ui.gameDisplayBezelPreview)
-                    SDL_DestroyTexture(ui.gameDisplayBezelPreview);
-                ui.gameDisplayBezelPreview = nullptr;
-                ui.gameDisplayBezelPreviewPath = path;
-            }
-            if (!ui.gameDisplayBezelPreview)
-                ui.gameDisplayBezelPreview =
-                    IMG_LoadTexture(r, path.c_str());
-            if (ui.gameDisplayBezelPreview) {
-                SDL_RenderCopy(r, ui.gameDisplayBezelPreview, nullptr,
-                               &displayArea);
-            } else {
-                drawTextAt(r, ui.footerFont, "BEZEL ASSET UNAVAILABLE",
-                    424, 500, ui.palette.warning);
-            }
-        }
-        const std::string effectName = "Effect: " + values[1];
+        const std::string effectName = "Effect: " + values[0];
         drawTextAt(r, ui.footerFont, effectName, 408, 504,
                    ui.palette.accent);
-        const char* bezelFitLabel = platform->id == "arcade"
-            ? (profile.screenScaling == KiddosDisplay::Scaling::Fit
-                ? "Fit; native shape centered in opening"
-                : "Stretch; fills bezel opening")
-            : "Manifest viewport";
         drawTextAt(r, ui.footerFont,
-            previewResolution.bezelApplied ? bezelFitLabel
-                : profile.screenScaling ==
-                    KiddosDisplay::Scaling::Stretch
-                    ? "Stretch; fills 720 x 720"
-                    : "Fit; proportions kept",
+            profile.screenScaling == KiddosDisplay::Scaling::Stretch
+                ? "Stretch; fills 720 x 720"
+                : "Fit; proportions kept",
             408, 528, ui.palette.muted);
 
         drawTextAt(r, ui.footerFont,

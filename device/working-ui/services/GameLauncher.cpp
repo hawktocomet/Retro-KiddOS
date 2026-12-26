@@ -7,7 +7,6 @@
 #include "GameProgressTrace.hpp"
 #include "GameDisplayProfileStore.hpp"
 #include "GameLaunchProfile.hpp"
-#include "ArcadeAspectFitShader.hpp"
 #include "RetroArchJoypadAutoconfig.hpp"
 #include "RetroArchLaunchArguments.hpp"
 #include "../ui/SelectHoldOverlay.hpp"
@@ -343,49 +342,16 @@ bool createRuntimeProfile(const std::string& baseProfile,
     overlayAssetsDirectory = overlayDirectory;
     std::filesystem::create_directories(overlayDirectory, error);
     if (error) return false;
+    effectiveDisplay.bezelEnabled = false;
     KiddosGames::GameplayViewportResolution viewport;
     if (!KiddosGames::resolveGameplayViewport(
-            platform, effectiveDisplay, viewport, 720, 720, theme.name)) {
+            platform, effectiveDisplay, viewport, 720, 720)) {
         std::fprintf(stderr,
             "KiddOS: gameplay viewport could not be resolved; using full-screen fallback\n");
-        effectiveDisplay.bezelEnabled = false;
-        effectiveDisplay.screenScaling =
-            KiddosDisplay::Scaling::Stretch;
+        effectiveDisplay.screenScaling = KiddosDisplay::Scaling::Stretch;
         if (!KiddosGames::resolveGameplayViewport(
-                platform, effectiveDisplay, viewport, 720, 720,
-                theme.name))
+                platform, effectiveDisplay, viewport, 720, 720))
             return false;
-    }
-    std::string bezelPath;
-    if (effectiveDisplay.bezelEnabled) {
-        bezelPath = "/storage/roms/.kiddos-ui-assets/" +
-            viewport.bezelAssetName;
-        if (access(bezelPath.c_str(), R_OK) != 0) {
-            std::fprintf(stderr,
-                "KiddOS: requested themed gameplay bezel is unavailable; continuing with the saved scaling preference\n");
-            effectiveDisplay.bezelEnabled = false;
-            if (!KiddosGames::resolveGameplayViewport(
-                    platform, effectiveDisplay, viewport, 720, 720,
-                    theme.name))
-                return false;
-            bezelPath.clear();
-        }
-    }
-    if (viewport.aspectFitShader) {
-        std::string fittedShaderPath;
-        if (!KiddosGames::writeArcadeAspectFitShaderPreset(
-                overlayDirectory, shaderPath, fittedShaderPath)) {
-            std::fprintf(stderr,
-                "KiddOS: Arcade aspect-fit shader could not be prepared; continuing with native core aspect and no bezel\n");
-            effectiveDisplay.bezelEnabled = false;
-            if (!KiddosGames::resolveGameplayViewport(
-                    platform, effectiveDisplay, viewport, 720, 720,
-                    theme.name))
-                return false;
-            bezelPath.clear();
-        } else {
-            shaderPath = std::move(fittedShaderPath);
-        }
     }
     std::array<std::string, KiddosUI::kSelectHoldOverlayFrameCount> pages{};
     bool overlayReady = access(KIDDOS_FONT, R_OK) == 0;
@@ -397,29 +363,14 @@ bool createRuntimeProfile(const std::string& baseProfile,
             KiddosUI::kSelectHoldOverlayFramePercent;
         overlayReady = KiddosUI::saveSelectHoldOverlayFrame(
             pages[index], KIDDOS_FONT, theme.panel, theme.accent, theme.text,
-            percent, effectiveDisplay.bezelEnabled ? bezelPath : "",
-            index != 0);
+            percent, index != 0);
     }
     if (!overlayReady) {
         std::fprintf(stderr,
             "KiddOS: Select-hold overlay assets unavailable; continuing with gameplay\n");
         std::error_code ignored;
         std::filesystem::remove_all(overlayDirectory, ignored);
-        if (effectiveDisplay.bezelEnabled) {
-            overlayConfigPath = "/tmp/kiddos-gameplay-overlay-" + suffix + ".cfg";
-            const std::string bezelOnly =
-                "overlays = 1\n"
-                "overlay0_name = \"KiddOS Minimal\"\n"
-                "overlay0_overlay = \"" + bezelPath + "\"\n"
-                "overlay0_full_screen = true\n"
-                "overlay0_descs = 0\n";
-            if (!writeTemporaryFile(overlayConfigPath, bezelOnly)) {
-                overlayConfigPath.clear();
-                effectiveDisplay.bezelEnabled = false;
-            }
-        } else {
-            overlayConfigPath.clear();
-        }
+        overlayConfigPath.clear();
     } else {
         overlayConfigPath = (std::filesystem::path(overlayDirectory) /
                              "overlay.cfg").string();

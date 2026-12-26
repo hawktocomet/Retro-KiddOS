@@ -142,8 +142,7 @@ std::string buildRuntimeProfileConfig(
            << "input_overlay_hide_in_menu = \"true\"\n"
            << "input_overlay_show_inputs = \"false\"\n"
            << "video_shader_enable = \""
-           << (display.effect == GameScreenEffect::Clean &&
-                       !(resolvedViewport && viewport->aspectFitShader)
+           << (display.effect == GameScreenEffect::Clean
                    ? "false" : "true")
            << "\"\n"
            << "video_scale_integer = \""

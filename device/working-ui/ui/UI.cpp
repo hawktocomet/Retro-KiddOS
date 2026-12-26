@@ -669,8 +669,6 @@ void closeUI(UI& ui) {
     if (ui.musicArtwork) SDL_DestroyTexture(ui.musicArtwork);
     if (ui.homeBrandingBadge)
         SDL_DestroyTexture(ui.homeBrandingBadge);
-    if (ui.gameDisplayBezelPreview)
-        SDL_DestroyTexture(ui.gameDisplayBezelPreview);
     if (ui.homeBrandingBadgeSource)
         SDL_FreeSurface(ui.homeBrandingBadgeSource);
     if (ui.homeSelectionFrame) SDL_DestroyTexture(ui.homeSelectionFrame);
