@@ -1,8 +1,7 @@
 [Unit]
 Description=KiddOS hardware control service
-Requires=kiddos-runtime-integrity.service
 RequiresMountsFor=/storage /storage/roms
-After=local-fs.target kiddos-runtime-integrity.service
+After=local-fs.target
 After=systemd-udev-trigger.service
 Before=kiddos-home.service
 
