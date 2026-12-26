@@ -2,6 +2,7 @@
 // Copyright (C) 2026 hawktocomet
 
 #include "VideoPlaybackOverlay.hpp"
+#include "BatteryService.hpp"
 #include "ThemeSettingsStore.hpp"
 
 #include "../ui/ThemePalette.hpp"
@@ -678,7 +679,21 @@ struct MpvVideoOverlay::Impl {
         return true;
     }
 
+    void refreshBattery(Clock::time_point now) {
+        if (now < nextBatteryRead) return;
+        nextBatteryRead = now + std::chrono::seconds(2);
+        const BatteryReading reading = readBattery();
+        const int percent = reading.capacityValid ? reading.percent : -1;
+        if (percent != state.batteryPercent ||
+            reading.externalPower != state.batteryExternalPower) {
+            state.batteryPercent = percent;
+            state.batteryExternalPower = reading.externalPower;
+            dirty = true;
+        }
+    }
+
     bool poll(const std::string& path, Clock::time_point now) {
+        refreshBattery(now);
         if (fd < 0) {
             if (now < nextConnectAttempt) return false;
             nextConnectAttempt = now + std::chrono::milliseconds(250);
@@ -756,6 +771,7 @@ struct MpvVideoOverlay::Impl {
     }
 
     VideoOverlayState state;
+    Clock::time_point nextBatteryRead{};
     int fd = -1;
     std::string socketPath;
     std::string receiveBuffer;

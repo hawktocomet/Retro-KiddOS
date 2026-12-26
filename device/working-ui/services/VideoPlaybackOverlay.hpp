@@ -75,6 +75,8 @@ struct VideoOverlayState {
     unsigned selectHoldPercent = 0;
     int playlistPosition = -1;
     VideoPresentation presentation = VideoPresentation::Fit;
+    int batteryPercent = -1;
+    bool batteryExternalPower = false;
     std::string transientNotice;
 };
 
@@ -278,6 +280,24 @@ inline std::vector<std::string> renderVideoOverlayAss(
     // A rounded themed backplate also makes missing artwork look intentional.
     shape(panel, 0, videoOverlayRoundedRectPath(34, 510, 132, 132, 14));
 
+    // Battery percentage chip sits immediately to the left of the View chip.
+    const bool batteryLow = state.batteryPercent >= 0 && state.batteryPercent <= 15;
+    const std::string batteryAccent = batteryLow ? "4D4DFF" : accent;
+    shape(panel, 12, videoOverlayRoundedRectPath(456, 486, 108, 36, 11));
+    shape(batteryAccent, 0, videoOverlayRoundedRectPath(456, 486, 4, 36, 2));
+    // Battery outline, terminal nub, and proportional charge fill bar.
+    shape(batteryLow ? "4D4DFF" : secondaryText, 0,
+          "m 466 498 l 490 498 490 512 466 512 c");
+    shape(panel, 0, "m 468 500 l 488 500 488 510 468 510 c");
+    shape(batteryLow ? "4D4DFF" : secondaryText, 0,
+          "m 490 502 l 493 502 493 508 490 508 c");
+    if (state.batteryPercent > 0) {
+        const int batFill = std::max(2, std::min(18, state.batteryPercent * 18 / 100));
+        shape(batteryLow ? "4D4DFF" : accent, 0,
+              "m 469 501 l " + std::to_string(469 + batFill) + " 501 " +
+              std::to_string(469 + batFill) + " 509 469 509 c");
+    }
+
     // Fit mode and the Tabler movement icon sit together in a compact chip.
     shape(panel, 12, videoOverlayRoundedRectPath(574, 486, 112, 36, 11));
     shape(accent, 0, videoOverlayRoundedRectPath(574, 486, 4, 36, 2));
@@ -338,6 +358,12 @@ inline std::vector<std::string> renderVideoOverlayAss(
     shape(accent, 0, videoOverlayRoundedRectPath(184, 590, 96, 26, 9));
     text(232, 603, 5, 15, background,
          state.paused ? "PAUSED" : "PLAYING", "\\b1\\bord0");
+    const std::string batteryLabel = state.batteryPercent >= 0
+        ? std::to_string(state.batteryPercent) + "%" +
+          (state.batteryExternalPower ? "+" : "")
+        : "--%";
+    text(499, 493, 7, 12, secondaryText, "BATTERY", "\\b1\\bord0");
+    text(499, 506, 7, 16, batteryLow ? "4D4DFF" : primaryText, batteryLabel, "\\b1\\bord0");
     text(618, 493, 7, 12, secondaryText, "VIEW", "\\b1\\bord0");
     text(618, 506, 7, 16, primaryText, mode, "\\b1\\bord0");
     text(progressX, 648, 7, 16, primaryText, elapsed);
