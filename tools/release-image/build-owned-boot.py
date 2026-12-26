@@ -875,9 +875,12 @@ def prepare_rootfs(rootfs: Path, storage: Path, games: Path,
         "syncthing.service", "debug-shell.service", "debugconfig.service",
         "fan_control.service", "headphones.service", "joyled.service",
         "adckeys.service", "jslisten.service", "sixaxis@.service",
+        "systemd-hwdb-update.service",
     )
     for unit in masked:
         mask_unit(rootfs, unit)
+    if (rootfs / "usr/lib/udev/hwdb.d").is_dir():
+        run(["systemd-hwdb", "update", "--root", str(rootfs)])
     if (rootfs / "usr/lib/systemd/system/default.target").exists() or \
             (rootfs / "usr/lib/systemd/system/default.target").is_symlink():
         (rootfs / "usr/lib/systemd/system/default.target").unlink()
