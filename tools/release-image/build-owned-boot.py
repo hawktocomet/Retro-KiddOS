@@ -81,6 +81,7 @@ FIRSTBOOT_GATED_UNITS = (
     "rpp-wireless-health.timer", "rpp-wireless-clean-shutdown.service",
     "tmp-assets.mount", "tmp-cores.mount", "tmp-database.mount",
     "tmp-joypads.mount", "tmp-overlays.mount", "tmp-shaders.mount",
+    "swap.service",
 )
 FIRSTBOOT_GATE_CONTENT = (
     "[Unit]\n"
@@ -893,8 +894,14 @@ def prepare_rootfs(rootfs: Path, storage: Path, games: Path,
                  "systemd-update-utmp-runlevel.service", "kiddos-identity.service"):
         unit_link(rootfs, "multi-user.target.wants", unit)
     clear_wants(rootfs, "kiddos.target.wants")
+    swap_basic_link = rootfs / "usr/lib/systemd/system/basic.target.wants/swap.service"
+    swap_basic_link.unlink(missing_ok=True)
+    swap_dropin = rootfs / "usr/lib/systemd/system/swap.service.d/20-kiddos-deferred.conf"
+    swap_dropin.parent.mkdir(parents=True, exist_ok=True)
+    swap_dropin.write_text("[Unit]\nAfter=kiddos-home.service\n", encoding="ascii")
+
     for unit in (
-        "kiddos-firstboot-resize.service", "storage-roms.mount",
+        "kiddos-firstboot-resize.service", "storage-roms.mount", "swap.service",
         "kiddos-runtime-integrity.service", "kiddos-hardware.service",
         "kiddos-home.service", "kiddos-wifi-policy.service",
         "kiddos-offline-network-recovery.service",
@@ -903,6 +910,7 @@ def prepare_rootfs(rootfs: Path, storage: Path, games: Path,
         "rpp-wireless-health.timer", "rpp-wireless-clean-shutdown.service",
         "tmp-assets.mount", "tmp-cores.mount", "tmp-database.mount",
         "tmp-joypads.mount", "tmp-overlays.mount", "tmp-shaders.mount",
+    "swap.service",
     ):
         unit_link(rootfs, "kiddos.target.wants", unit)
     unit_link(rootfs, "local-fs.target.wants", "storage.mount")
