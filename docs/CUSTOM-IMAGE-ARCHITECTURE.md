@@ -2,7 +2,7 @@
 
 **Status:** Historical research and technical evidence; the original monolithic KiddOS image plan is superseded.
 **Last updated:** November 20, 2026
-**Purpose:** Preserve the investigation of the FunnyPlaying Retro Pixel Pocket firmware, build system, dependencies, integration points, and blockers. The reusable operating-system and flashable-image work now belongs to the independent Retro Pixel Foundation project, not to the KiddOS application project.
+**Purpose:** Preserve the investigation of the FunnyPlaying Retro Pixel Pocket firmware, build system, dependencies, integration points, and blockers. The operating-system and flashable-image pipeline is maintained directly inside this repository under `tools/release-image/`.
 
 ---
 

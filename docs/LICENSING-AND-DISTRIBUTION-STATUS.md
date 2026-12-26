@@ -10,7 +10,6 @@ cleared by this review.
 | Material | Finding | Handling |
 | --- | --- | --- |
 | KiddOS source | Root `LICENSE` grants GPL-3.0-or-later; it includes a project preamble. | Keep the complete license and copyright notices with source distributions. |
-| Foundation | Separate repository, separately licensed GPL-3.0 project. | Keep it independent; do not treat its source or binaries as part of a KiddOS distribution without a separate inventory. |
 | CC0 icons | `device/working-ui/assets/cc0-icons/LICENSE` identifies the icon set as CC0. | Preserve the notice and source attribution with the asset directory. |
 | Lucide icons | `device/working-ui/assets/lucide-icons/LICENSE` identifies ISC terms. | Preserve its license and copyright notice. Upstream: [Lucide license](https://github.com/lucide-icons/lucide/blob/main/LICENSE). |
 | Tabler icons | `device/working-ui/assets/tabler-icons/LICENSE` identifies MIT terms. | Preserve its license and copyright notice. Upstream: [Tabler license](https://github.com/tabler/tabler-icons/blob/main/LICENSE). |
