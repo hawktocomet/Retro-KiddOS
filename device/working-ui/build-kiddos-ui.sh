@@ -82,7 +82,7 @@ build_kiddos() {
     BACKUP="$BUILD/kiddos-ui.pre-build-$STAMP"
 
     echo "===== CHECKING BUILD INPUTS ====="
-    for path in "${SOURCES[@]}" "$BEZEL_MANIFEST" "$BEZEL_GENERATOR" \
+    for path in "${SOURCES[@]}" \
         "$SDL/include" "$CONFIG/SDL_config.h" \
         "$SYS/libSDL2-2.0.so.0.3000.3" \
         "$SYS/libSDL2_image-2.0.so.0.800.2" \
