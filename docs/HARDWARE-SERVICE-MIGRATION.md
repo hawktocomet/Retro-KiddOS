@@ -2,7 +2,7 @@
 
 **Status:** Transitional hardware service deployed and reboot-verified on the blue Retro Pixel Pocket (the device)
 **Date:** 2026-11-20
-**Scope:** Replace the proprietary `retropixel-server` runtime with a project-built ARM64 hardware service. This device-specific implementation is a candidate for future Foundation ownership; it is not yet a portable Foundation service.
+**Scope:** Replace the proprietary `retropixel-server` runtime with a project-built ARM64 hardware service. This device-specific implementation is maintained directly inside `device/hardware-service/`.
 
 ## Summary
 

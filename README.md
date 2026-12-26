@@ -24,8 +24,6 @@ and [`docs/PROJECT-BOUNDARIES.md`](docs/PROJECT-BOUNDARIES.md).
 - Media Manager owns content import, organization, and artwork management.
   Its unfinished development stays in the KiddOS repository and on its own
   branch until reviewed.
-- Retro Pixel Pocket Foundation is an independent repository for reusable
-  hardware and operating-system platform work.
 - Factory tools build and validate content-free outputs from explicitly
   supplied inputs. Do not include personal content, device identity, or
   credentials in distributable output.
