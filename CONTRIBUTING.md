@@ -14,7 +14,7 @@ Family multiplayer is an important part of the gaming goal.
 
 Retro KiddOS and Retro Pixel Foundation are independent projects. Their
 responsibilities and transition rules are documented in
-[docs/PROJECT-BOUNDARIES.md](docs/PROJECT-BOUNDARIES.md).
+[docs/CURRENT-PRODUCT-DIRECTION-2026-11-30.md](docs/CURRENT-PRODUCT-DIRECTION-2026-11-30.md).
 
 ### Retro KiddOS
 
