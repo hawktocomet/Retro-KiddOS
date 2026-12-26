@@ -2,7 +2,6 @@
 Description=Verify and repair mandatory KiddOS runtime files
 RequiresMountsFor=/storage/roms
 After=local-fs.target storage.mount
-Before=kiddos-hardware.service kiddos-home.service
 
 [Service]
 Type=oneshot
