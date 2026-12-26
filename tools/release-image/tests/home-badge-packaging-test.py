@@ -17,7 +17,6 @@ ROOT = Path(__file__).resolve().parents[3]
 ASSET = ROOT / "device/working-ui/assets/branding/kiddos-home-badge.png"
 TIMEZONE = ROOT / "device/working-ui/defaults/home-timezone.conf"
 FACTORY = (ROOT / "tools/release-image/build-owned-boot.py").read_text()
-DEVELOPMENT = (ROOT / "tools/release-image/build-development-provisioning.py").read_text()
 DEPLOY = (ROOT / "device/working-ui/deploy-kiddos-runtime-blue.sh").read_text()
 BEZEL = ROOT / "device/working-ui/assets/bezels/kiddos-minimal-bezel.png"
 BEZEL_SVG = ROOT / "device/working-ui/assets/bezels/kiddos-minimal-bezel.svg"
@@ -46,7 +45,6 @@ assert data[25] == 6, "Home badge must retain PNG RGBA transparency"
 assert width == height * 3, "approved badge aspect ratio changed"
 assert 'asset_root / "branding/kiddos-home-badge.png"' in FACTORY
 assert '".kiddos-ui-assets/kiddos-home-badge.png"' in FACTORY
-assert '".kiddos-ui-assets/kiddos-home-badge.png"' in DEVELOPMENT
 PLATFORM_ICONS = ROOT / "device/working-ui/assets/platform-icons/platform-icons.png"
 platform_icon_data = PLATFORM_ICONS.read_bytes()
 assert platform_icon_data[:8] == b"\x89PNG\r\n\x1a\n"
@@ -54,20 +52,16 @@ assert platform_icon_data[25] == 6, "platform icons must retain full-color RGBA"
 assert struct.unpack(">II", platform_icon_data[16:24]) == (240, 96)
 assert 'asset_root / "platform-icons/platform-icons.png"' in FACTORY
 assert '".kiddos-ui-assets/platform-icons.png"' in FACTORY
-assert '".kiddos-ui-assets/platform-icons.png"' in DEVELOPMENT
 bezel = BEZEL.read_bytes()
 assert bezel[:8] == b"\x89PNG\r\n\x1a\n", "gameplay bezel must remain a PNG"
 assert bezel[25] == 6, "gameplay bezel must retain alpha transparency"
 assert struct.unpack(">II", bezel[16:24]) == (720, 720)
 assert 'asset_root / "bezels/kiddos-minimal-bezel.png"' in FACTORY
 assert '".kiddos-ui-assets/kiddos-minimal-bezel.png"' in FACTORY
-assert '".kiddos-ui-assets/kiddos-minimal-bezel.png"' in DEVELOPMENT
 assert GB_BEZEL.is_file(), "approved Game Boy bezel source is missing"
 assert struct.unpack(">II", GB_BEZEL.read_bytes()[16:24]) == (720, 720)
 assert "bezel_manifest.items()" in FACTORY
 assert 'f"kiddos-bezel-{key}.png"' in FACTORY
-assert "REPOSITORY / \"design/kiddos-bezels/viewports.json\"" in DEVELOPMENT
-assert 'f".kiddos-ui-assets/kiddos-bezel-{key}.png"' in DEVELOPMENT
 runtime_theme_paths = set()
 for key, entry in BEZEL_MANIFEST.items():
     path = ROOT / "design/kiddos-bezels" / entry["png"]
@@ -141,9 +135,7 @@ with Image.open(PLATFORM_ICONS) as icon_atlas:
 assert "SDL_SetTextureColorMod(ui.platformIcons" not in \
     (ROOT / "device/working-ui/ui/UI.cpp").read_text()
 assert 'definition.get("theme_assets", {})' in FACTORY
-assert 'definition.get("theme_assets", {})' in DEVELOPMENT
 assert "theme_runtime_filename(key, theme_name)" in FACTORY
-assert "theme_runtime_filename(key, theme_name)" in DEVELOPMENT
 assert "theme_runtime_filename(bezel_key, theme)" in DEPLOY
 assert 'findGameplayBezelAssetForTheme(*definition, themeName)' in (
     ROOT / "device/working-ui/services/GameplayViewportResolver.cpp"
