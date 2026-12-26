@@ -2,8 +2,6 @@
 Description=KiddOS Home frontend
 Requires=kiddos-hardware.service
 After=local-fs.target kiddos-hardware.service
-After=tmp-assets.mount tmp-cores.mount tmp-database.mount tmp-joypads.mount
-After=tmp-overlays.mount tmp-shaders.mount
 RequiresMountsFor=/storage/roms
 ConditionFileIsExecutable=/storage/roms/.kiddos/kiddos-ui
 
