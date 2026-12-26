@@ -1,1 +1,0 @@
-"""Standalone KiddOS Media Manager."""
