@@ -342,6 +342,7 @@ bool createRuntimeProfile(const std::string& baseProfile,
     overlayAssetsDirectory = overlayDirectory;
     std::filesystem::create_directories(overlayDirectory, error);
     if (error) return false;
+    (void)shaderPath;
     effectiveDisplay.bezelEnabled = false;
     KiddosGames::GameplayViewportResolution viewport;
     if (!KiddosGames::resolveGameplayViewport(
