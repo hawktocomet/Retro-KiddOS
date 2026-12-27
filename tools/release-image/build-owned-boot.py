@@ -1133,7 +1133,10 @@ def validate_units(rootfs: Path) -> None:
         probe.write_text("#!/bin/sh\nexit 0\n", encoding="ascii")
         probe.chmod(0o755)
     try:
-        run(["systemd-analyze", "verify", "--man=no", f"--root={rootfs}", *paths])
+        try:
+            run(["systemd-analyze", "verify", "--man=no", f"--root={rootfs}", *paths], capture=True)
+        except subprocess.CalledProcessError as exc:
+            raise ValueError(f"systemd-analyze verify failed:\n{exc.stdout}") from exc
     finally:
         for probe in probes:
             probe.unlink(missing_ok=True)
