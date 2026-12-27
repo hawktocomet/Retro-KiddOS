@@ -121,7 +121,8 @@ class MediaManagerApp:
         self.cancel_flag = threading.Event()
         self.busy = False
         self.widgets = []
-        self.bundles = []
+        self.cat_bundles = {k: [] for k in FOLDERS}
+        self.cat_boxes = {}
         self.cards = []
         self.thumb_img = None
 
@@ -141,7 +142,7 @@ class MediaManagerApp:
         self.p_send = ttk.Frame(self.tabs, padding=12)
         self.tabs.add(self.p_add, text='  Step 1: Prepare Media  ')
         self.tabs.add(self.p_send, text='  Step 2: Send to Handheld  ')
-        self.tabs.bind('<<NotebookTabChanged>>', lambda _e: self.reload_send_tab())
+        self.tabs.bind('<<NotebookTabChanged>>', lambda _e: (None if self.busy else self.reload_send_tab()))
 
         self._init_prepare_tab(self.p_add)
         self._init_send_tab(self.p_send)
@@ -247,7 +248,7 @@ class MediaManagerApp:
 
     def _init_send_tab(self, parent):
         top = ttk.LabelFrame(parent, text='1. Handheld SD Card', padding=10)
-        top.pack(fill='x', pady=(0, 10))
+        top.pack(fill='x', pady=(0, 8))
         row = ttk.Frame(top)
         row.pack(fill='x')
         self.card_var = tk.StringVar()
@@ -259,13 +260,22 @@ class MediaManagerApp:
         self.widgets.append(b_ref)
 
         self.space_lbl = ttk.Label(top, text='')
-        self.space_lbl.pack(anchor='w', pady=(6, 0))
+        self.space_lbl.pack(anchor='w', pady=(4, 0))
 
-        mid = ttk.LabelFrame(parent, text='2. Select Items to Put on This Handheld', padding=10)
-        mid.pack(fill='both', expand=True, pady=(0, 10))
+        mid = ttk.LabelFrame(parent, text='2. Pick Items from Any Category (Ctrl/Shift-click for multiple)', padding=8)
+        mid.pack(fill='both', expand=True, pady=(0, 8))
+        mid.columnconfigure(0, weight=1)
+        mid.columnconfigure(1, weight=1)
+        mid.rowconfigure(0, weight=1)
+        mid.rowconfigure(1, weight=1)
 
-        self.bundle_box = tk.Listbox(mid, selectmode='extended', height=11)
-        self.bundle_box.pack(fill='both', expand=True)
+        for idx, folder in enumerate(FOLDERS):
+            box_frame = ttk.LabelFrame(mid, text=folder, padding=6)
+            box_frame.grid(row=idx // 2, column=idx % 2, sticky='nsew', padx=4, pady=4)
+            lb = tk.Listbox(box_frame, selectmode='extended', exportselection=False, height=5)
+            lb.pack(fill='both', expand=True)
+            lb.bind('<<ListboxSelect>>', lambda _e: self.update_selected_summary())
+            self.cat_boxes[folder] = lb
 
         bot = ttk.Frame(parent)
         bot.pack(fill='x')
@@ -273,6 +283,13 @@ class MediaManagerApp:
         chk = ttk.Checkbutton(bot, text='Eject SD card safely when done', variable=self.unmount_var)
         chk.pack(side='left')
         self.widgets.append(chk)
+
+        b_clr = ttk.Button(bot, text='Clear Selection', command=self.clear_send_selection)
+        b_clr.pack(side='left', padx=(12, 0))
+        self.widgets.append(b_clr)
+
+        self.sel_summary = tk.StringVar(value='Selected: 0 items')
+        ttk.Label(bot, textvariable=self.sel_summary).pack(side='left', padx=(14, 0))
 
         self.copy_btn = ttk.Button(bot, text='Send Selected to SD Card', command=self.start_copy)
         self.copy_btn.pack(side='right')
@@ -403,21 +420,43 @@ class MediaManagerApp:
             self.card_var.set(self.card_box['values'][0])
             self.space_lbl.config(text='')
 
-        self.bundles.clear()
-        self.bundle_box.delete(0, 'end')
         root_dir = Path(self.lib_dir.get()).expanduser()
         for folder in FOLDERS:
+            self.cat_bundles[folder].clear()
+            lb = self.cat_boxes[folder]
+            lb.delete(0, 'end')
             sub = root_dir / folder
             if sub.is_dir():
                 for z in sorted(sub.glob('*.zip')):
                     mb = z.stat().st_size / (1024 * 1024)
-                    self.bundles.append(z)
-                    self.bundle_box.insert('end', f"{folder}:  {z.stem}  ({mb:.0f} MB)")
+                    self.cat_bundles[folder].append(z)
+                    lb.insert('end', f"{z.stem}  ({mb:.0f} MB)")
+        self.update_selected_summary()
+
+    def selected_bundles(self):
+        chosen = []
+        for folder in FOLDERS:
+            lb = self.cat_boxes[folder]
+            for idx in lb.curselection():
+                chosen.append(self.cat_bundles[folder][idx])
+        return chosen
+
+    def clear_send_selection(self):
+        for lb in self.cat_boxes.values():
+            lb.selection_clear(0, 'end')
+        self.update_selected_summary()
+
+    def update_selected_summary(self):
+        chosen = self.selected_bundles()
+        total_mb = sum(z.stat().st_size for z in chosen) / (1024 * 1024)
+        self.sel_summary.set(f"Selected: {len(chosen)} item(s) ({total_mb:.0f} MB)")
 
     def set_locked(self, locked):
         self.busy = locked
         self.save_btn.config(state='disabled' if locked else 'normal')
         self.stop_btn.config(state='normal' if locked else 'disabled')
+        other_tab = 1 if self.tabs.index(self.tabs.select()) == 0 else 0
+        self.tabs.tab(other_tab, state='disabled' if locked else 'normal')
         for w in self.widgets:
             w.config(state='disabled' if locked else 'normal')
 
@@ -535,15 +574,15 @@ class MediaManagerApp:
             shutil.rmtree(stage, ignore_errors=True)
 
     def start_copy(self):
-        sel = self.bundle_box.curselection()
-        if not self.cards or not sel:
+        chosen = self.selected_bundles()
+        if not self.cards or not chosen:
             messagebox.showinfo('Send to Handheld', 'Make sure an SD card is detected and select at least one item.')
             return
         self.cancel_flag.clear()
         self.set_locked(True)
         threading.Thread(
             target=self.run_copy,
-            args=(self.cards[0], [self.bundles[i] for i in sel], self.unmount_var.get()),
+            args=(self.cards[0], chosen, self.unmount_var.get()),
             daemon=True,
         ).start()
 
