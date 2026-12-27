@@ -144,10 +144,16 @@ class MediaManagerApp:
         ttk.Label(main, text='KiddOS Media Manager', font=('TkDefaultFont', 18, 'bold')).pack(anchor='w')
         ttk.Label(main, text='Prepare games, movies, shows, or playlists once and copy them onto any handheld SD card.').pack(anchor='w', pady=(2, 10))
 
+        # Pack bottom footer first so status line and progress bar never clip
+        self.bar = ttk.Progressbar(main, maximum=100)
+        self.bar.pack(side='bottom', fill='x')
+        self.msg = tk.StringVar(value='Choose a category below to get started.')
+        ttk.Label(main, textvariable=self.msg, wraplength=820).pack(side='bottom', anchor='w', pady=(6, 4))
+
         self.tabs = ttk.Notebook(main)
         self.tabs.pack(fill='both', expand=True)
-        self.p_add = ttk.Frame(self.tabs, padding=12)
-        self.p_send = ttk.Frame(self.tabs, padding=12)
+        self.p_add = ttk.Frame(self.tabs, padding=10)
+        self.p_send = ttk.Frame(self.tabs, padding=10)
         self.tabs.add(self.p_add, text='  Step 1: Prepare Media  ')
         self.tabs.add(self.p_send, text='  Step 2: Send to Handheld  ')
         self.tabs.bind('<<NotebookTabChanged>>', lambda _e: (None if self.busy else self.reload_send_tab()))
@@ -155,14 +161,21 @@ class MediaManagerApp:
         self._init_prepare_tab(self.p_add)
         self._init_send_tab(self.p_send)
 
-        self.msg = tk.StringVar(value='Choose a category below to get started.')
-        ttk.Label(main, textvariable=self.msg, wraplength=820).pack(anchor='w', pady=(8, 4))
-        self.bar = ttk.Progressbar(main, maximum=100)
-        self.bar.pack(fill='x')
-
         root.protocol('WM_DELETE_WINDOW', self.on_close)
         root.after(100, self.tick)
         self.on_type_change()
+
+        # Fit window cleanly to its actual requested content height within screen bounds
+        root.update_idletasks()
+        sw = root.winfo_screenwidth()
+        sh = root.winfo_screenheight()
+        req_w = max(860, root.winfo_reqwidth() + 24)
+        req_h = max(620, root.winfo_reqheight() + 24)
+        win_w = min(req_w, max(720, sw - 60))
+        win_h = min(req_h, max(500, sh - 90))
+        pos_x = max(0, (sw - win_w) // 2)
+        pos_y = max(0, (sh - win_h) // 2 - 20)
+        root.geometry(f'{win_w}x{win_h}+{pos_x}+{pos_y}')
 
     def _init_prepare_tab(self, parent):
         # Step A: Category
