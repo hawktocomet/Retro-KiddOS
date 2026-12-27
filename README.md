@@ -42,7 +42,7 @@ Build a first-boot-ready 8 GB owned-boot image from `main` and flash it to an SD
 
     git pull origin main
     ./tools/release-image/build.sh
-    ./tools/release-image/flash-sd.sh /path/to/output/kiddos-green-development-expandable.img /dev/mmcblk0
+    ./tools/release-image/flash-sd.sh /path/to/output/kiddos-os.img /dev/mmcblk0
 
 See [`tools/release-image/README.md`](tools/release-image/README.md) for host prerequisites and firmware input paths.
 
