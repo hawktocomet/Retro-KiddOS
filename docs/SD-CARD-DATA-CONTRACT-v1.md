@@ -230,13 +230,7 @@ Per-game Resume/Fresh Start preferences, automatic RetroArch states, and state-v
 
 Reset Resume Point requires explicit confirmation and removes only the selected game's automatic `.auto` resume state and validation metadata. It preserves other RetroArch state files and all native SRAM, battery, memory-card, and equivalent in-game saves. The progress directory is runtime state, not a media catalog or assignment source.
 
-## 6. Game assistance data
-
-The read-only cheat source data ships beneath `/storage/roms/.kiddos/cheat-data/`. The generated offline package is `catalogs/<catalog-sha256>/` and contains a compact metadata catalog, deduplicated CHT data blob, checksums, attribution and upstream CC BY-SA 4.0 license. It is generated reproducibly from a pinned `libretro/libretro-database` commit and the No-Intro DAT files at that same revision. No ROM bytes are included. Runtime matching requires the canonical platform folder, supported raw-ROM extension, exact byte size and SHA-1, then validates the core mapping and selected CHT block hash. The executable pins the catalog digest. Placeholder-only upstream records, ambiguous revisions, title-only matches and FBNeo archive records are not exposed. Keep the catalog, attribution and license together when manually preparing GAMES or integrating a future Media Manager. The existing loose GB/GBC CHT files remain for earlier binaries. Deploy a catalog and its matching executable together; do not install arbitrary or partial runtime files.
-
-Master Easy Mode is stored in `/storage/.config/kiddos/game-assistance/easy-mode.conf` and defaults Off. Per-game assistance is stored independently as `games/<identity>.enabled` using the `KIDDOS_GAME_ASSISTANCE_ENABLED_V1` format; it defaults On for compatibility with existing per-game cheat selections. Per-game selected cheat IDs remain in `games/<identity>.conf`. Both files use a stable ROM-root-relative identity and atomic writes. Changing one of these three controls does not clear or change either of the others. A selected cheat is enabled for launch only when Master Easy Mode, that game's assistance switch, and that individual cheat are all On. Otherwise the generated core/game-specific RetroArch cheat file keeps the code disabled and auto-apply off. Unmatched ROM revisions and unsupported cores receive an isolated empty cheat path. These files do not alter native game saves or progress-state configuration.
-
-## 7. Device configuration contracts
+## 6. Device configuration contracts
 
 Settings live under `/storage/.config/kiddos/`, are independent of content
 files, and must be preserved when a Media Manager provisions another setting.
@@ -257,16 +251,11 @@ The application writes settings atomically where practical.
 
 ### Wi-Fi
 
-`wifi-enabled.conf` contains exactly one line: `wifi-enabled=0` or
-`wifi-enabled=1`. Release-image provisioning writes `wifi-enabled=0` for a
-cleanly provisioned device. If the file is absent, startup leaves ConnMan's
-current radio state untouched; this preserves existing development-device
-connectivity. The release policy runs after ConnMan and storage initialization;
-the existing early-start hook applies the preference when used by an existing
-installation. Wireless health recovery recognizes `wifi-enabled=0` as an
-intentional offline state after its driver/service checks. Disabling Wi-Fi
-retains saved ConnMan credentials. Forgetting a network removes only the
-explicitly selected saved ConnMan service.
+`wifi-enabled.conf` contains `wifi-enabled=0` or `wifi-enabled=1`. On every
+boot, `kiddos-wifi-policy.sh` resets `wifi-enabled.conf` to `wifi-enabled=0`
+and disables Wi-Fi in ConnMan so the radio stays off until a parent explicitly
+enables it in Parent Center. Disabling Wi-Fi retains saved ConnMan credentials;
+forgetting a network removes only the selected saved ConnMan service.
 
 ### Appearance and game visual styles
 
@@ -295,7 +284,7 @@ volume mounted on the desktop, the Media Manager may remove only
 Storage partition). On next initialization KiddOS creates the default PIN,
 which the parent can then change through authenticated Parent Center. Recovery
 must preserve all other settings, saved Wi-Fi credentials, content and
-artwork, device identity, game assistance, native saves, and automatic resume
+artwork, device identity, native saves, and automatic resume
 checkpoints. Do not delete the `kiddos` configuration tree or offer a broad
 reset. The desktop utility is not part of Phase 4.
 
@@ -309,7 +298,7 @@ These settings are stored on the STORAGE partition under
 `/storage/.config/kiddos/` and must be initialized or retained independently
 for each handheld:
 
-- `game-display-profiles.conf` — per-platform Fit/Stretch and bezel settings.
+- `game-display-profiles.conf` — per-platform Fit/Stretch display settings.
 - `media-display-profiles.conf` — independent Movie and TV Fit/Stretch settings.
 - `game-visual-styles.conf` — per-platform screen-effect and palette settings.
 - `theme.conf`, `audio.conf`, `brightness-limit.conf`, `wifi-enabled.conf`,
@@ -318,9 +307,7 @@ for each handheld:
 - `game-progress/`, `music-state/`, `movie-watch-later/`,
   `tv-watch-later/` — game save/resume and playback progress.
 
-Do not copy these paths from Blue to Purple as a bulk configuration seed.
-Establish a separate backup and retain each device's own settings, saved
-progress, credentials, and identity. The Parent PIN hash is device-specific;
+The Parent PIN hash is device-specific;
 never write a plaintext PIN into a content preparation package.
 
 ### Desktop Media Manager content and device provisioning contract
@@ -356,12 +343,12 @@ files):
   must leave content, identity, modes, ordering, restrictions, Wi-Fi, saves,
   and progress untouched.
 
-## 8. Offline and implementation boundary
+## 7. Offline and implementation boundary
 
 The native C++ application is responsible for filesystem discovery, artwork eligibility, slot assignment persistence, and passing selected content to the existing launch/playback paths.
 
 The finished Parent Center must work without Wi-Fi, HTTP, a Python process, the management server, or Remote Management. Existing Python catalog/server code may remain temporarily during replacement and verification, but it is not part of the target architecture and must not receive new features.
 
-## 9. Compatibility note
+## 8. Compatibility note
 
 This contract formalizes the folder and artwork conventions found in the existing catalog at the baseline commit above. Where current native scanners disagree with these rules (notably movie artwork filtering and playlist-level music discovery), the contract is authoritative for the native replacement.
