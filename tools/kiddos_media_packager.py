@@ -209,9 +209,12 @@ class MediaManagerApp:
         self.name_lbl = ttk.Label(name_row, text='Title:', width=12)
         self.name_lbl.pack(side='left')
         self.name_var = tk.StringVar()
-        e_name = ttk.Entry(name_row, textvariable=self.name_var)
-        e_name.pack(side='left', fill='x', expand=True)
-        self.widgets.append(e_name)
+        self.e_name = ttk.Entry(name_row, textvariable=self.name_var)
+        self.e_name.pack(side='left', fill='x', expand=True)
+        self.widgets.append(self.e_name)
+        self.show_combo = ttk.Combobox(name_row, textvariable=self.name_var)
+        self.show_combo.bind('<<ComboboxSelected>>', lambda _e: self.on_existing_show_selected())
+        self.widgets.append(self.show_combo)
 
         self.extra_row = ttk.Frame(left)
         self.extra_row.pack(fill='x')
@@ -334,15 +337,56 @@ class MediaManagerApp:
         self.copy_btn.pack(side='right')
         self.widgets.append(self.copy_btn)
 
+    def refresh_existing_shows(self):
+        tv_dir = Path(self.lib_dir.get()).expanduser() / 'TV Shows'
+        shows = set()
+        if tv_dir.is_dir():
+            for z in tv_dir.glob('*.zip'):
+                if ' - Season ' in z.stem:
+                    shows.add(z.stem.split(' - Season ', 1)[0].strip())
+        self.show_combo['values'] = sorted(shows)
+
+    def on_existing_show_selected(self):
+        chosen_show = clean_label(self.name_var.get())
+        if not chosen_show:
+            return
+        tv_dir = Path(self.lib_dir.get()).expanduser() / 'TV Shows'
+        if not tv_dir.is_dir():
+            return
+        max_ep = 0
+        poster_extracted = None
+        for z in sorted(tv_dir.glob(f"{chosen_show} - Season *.zip")):
+            try:
+                with zipfile.ZipFile(z, 'r') as zf:
+                    for name in zf.namelist():
+                        if name.lower().endswith('/poster.jpg') and poster_extracted is None:
+                            cache_art = Path(tempfile.gettempdir()) / f"kiddos-poster-{chosen_show}.jpg"
+                            cache_art.write_bytes(zf.read(name))
+                            poster_extracted = cache_art
+                        m = re.search(r'S(\d{2})E(\d{2})', name, re.I)
+                        if m and m.group(1) == self.sea_var.get().strip().zfill(2):
+                            max_ep = max(max_ep, int(m.group(2)))
+            except Exception:
+                pass
+        if poster_extracted and not self.art_path.get().strip():
+            self.update_preview(poster_extracted)
+        if max_ep > 0:
+            self.ep_var.set(str(max_ep + 1))
+
     def on_type_change(self):
-        for w in (self.sys_lbl, self.sys_box, self.sea_lbl, self.sea_ent, self.ep_lbl, self.ep_ent, self.story_btn, self.aud_btn):
+        for w in (self.sys_lbl, self.sys_box, self.sea_lbl, self.sea_ent, self.ep_lbl, self.ep_ent, self.story_btn, self.aud_btn, self.show_combo):
             w.pack_forget()
+        if not self.e_name.winfo_ismapped():
+            self.e_name.pack(side='left', fill='x', expand=True)
         c = self.cat.get()
         if c == 'Game':
             self.name_lbl.config(text='Game Name:')
             self.sys_lbl.pack(side='left')
             self.sys_box.pack(side='left')
         elif c == 'TV Show':
+            self.e_name.pack_forget()
+            self.show_combo.pack(side='left', fill='x', expand=True)
+            self.refresh_existing_shows()
             self.name_lbl.config(text='Show Name:')
             self.sea_lbl.pack(side='left')
             self.sea_ent.pack(side='left')
