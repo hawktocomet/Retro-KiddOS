@@ -1,8 +1,8 @@
 [Unit]
 Description=KiddOS hardware control service
-Requires=storage.mount storage-roms.mount
+Requires=storage-roms.mount
 RequiresMountsFor=/storage /storage/roms
-After=local-fs.target storage.mount storage-roms.mount
+After=local-fs.target storage-roms.mount
 After=systemd-udev-trigger.service
 Before=kiddos-home.service
 
