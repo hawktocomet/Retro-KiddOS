@@ -1,7 +1,7 @@
 [Unit]
 Description=KiddOS Home frontend
-Requires=storage.mount storage-roms.mount kiddos-hardware.service
-After=local-fs.target storage.mount storage-roms.mount kiddos-hardware.service
+Requires=storage-roms.mount kiddos-hardware.service
+After=local-fs.target storage-roms.mount kiddos-hardware.service
 RequiresMountsFor=/storage /storage/roms
 
 [Service]
