@@ -313,6 +313,7 @@ class MediaManagerApp:
                 lb.bind('<<ListboxSelect>>', lambda _e: self.on_game_select())
             else:
                 lb.bind('<<ListboxSelect>>', lambda _e: self.update_selected_summary())
+            lb.bind('<Button-1>', lambda e, f=folder: self.toggle_list_item(e, f))
             self.cat_boxes[folder] = lb
 
         bot = ttk.Frame(parent)
@@ -514,6 +515,28 @@ class MediaManagerApp:
             for idx in lb.curselection():
                 chosen.append(self.cat_bundles[folder][idx])
         return chosen
+
+    def toggle_list_item(self, event, folder):
+        # Allow Shift+click range selection to behave normally
+        if event.state & 0x0001:
+            return None
+        lb = self.cat_boxes[folder]
+        if lb.size() == 0:
+            return "break"
+        idx = lb.nearest(event.y)
+        bbox = lb.bbox(idx)
+        if not bbox or not (bbox[1] <= event.y <= bbox[1] + bbox[3]):
+            return "break"
+        if lb.selection_includes(idx):
+            lb.selection_clear(idx)
+        else:
+            lb.selection_set(idx)
+        lb.activate(idx)
+        if folder == 'Games':
+            self.on_game_select()
+        else:
+            self.update_selected_summary()
+        return "break"
 
     def clear_send_selection(self):
         self.selected_game_paths.clear()
