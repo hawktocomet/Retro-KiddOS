@@ -1,8 +1,6 @@
 # Input Controls
 
-This document describes the Phase 3 SDL frontend controls. New platform
-profiles and per-core game behavior remain subject to consolidated physical
-acceptance on Blue.
+This document describes the handheld SDL2 frontend and media player controls.
 
 ## KiddOS frontend
 
@@ -13,9 +11,7 @@ acceptance on Blue.
 - Hold Select for two seconds: return to KiddOS Home. A short Select press
   continues to reach the running game normally.
 - X: opens individual game settings only inside the PIN-protected Parent Center.
-- In parent game settings, choose Resume, Fresh Start, confirmed Reset Resume Point,
-  Easy Mode, or Configure Game Assistance. On the assistance list, Up/Down moves,
-  A toggles a cheat, L/R selects Recommended/All/Enabled, and B returns.
+- In parent game settings, choose Resume, Fresh Start, or confirmed Reset Resume Point.
 
 ## During gameplay
 
@@ -93,8 +89,5 @@ The Parent Center and X progress action are inaccessible to children outside
 the PIN-gated parent flow. The hardware service continues to own brightness,
 audio, mute, and the Home hold.
 
-The installed firmware has readable candidate cores for all seven supported
-Phase 3 platform groups. Physical button mapping, stretch, save-state behavior,
-and game compatibility for the newly enabled cores remain pending owner review.
 The power key uses its normal logind handling outside the active music player;
-music-only interception is documented above and awaits physical acceptance.
+music-only Pocket Mode interception is documented above.
