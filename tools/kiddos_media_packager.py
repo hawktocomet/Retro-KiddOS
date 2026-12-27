@@ -344,6 +344,10 @@ class MediaManagerApp:
         self.copy_btn.pack(side='right')
         self.widgets.append(self.copy_btn)
 
+        self.os_btn = ttk.Button(bot, text='Update KiddOS OS…', command=self.start_os_update)
+        self.os_btn.pack(side='right', padx=(0, 8))
+        self.widgets.append(self.os_btn)
+
     def refresh_existing_shows(self):
         tv_dir = Path(self.lib_dir.get()).expanduser() / 'TV Shows'
         shows = set()
@@ -829,6 +833,57 @@ class MediaManagerApp:
         except queue.Empty:
             pass
         self.root.after(100, self.tick)
+
+    def start_os_update(self):
+        if not self.cards:
+            messagebox.showinfo('Update KiddOS OS', 'Plug in a handheld SD card and click Scan for SD Card first.')
+            return
+        dev = self.cards[0]['dev']
+        if not dev.startswith('/dev/'):
+            messagebox.showinfo('Update KiddOS OS', 'Could not determine block device path for this SD card.')
+            return
+        base_dev = re.sub(r'p?\d+$', '', dev)
+        ws = HERE.parent.parent / 'Build-Workspace'
+        default_dir = ws if ws.is_dir() else Path.home()
+        latest_imgs = sorted(ws.glob('release-output-*/kiddos-os.img')) if ws.is_dir() else []
+        if latest_imgs and messagebox.askyesno('Use Latest Built OS?', f'Update {base_dev} using your latest KiddOS build?\n\n{latest_imgs[-1]}\n\n(Saves, TV/movie resume positions, PIN, and media are kept safe.)'):
+            chosen_img = str(latest_imgs[-1])
+        else:
+            picked = run_dialog('Choose KiddOS OS Image (.img)', default_dir, multi=False, patterns='*.img')
+            if not picked:
+                return
+            chosen_img = picked[0]
+        updater = HERE / 'release-image' / 'update-sd.sh'
+        if not updater.is_file():
+            messagebox.showerror('Missing Updater', f'Could not find {updater}')
+            return
+        self.cancel_flag.clear()
+        self.set_locked(True)
+        threading.Thread(target=self.run_os_update, args=(str(updater), chosen_img, base_dev), daemon=True).start()
+
+    def run_os_update(self, updater, img_path, base_dev):
+        try:
+            self.q.put(('pct', 15, f'Backing up saves & updating KiddOS OS on {base_dev}…'))
+            proc = subprocess.Popen(['pkexec', updater, img_path, base_dev], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            last_line = ''
+            for line in proc.stdout:
+                s = line.strip()
+                if s:
+                    last_line = s
+                    if '[1/4]' in s:
+                        self.q.put(('pct', 20, s))
+                    elif '[2/4]' in s:
+                        self.q.put(('pct', 35, s))
+                    elif '[3/4]' in s:
+                        self.q.put(('pct', 55, s))
+                    elif '[4/4]' in s:
+                        self.q.put(('pct', 80, s))
+            proc.wait()
+            if proc.returncode != 0:
+                raise RuntimeError(last_line or 'OS update failed.')
+            self.q.put(('done', True, f'KiddOS OS updated on {base_dev}! Saves, watch progress & media preserved.'))
+        except Exception as e:
+            self.q.put(('done', False, str(e)))
 
     def on_close(self):
         if self.busy:

@@ -102,7 +102,7 @@ RETROARCH_HOTKEY_ACTIONS = (
     "toggle_fast_forward", "toggle_fullscreen", "toggle_slowmotion",
     "volume_down", "volume_up",
 )
-INTERMEDIATE_DEVELOPMENT_IMAGE_NAME = "kiddos-green-development-expandable.img"
+INTERMEDIATE_DEVELOPMENT_IMAGE_NAME = "kiddos-os.img"
 CHRISTMAS_RELEASE_IMAGE_NAME = "kiddos-compact-expandable-release.img"
 DISK_ID = 0xC2D0771B
 

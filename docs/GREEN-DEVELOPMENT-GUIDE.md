@@ -16,4 +16,4 @@ python3 tools/release-image/tests/factory_audit_test.py
 ## Image build and SD card flash
 
 ./tools/release-image/build.sh
-./tools/release-image/flash-sd.sh /path/to/output/kiddos-green-development-expandable.img /dev/mmcblk0
+./tools/release-image/flash-sd.sh /path/to/output/kiddos-os.img /dev/mmcblk0

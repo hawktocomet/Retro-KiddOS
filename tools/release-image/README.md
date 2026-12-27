@@ -20,6 +20,6 @@ Builds a fixed-geometry **8 GB (7,948,206,080-byte) DOS/MBR image** with all thr
 
 ## One-Command Flash & Host-Side `GAMES` Expansion
 
-    ./tools/release-image/flash-sd.sh /path/to/output/kiddos-green-development-expandable.img /dev/mmcblk0
+    ./tools/release-image/flash-sd.sh /path/to/output/kiddos-os.img /dev/mmcblk0
 
 `flash-sd.sh` verifies the SHA-256 readback and automatically expands `GAMES` (`p3`) to fill larger SD cards (32 GB+) on the host before ejecting.
