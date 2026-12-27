@@ -11,7 +11,7 @@ workflows.
 
 The active product scope and future backlog are documented in
 [`docs/CURRENT-PRODUCT-DIRECTION-2026-11-30.md`](docs/CURRENT-PRODUCT-DIRECTION-2026-11-30.md)
-and [`docs/DEVELOPMENT-ROADMAP-2026-12-13.md`](docs/DEVELOPMENT-ROADMAP-2026-12-13.md).
+.
 
 ## Project boundaries
 
@@ -35,8 +35,6 @@ The application build instructions and required external toolchain are in
 does not include the external sysroot or a complete firmware image.
 The fresh-clone host commands and Green bring-up guide are in
 [`docs/GREEN-DEVELOPMENT-GUIDE.md`](docs/GREEN-DEVELOPMENT-GUIDE.md).
-The local active-input and archive storage policy is in
-[`docs/DEVELOPMENT-STORAGE.md`](docs/DEVELOPMENT-STORAGE.md).
 
 ## Quick image build and SD card flash
 
