@@ -11,13 +11,58 @@ IMG_EXT = {'.jpg', '.jpeg', '.png', '.webp'}
 PLATFORMS = ['gb', 'gbc', 'gba', 'nes', 'snes', 'genesis', 'megadrive', 'ngp', 'ngpc', 'arcade']
 ARCHIVE_FOLDERS = ('Games', 'Movies', 'TV Shows', 'Music')
 BASE = Path(__file__).resolve().parent
-SMB_DEFAULT = Path("/run/user/1000/gvfs/smb-share:server=192.168.0.241,share=d_drive/KiddOS Media")
+SMB_SHARE_ROOT = Path("/run/user/1000/gvfs/smb-share:server=192.168.0.241,share=d_drive")
+SMB_DEFAULT = SMB_SHARE_ROOT / "KiddOS Media"
 
 def tool(name):
     for p in (BASE / (name + '.exe'), BASE / name):
         if p.is_file():
             return str(p)
     return shutil.which(name)
+
+def native_pick_files(title, initial_dir, multiple=True, filter_label="Media files", patterns="*"):
+    start = str(initial_dir if Path(initial_dir).is_dir() else Path.home())
+    if not start.endswith('/'):
+        start += '/'
+    zenity = tool('zenity')
+    if zenity:
+        cmd = [zenity, '--file-selection', f'--title={title}', f'--filename={start}']
+        if multiple:
+            cmd.extend(['--multiple', '--separator=\n'])
+        if patterns != "*":
+            cmd.append(f'--file-filter={filter_label} | {patterns}')
+            cmd.append('--file-filter=All files | *')
+        res = subprocess.run(cmd, capture_output=True, text=True)
+        if res.returncode == 0 and res.stdout.strip():
+            return [p for p in res.stdout.strip().split('\n') if p]
+        return []
+    kdialog = tool('kdialog')
+    if kdialog:
+        cmd = [kdialog, '--getopenfilename', start, f'{patterns} | {filter_label}', '--title', title]
+        if multiple:
+            cmd.extend(['--multiple', '--separate-output'])
+        res = subprocess.run(cmd, capture_output=True, text=True)
+        if res.returncode == 0 and res.stdout.strip():
+            return [p for p in res.stdout.strip().split('\n') if p]
+        return []
+    if multiple:
+        return list(filedialog.askopenfilenames(title=title, initialdir=start))
+    chosen = filedialog.askopenfilename(title=title, initialdir=start)
+    return [chosen] if chosen else []
+
+def native_pick_folder(title, initial_dir):
+    start = str(initial_dir if Path(initial_dir).is_dir() else Path.home())
+    if not start.endswith('/'):
+        start += '/'
+    zenity = tool('zenity')
+    if zenity:
+        res = subprocess.run([zenity, '--file-selection', '--directory', f'--title={title}', f'--filename={start}'], capture_output=True, text=True)
+        return res.stdout.strip() if res.returncode == 0 else ''
+    kdialog = tool('kdialog')
+    if kdialog:
+        res = subprocess.run([kdialog, '--getexistingdirectory', start, '--title', title], capture_output=True, text=True)
+        return res.stdout.strip() if res.returncode == 0 else ''
+    return filedialog.askdirectory(title=title, initialdir=start) or ''
 
 def probe(fp, src):
     flags = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
@@ -119,10 +164,11 @@ class App:
         self.controls = []
         self.archive_bundles = []
         self.sd_targets = []
+        self.last_browse_dir = SMB_SHARE_ROOT if SMB_SHARE_ROOT.is_dir() else (Path.home() / 'Downloads')
 
         root.title('KiddOS Media Manager')
-        root.geometry('980x740')
-        root.minsize(700, 580)
+        root.geometry('980x760')
+        root.minsize(720, 600)
 
         outer = ttk.Frame(root, padding=16)
         outer.pack(fill='both', expand=True)
@@ -206,18 +252,37 @@ class App:
         e_art = ttk.Entry(art_row, textvariable=self.art_var)
         e_art.pack(side='left', fill='x', expand=True)
         self.controls.append(e_art)
-        b_art = ttk.Button(art_row, text='Choose Image…', command=self.pick_art)
+        b_art_dl = ttk.Button(art_row, text='From Downloads…', command=lambda: self.pick_art(Path.home() / 'Downloads'))
+        b_art_dl.pack(side='left', padx=(6, 0))
+        self.controls.append(b_art_dl)
+        b_art = ttk.Button(art_row, text='Browse Image…', command=self.pick_art)
         b_art.pack(side='left', padx=(6, 0))
         self.controls.append(b_art)
 
         src_box = ttk.LabelFrame(f, text='Source File(s) / Playlist Tracks', padding=10)
         src_box.pack(fill='both', expand=True, pady=(0, 8))
 
+        jump_bar = ttk.Frame(src_box)
+        jump_bar.pack(fill='x', pady=(0, 6))
+        ttk.Label(jump_bar, text='Quick Add From:').pack(side='left', padx=(0, 6))
+        shortcuts = [
+            ('Downloads', Path.home() / 'Downloads'),
+            ('d_drive Share', SMB_SHARE_ROOT),
+            ('Movies Share', SMB_SHARE_ROOT / 'MOVIES'),
+            ('TV Share', SMB_SHARE_ROOT / 'TV SHOWS'),
+            ('Music Share', SMB_SHARE_ROOT / 'MUSIC'),
+            ('Home', Path.home()),
+        ]
+        for label, target_dir in shortcuts:
+            b = ttk.Button(jump_bar, text=label, command=lambda d=target_dir: self.add(d))
+            b.pack(side='left', padx=(0, 5))
+            self.controls.append(b)
+
         bar = ttk.Frame(src_box)
         bar.pack(fill='x')
         for label, fn in [
-            ('Add File(s)', self.add),
-            ('Add Folder', self.folder),
+            ('Add File(s)…', self.add),
+            ('Add Folder…', self.folder),
             ('Move Up', lambda: self.move_item(-1)),
             ('Move Down', lambda: self.move_item(1)),
             ('Remove Selected', self.remove_selected),
@@ -321,6 +386,10 @@ class App:
             return AUDIO_EXT
         return VIDEO_EXT
 
+    def filter_spec(self):
+        exts = sorted(self.allowed_exts())
+        return f"{self.kind.get()} files", " ".join("*" + e for e in exts)
+
     def toggle_kind(self):
         for w in (self.platform_lbl, self.platform_combo, self.season_lbl, self.season_entry, self.story_chk):
             w.pack_forget()
@@ -339,10 +408,11 @@ class App:
         else:
             self.title_label.config(text='Movie Title:')
 
-    def pick_art(self):
-        p = filedialog.askopenfilename(title='Select Cover or Poster Image', filetypes=[('Images', '*.jpg *.jpeg *.png *.webp')])
-        if p:
-            self.art_var.set(p)
+    def pick_art(self, start_dir=None):
+        base = start_dir if (start_dir and Path(start_dir).is_dir()) else (Path.home() / 'Downloads')
+        chosen = native_pick_files('Select Cover or Poster Image', base, multiple=False, filter_label='Images', patterns='*.jpg *.jpeg *.png *.webp')
+        if chosen:
+            self.art_var.set(chosen[0])
 
     def refresh_list(self):
         self.list.delete(0, 'end')
@@ -355,6 +425,8 @@ class App:
         added = 0
         for p in paths:
             p = Path(p).resolve()
+            if p.parent.is_dir():
+                self.last_browse_dir = p.parent
             if p.suffix.lower() in exts and p not in self.files:
                 self.files.append(p)
                 added += 1
@@ -427,12 +499,17 @@ class App:
             win.destroy()
         ttk.Button(win, text='Use selected track', command=save).pack(pady=12)
 
-    def add(self):
-        self.insert(filedialog.askopenfilenames(title='Select file(s)'))
+    def add(self, start_dir=None):
+        base = start_dir if (start_dir and Path(start_dir).is_dir()) else self.last_browse_dir
+        lbl, pat = self.filter_spec()
+        chosen = native_pick_files(f'Select {self.kind.get()} file(s)', base, multiple=True, filter_label=lbl, patterns=pat)
+        if chosen:
+            self.insert(chosen)
 
     def folder(self):
-        p = filedialog.askdirectory(title='Select Folder')
+        p = native_pick_folder('Select Folder', self.last_browse_dir)
         if p:
+            self.last_browse_dir = Path(p)
             self.insert(sorted(x for x in Path(p).rglob('*') if x.is_file()))
 
     def clear(self):
@@ -442,7 +519,7 @@ class App:
         self.status.set('Queue cleared')
 
     def browse(self):
-        p = filedialog.askdirectory(title='Select KiddOS Media Archive Folder')
+        p = native_pick_folder('Select KiddOS Media Archive Folder', self.out.get())
         if p:
             self.out.set(p)
             self.refresh_archive_and_sd()
