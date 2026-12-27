@@ -323,9 +323,14 @@ class MediaManagerApp:
 
         bot = ttk.Frame(parent)
         bot.pack(fill='x')
+        self.wipe_media_var = tk.BooleanVar(value=False)
+        chk_wipe = ttk.Checkbutton(bot, text='Clear old media first', variable=self.wipe_media_var)
+        chk_wipe.pack(side='left')
+        self.widgets.append(chk_wipe)
+
         self.unmount_var = tk.BooleanVar(value=True)
-        chk = ttk.Checkbutton(bot, text='Eject SD card safely when done', variable=self.unmount_var)
-        chk.pack(side='left')
+        chk = ttk.Checkbutton(bot, text='Eject safely', variable=self.unmount_var)
+        chk.pack(side='left', padx=(10, 0))
         self.widgets.append(chk)
 
         b_clr = ttk.Button(bot, text='Clear Selection', command=self.clear_send_selection)
@@ -748,13 +753,16 @@ class MediaManagerApp:
             return
         self.cancel_flag.clear()
         self.set_locked(True)
+        if self.wipe_media_var.get():
+            if not messagebox.askyesno('Clear Old Media', 'Remove existing movies, shows, music, and games from this SD card before copying the new selection?\n\n(KiddOS system files and settings are kept safe.)'):
+                return
         threading.Thread(
             target=self.run_copy,
-            args=(self.cards[0], chosen, self.unmount_var.get()),
+            args=(self.cards[0], chosen, self.wipe_media_var.get(), self.unmount_var.get()),
             daemon=True,
         ).start()
 
-    def run_copy(self, card, chosen, eject):
+    def run_copy(self, card, chosen, wipe_old, eject):
         mounted_dev = None
         try:
             mp, dev = card['mp'], card['dev']
@@ -767,6 +775,15 @@ class MediaManagerApp:
                 mounted_dev = dev
 
             dest = Path(mp)
+            if wipe_old:
+                self.q.put(('pct', 8, 'Clearing old media from SD card…'))
+                for entry in dest.iterdir():
+                    if entry.name == '.kiddos' or entry.name.startswith('System Volume'):
+                        continue
+                    if entry.is_dir():
+                        shutil.rmtree(entry)
+                    else:
+                        entry.unlink()
             need = sum(z.stat().st_size for z in chosen)
             if need > shutil.disk_usage(dest).free:
                 raise RuntimeError('Not enough free space on this SD card.')
