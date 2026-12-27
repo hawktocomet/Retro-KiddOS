@@ -34,6 +34,7 @@ inline std::vector<std::string> movieMpvLaunchArguments(
         "--audio-device=alsa/kiddos_guard",
         "--audio-format=s16", "--audio-samplerate=48000",
         "--audio-channels=stereo",
+        "--af=lavfi=[dynaudnorm=f=150:g=15:p=0.9]",
         "--fullscreen",
     };
     appendMpvScalingArguments(arguments, scaling);
@@ -63,6 +64,7 @@ inline std::vector<std::string> tvMpvLaunchArguments(
         "--audio-device=alsa/kiddos_guard",
         "--audio-format=s16", "--audio-samplerate=48000",
         "--audio-channels=stereo",
+        "--af=lavfi=[dynaudnorm=f=150:g=15:p=0.9]",
         "--fullscreen",
     };
     appendMpvScalingArguments(arguments, scaling);
