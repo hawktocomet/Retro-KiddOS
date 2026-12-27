@@ -122,6 +122,8 @@ class MediaManagerApp:
         self.busy = False
         self.widgets = []
         self.cat_bundles = {k: [] for k in FOLDERS}
+        self.visible_games = []
+        self.selected_game_paths = set()
         self.cat_boxes = {}
         self.cards = []
         self.thumb_img = None
@@ -272,9 +274,21 @@ class MediaManagerApp:
         for idx, folder in enumerate(FOLDERS):
             box_frame = ttk.LabelFrame(mid, text=folder, padding=6)
             box_frame.grid(row=idx // 2, column=idx % 2, sticky='nsew', padx=4, pady=4)
+            if folder == 'Games':
+                fbar = ttk.Frame(box_frame)
+                fbar.pack(fill='x', pady=(0, 4))
+                ttk.Label(fbar, text='System:').pack(side='left')
+                self.game_filter_var = tk.StringVar(value='All Systems')
+                self.game_filter_box = ttk.Combobox(fbar, textvariable=self.game_filter_var, values=['All Systems'], width=14, state='readonly')
+                self.game_filter_box.pack(side='left', padx=(6, 0))
+                self.game_filter_box.bind('<<ComboboxSelected>>', lambda _e: self.apply_game_filter())
+                self.widgets.append(self.game_filter_box)
             lb = tk.Listbox(box_frame, selectmode='extended', exportselection=False, height=5)
             lb.pack(fill='both', expand=True)
-            lb.bind('<<ListboxSelect>>', lambda _e: self.update_selected_summary())
+            if folder == 'Games':
+                lb.bind('<<ListboxSelect>>', lambda _e: self.on_game_select())
+            else:
+                lb.bind('<<ListboxSelect>>', lambda _e: self.update_selected_summary())
             self.cat_boxes[folder] = lb
 
         bot = ttk.Frame(parent)
@@ -423,25 +437,62 @@ class MediaManagerApp:
         root_dir = Path(self.lib_dir.get()).expanduser()
         for folder in FOLDERS:
             self.cat_bundles[folder].clear()
-            lb = self.cat_boxes[folder]
-            lb.delete(0, 'end')
             sub = root_dir / folder
             if sub.is_dir():
-                for z in sorted(sub.glob('*.zip')):
+                self.cat_bundles[folder] = sorted(sub.glob('*.zip'))
+            if folder != 'Games':
+                lb = self.cat_boxes[folder]
+                lb.delete(0, 'end')
+                for z in self.cat_bundles[folder]:
                     mb = z.stat().st_size / (1024 * 1024)
-                    self.cat_bundles[folder].append(z)
                     lb.insert('end', f"{z.stem}  ({mb:.0f} MB)")
+
+        existing_games = set(self.cat_bundles['Games'])
+        self.selected_game_paths.intersection_update(existing_games)
+        found_systems = sorted({z.stem.split(' - ', 1)[0].upper() for z in self.cat_bundles['Games'] if ' - ' in z.stem})
+        filter_opts = ['All Systems'] + found_systems
+        self.game_filter_box['values'] = filter_opts
+        if self.game_filter_var.get() not in filter_opts:
+            self.game_filter_var.set('All Systems')
+        self.apply_game_filter()
+
+    def apply_game_filter(self):
+        wanted = self.game_filter_var.get()
+        lb = self.cat_boxes['Games']
+        lb.delete(0, 'end')
+        self.visible_games = []
+        for z in self.cat_bundles['Games']:
+            sys_tag = z.stem.split(' - ', 1)[0].upper() if ' - ' in z.stem else 'OTHER'
+            if wanted == 'All Systems' or sys_tag == wanted:
+                self.visible_games.append(z)
+                mb = z.stat().st_size / (1024 * 1024)
+                lb.insert('end', f"{z.stem}  ({mb:.0f} MB)")
+                if z in self.selected_game_paths:
+                    lb.selection_set(len(self.visible_games) - 1)
+        self.update_selected_summary()
+
+    def on_game_select(self):
+        lb = self.cat_boxes['Games']
+        sel_indices = set(lb.curselection())
+        for idx, z in enumerate(self.visible_games):
+            if idx in sel_indices:
+                self.selected_game_paths.add(z)
+            else:
+                self.selected_game_paths.discard(z)
         self.update_selected_summary()
 
     def selected_bundles(self):
-        chosen = []
+        chosen = [z for z in self.cat_bundles['Games'] if z in self.selected_game_paths]
         for folder in FOLDERS:
+            if folder == 'Games':
+                continue
             lb = self.cat_boxes[folder]
             for idx in lb.curselection():
                 chosen.append(self.cat_bundles[folder][idx])
         return chosen
 
     def clear_send_selection(self):
+        self.selected_game_paths.clear()
         for lb in self.cat_boxes.values():
             lb.selection_clear(0, 'end')
         self.update_selected_summary()
