@@ -129,8 +129,14 @@ class MediaManagerApp:
         self.thumb_img = None
 
         root.title('KiddOS Media Manager')
-        root.geometry('860x680')
-        root.minsize(680, 560)
+        sw = root.winfo_screenwidth()
+        sh = root.winfo_screenheight()
+        win_w = min(900, max(720, sw - 80))
+        win_h = min(640, max(480, sh - 120))
+        pos_x = max(0, (sw - win_w) // 2)
+        pos_y = max(0, (sh - win_h) // 2 - 20)
+        root.geometry(f'{win_w}x{win_h}+{pos_x}+{pos_y}')
+        root.minsize(680, 460)
 
         main = ttk.Frame(root, padding=16)
         main.pack(fill='both', expand=True)
@@ -182,7 +188,7 @@ class MediaManagerApp:
             b.pack(side='left', padx=(0, 6))
             self.widgets.append(b)
 
-        self.listbox = tk.Listbox(left, height=7)
+        self.listbox = tk.Listbox(left, height=4)
         self.listbox.pack(fill='both', expand=True, pady=(0, 8))
 
         name_row = ttk.Frame(left)
@@ -286,7 +292,7 @@ class MediaManagerApp:
             list_wrap = ttk.Frame(box_frame)
             list_wrap.pack(fill='both', expand=True)
             sb = ttk.Scrollbar(list_wrap, orient='vertical')
-            lb = tk.Listbox(list_wrap, selectmode='extended', exportselection=False, height=5, yscrollcommand=sb.set)
+            lb = tk.Listbox(list_wrap, selectmode='extended', exportselection=False, height=4, yscrollcommand=sb.set)
             sb.config(command=lb.yview)
             sb.pack(side='right', fill='y')
             lb.pack(side='left', fill='both', expand=True)
