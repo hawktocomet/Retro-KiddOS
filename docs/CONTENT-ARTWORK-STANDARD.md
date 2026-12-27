@@ -29,5 +29,4 @@ issues, or release artifacts without documented permission.
 
 These are preparation rules. Supported formats, naming, folder association,
 alpha/animation behavior, failure handling, cache limits, memory use, and UI
-performance remain acceptance work tracked in issue #10. Physical performance
-measurement must wait for Green bring-up.
+performance remain acceptance work tracked in issue #10.
