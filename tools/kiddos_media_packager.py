@@ -283,8 +283,13 @@ class MediaManagerApp:
                 self.game_filter_box.pack(side='left', padx=(6, 0))
                 self.game_filter_box.bind('<<ComboboxSelected>>', lambda _e: self.apply_game_filter())
                 self.widgets.append(self.game_filter_box)
-            lb = tk.Listbox(box_frame, selectmode='extended', exportselection=False, height=5)
-            lb.pack(fill='both', expand=True)
+            list_wrap = ttk.Frame(box_frame)
+            list_wrap.pack(fill='both', expand=True)
+            sb = ttk.Scrollbar(list_wrap, orient='vertical')
+            lb = tk.Listbox(list_wrap, selectmode='extended', exportselection=False, height=5, yscrollcommand=sb.set)
+            sb.config(command=lb.yview)
+            sb.pack(side='right', fill='y')
+            lb.pack(side='left', fill='both', expand=True)
             if folder == 'Games':
                 lb.bind('<<ListboxSelect>>', lambda _e: self.on_game_select())
             else:
