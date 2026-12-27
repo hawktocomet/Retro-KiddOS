@@ -1130,7 +1130,7 @@ def validate_units(rootfs: Path) -> None:
     if any(path.exists() or path.is_symlink() for path in probes):
         raise ValueError("temporary systemd validation paths unexpectedly already exist")
     for probe in probes:
-        probe.write_text("systemd-analyze path validation only\n", encoding="ascii")
+        probe.write_text("#!/bin/sh\nexit 0\n", encoding="ascii")
         probe.chmod(0o755)
     try:
         run(["systemd-analyze", "verify", "--man=no", f"--root={rootfs}", *paths])
