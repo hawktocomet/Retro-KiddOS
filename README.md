@@ -46,6 +46,14 @@ Build a first-boot-ready 8 GB owned-boot image from `main` and flash it to an SD
 
 See [`tools/release-image/README.md`](tools/release-image/README.md) for host prerequisites and firmware input paths.
 
+## Media Manager and in-place SD card updates
+
+Use the desktop Media Manager (`python3 tools/kiddos_media_packager.py`) to convert and bundle games, movies, TV shows, and music/story playlists, load them onto any handheld SD card, and update existing KiddOS SD cards in place while preserving saves and watch progress:
+
+    python3 tools/kiddos_media_packager.py
+
+See [docs/MEDIA-MANAGER-GUIDE.md](docs/MEDIA-MANAGER-GUIDE.md) for full instructions.
+
 ## Licensing and distribution
 
 KiddOS source is GPL-3.0-or-later; see [`LICENSE`](LICENSE). Third-party
