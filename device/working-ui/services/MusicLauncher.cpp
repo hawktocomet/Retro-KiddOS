@@ -206,6 +206,7 @@ bool launchMusic(const MusicTrack& track, double startPositionSeconds) {
               "--audio-device=alsa/kiddos_guard",
               "--audio-format=s16", "--audio-samplerate=48000",
               "--audio-channels=stereo",
+              "--af=lavfi=[dynaudnorm=f=250:g=31:p=0.85]",
               ("--input-ipc-server=" + ipcPath).c_str(),
               startArgument,
               track.path.c_str(), static_cast<char*>(nullptr));
