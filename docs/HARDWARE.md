@@ -4,47 +4,16 @@
 
 FunnyPlaying Retro Pixel Pocket.
 
-Inspected device:
-- Firmware: v1.1.3
-- OS release: RetroPixel 20251127
-- Platform: CoreELEC / AmberELEC-derived firmware
-- Architecture: AArch64
+Specifications:
+- Architecture: AArch64 (Rockchip RK3326, quad-core)
 - Kernel: Linux 4.4.189
-- CPU: Rockchip RK3326, quad-core
-- Reported RAM: approximately 926 MiB
-- Display: 720 × 720
+- Memory: ~926 MiB LPDDR3
+- Display: 720 x 720 square IPS panel
+- Storage: 3-partition SD card (`BOOT` FAT32, `STORAGE` ext4, `GAMES` exFAT)
 
-## Existing firmware infrastructure
+## System architecture
 
-KiddOS reuses the device's existing:
-- Linux firmware and startup process
-- SDL libraries
-- RetroArch and emulator cores
-- ROM storage and game files
-- Physical controller input
-
-The current frontend is a standalone SDL application. It is launched
-through a firmware startup hook that temporarily masks EmulationStation.
-
-## Validation
-
-The device-first frontend was tested successfully on the blue device
-on November 16, 2026.
-
-Verified:
-- Direct startup into KiddOS
-- Game navigation and artwork
-- Game launching through the firmware
-- In-game controls
-- Select + Start return to KiddOS
-- System menu and shutdown confirmation
-- Device shutdown
-
-This validation applies to the tested blue device and its current
-firmware configuration. It does not establish that installation is
-portable to other devices.
-
-## Safety
-
-Do not flash firmware, repartition storage, or modify the original
-startup configuration without an explicit backup and recovery plan.
+KiddOS boots directly into `kiddos.target` without EmulationStation:
+- `retropixel-server` (`device/hardware-service/`) manages audio routing, parent volume limits, backlight brightness, and battery status.
+- `kiddos-ui` (`device/working-ui/`) renders the 720 x 720 SDL2 frontend, launches games via RetroArch (`gambatte_libretro.so`), and plays movies/TV shows via `mpv` with live battery and aspect-ratio overlays.
+- Wi-Fi (`8188eu`) stays off by default on boot until enabled in the PIN-protected Parent Center.
