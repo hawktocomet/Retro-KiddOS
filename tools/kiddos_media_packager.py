@@ -89,6 +89,7 @@ def build_ffmpeg_args(ffmpeg_bin, src, dst, stream_idx=None):
         '-i', str(src), '-map', '0:V:0', '-map', f'0:{stream_idx}' if stream_idx is not None else '0:a:0?',
         '-vf', scale, '-c:v', 'libx264', '-profile:v', 'main', '-level:v', '3.1', '-pix_fmt', 'yuv420p',
         '-preset', 'fast', '-crf', '20', '-maxrate', '1500k', '-bufsize', '3000k',
+        '-af', 'loudnorm=I=-16:TP=-1.5:LRA=9',
         '-c:a', 'aac', '-ac', '2', '-b:a', '128k', '-ar', '48000', '-sn', '-dn', '-movflags', '+faststart', str(dst),
     ]
 
@@ -239,8 +240,12 @@ class MediaManagerApp:
         self.widgets.append(self.ep_ent)
 
         self.story_var = tk.BooleanVar(value=False)
-        self.story_btn = ttk.Checkbutton(self.extra_row, text='Play chapters in order (Audiobook / Story)', variable=self.story_var)
+        self.story_btn = ttk.Checkbutton(self.extra_row, text='Play chapters in order (Story)', variable=self.story_var)
         self.widgets.append(self.story_btn)
+
+        self.norm_audio_var = tk.BooleanVar(value=True)
+        self.norm_audio_btn = ttk.Checkbutton(self.extra_row, text='Normalize volume (-16 LUFS)', variable=self.norm_audio_var)
+        self.widgets.append(self.norm_audio_btn)
 
         self.aud_btn = ttk.Button(self.extra_row, text='Audio Track…', command=self.pick_audio_stream)
         self.widgets.append(self.aud_btn)
@@ -457,7 +462,7 @@ class MediaManagerApp:
         self.ep_var.set(str(max_ep + 1))
 
     def on_type_change(self):
-        for w in (self.sys_lbl, self.sys_box, self.sea_lbl, self.sea_ent, self.ep_lbl, self.ep_ent, self.story_btn, self.aud_btn, self.show_combo):
+        for w in (self.sys_lbl, self.sys_box, self.sea_lbl, self.sea_ent, self.ep_lbl, self.ep_ent, self.story_btn, self.norm_audio_btn, self.aud_btn, self.show_combo):
             w.pack_forget()
         if not self.e_name.winfo_ismapped():
             self.e_name.pack(side='left', fill='x', expand=True)
@@ -479,6 +484,7 @@ class MediaManagerApp:
         elif c == 'Music / Story':
             self.name_lbl.config(text='Playlist Name:')
             self.story_btn.pack(side='left')
+            self.norm_audio_btn.pack(side='left', padx=(10, 0))
         else:
             self.name_lbl.config(text='Movie Title:')
             self.aud_btn.pack(side='right')
@@ -724,11 +730,11 @@ class MediaManagerApp:
         self.set_locked(True)
         threading.Thread(
             target=self.run_pack,
-            args=(c, title, sys_name, sea, ep1, self.story_var.get(), art, list(self.items), out_zip, dict(self.audio_map)),
+            args=(c, title, sys_name, sea, ep1, self.story_var.get(), self.norm_audio_var.get(), art, list(self.items), out_zip, dict(self.audio_map)),
             daemon=True,
         ).start()
 
-    def run_pack(self, c, title, sys_name, sea, ep1, is_story, art, files, out_zip, audio_map):
+    def run_pack(self, c, title, sys_name, sea, ep1, is_story, norm_audio, art, files, out_zip, audio_map):
         stage = Path(tempfile.mkdtemp(prefix='kiddos-'))
         try:
             if c == 'Game':
@@ -749,12 +755,24 @@ class MediaManagerApp:
             elif c == 'Music / Story':
                 if is_story:
                     (stage / rel / 'playlist.conf').write_text('playback_mode=story\n', encoding='utf-8')
+                ff = find_bin('ffmpeg') if norm_audio else None
                 for idx, trk in enumerate(files, 1):
+                    if self.cancel_flag.is_set():
+                        break
                     stem = clean_label(trk.stem)
                     if not re.match(r'^\d{2,3}\s*[-._]', stem):
                         stem = f"{idx:02d} - {stem}"
-                    shutil.copy2(trk, stage / rel / f"{stem}{trk.suffix.lower()}")
-                    self.q.put(('pct', 10 + idx / len(files) * 80, f'Adding track {idx} of {len(files)}…'))
+                    if ff:
+                        out_trk = stage / rel / f"{stem}.m4a"
+                        self.q.put(('pct', 10 + (idx - 1) / len(files) * 80, f'Normalizing track {idx} of {len(files)}: {trk.name}'))
+                        subprocess.run(
+                            [ff, '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', str(trk),
+                             '-vn', '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11', '-c:a', 'aac', '-ac', '2', '-b:a', '192k', '-ar', '48000', str(out_trk)],
+                            check=True,
+                        )
+                    else:
+                        shutil.copy2(trk, stage / rel / f"{stem}{trk.suffix.lower()}")
+                        self.q.put(('pct', 10 + idx / len(files) * 80, f'Adding track {idx} of {len(files)}…'))
             else:
                 ff, fp = find_bin('ffmpeg'), find_bin('ffprobe')
                 for idx, src in enumerate(files, 1):
