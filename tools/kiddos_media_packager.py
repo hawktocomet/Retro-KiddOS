@@ -226,6 +226,8 @@ class MediaManagerApp:
         self.sea_lbl = ttk.Label(self.extra_row, text='Season #:', width=12)
         self.sea_var = tk.StringVar(value='01')
         self.sea_ent = ttk.Entry(self.extra_row, textvariable=self.sea_var, width=5)
+        self.sea_ent.bind('<FocusOut>', lambda _e: self.sync_next_episode_for_season())
+        self.sea_ent.bind('<KeyRelease>', lambda _e: self.sync_next_episode_for_season())
         self.widgets.append(self.sea_ent)
 
         self.ep_lbl = ttk.Label(self.extra_row, text='  First Ep #:')
@@ -353,25 +355,49 @@ class MediaManagerApp:
         tv_dir = Path(self.lib_dir.get()).expanduser() / 'TV Shows'
         if not tv_dir.is_dir():
             return
-        max_ep = 0
+        seasons_found = []
         poster_extracted = None
         for z in sorted(tv_dir.glob(f"{chosen_show} - Season *.zip")):
+            m_sea = re.search(r' - Season (\d{1,2})\b', z.stem)
+            if m_sea:
+                seasons_found.append(int(m_sea.group(1)))
+            if poster_extracted is None:
+                try:
+                    with zipfile.ZipFile(z, 'r') as zf:
+                        for name in zf.namelist():
+                            if name.lower().endswith('/poster.jpg'):
+                                cache_art = Path(tempfile.gettempdir()) / f"kiddos-poster-{chosen_show}.jpg"
+                                cache_art.write_bytes(zf.read(name))
+                                poster_extracted = cache_art
+                                break
+                except Exception:
+                    pass
+        if poster_extracted and not self.art_path.get().strip():
+            self.update_preview(poster_extracted)
+        if seasons_found:
+            self.sea_var.set(str(max(seasons_found)).zfill(2))
+        self.sync_next_episode_for_season()
+
+    def sync_next_episode_for_season(self):
+        chosen_show = clean_label(self.name_var.get())
+        raw_sea = self.sea_var.get().strip()
+        if not chosen_show or not raw_sea.isdigit():
+            return
+        target_sea = raw_sea.zfill(2)
+        tv_dir = Path(self.lib_dir.get()).expanduser() / 'TV Shows'
+        if not tv_dir.is_dir():
+            return
+        max_ep = 0
+        for z in sorted(tv_dir.glob(f"{chosen_show} - Season {target_sea}*.zip")):
             try:
                 with zipfile.ZipFile(z, 'r') as zf:
                     for name in zf.namelist():
-                        if name.lower().endswith('/poster.jpg') and poster_extracted is None:
-                            cache_art = Path(tempfile.gettempdir()) / f"kiddos-poster-{chosen_show}.jpg"
-                            cache_art.write_bytes(zf.read(name))
-                            poster_extracted = cache_art
                         m = re.search(r'S(\d{2})E(\d{2})', name, re.I)
-                        if m and m.group(1) == self.sea_var.get().strip().zfill(2):
+                        if m and m.group(1) == target_sea:
                             max_ep = max(max_ep, int(m.group(2)))
             except Exception:
                 pass
-        if poster_extracted and not self.art_path.get().strip():
-            self.update_preview(poster_extracted)
-        if max_ep > 0:
-            self.ep_var.set(str(max_ep + 1))
+        self.ep_var.set(str(max_ep + 1))
 
     def on_type_change(self):
         for w in (self.sys_lbl, self.sys_box, self.sea_lbl, self.sea_ent, self.ep_lbl, self.ep_ent, self.story_btn, self.aud_btn, self.show_combo):
