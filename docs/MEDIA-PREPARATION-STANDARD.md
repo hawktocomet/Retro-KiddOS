@@ -13,38 +13,34 @@ Because video decoding and scaling run on the Cortex-A35 CPU cores:
 
 - **Avoid HEVC (H.265), VP9, AV1, and 10-bit H.264 (`yuv420p10le`):** These
   exceed real-time CPU decoding headroom on RK3326 and drop frames.
-- **Avoid 1080p/4K files:** The physical display is `720x720`; resolutions
-  wider than `720px` waste CPU cycles downscaling in `--vo=sdl` and drain
-  battery faster.
-- **Match 48 kHz stereo audio:** Encoding directly to 48 kHz stereo AAC avoids
-  live multi-channel downmixing and sample-rate conversion.
+- **Keep resolutions within `640x480`:** `640x360` (16:9) and `640x480` (4:3)
+  decode effortlessly at full frame rate on Cortex-A35, minimize `--vo=sdl`
+  scaling overhead, preserve battery, and keep file sizes compact.
+- **Match 48 kHz stereo audio:** Encoding directly to 48 kHz stereo AAC-LC
+  avoids live multi-channel downmixing and sample-rate conversion.
+
+## GUI converter tool
+
+Run the included cross-platform Tkinter converter (`tools/kiddos_video_converter.py`)
+to batch-convert movies and TV season folders with automatic English audio
+track selection and non-overwriting output:
+
+    python3 tools/kiddos_video_converter.py
 
 ## Video standard (Movies & TV Shows)
 
 | Parameter | Target |
 | --- | --- |
 | Container | `.mp4` (`-movflags +faststart` for instant seeking) |
-| Video codec | H.264 (`libx264`), `yuv420p` (8-bit), Main or High profile, Level `3.1` |
-| Resolution | Fit within `720x720` without upscaling (`720x404` for 16:9, `720x540` for 4:3) |
+| Video codec | H.264 (`libx264`), `yuv420p` (8-bit), Main profile, Level `3.1` |
+| Resolution | Fit within `640x480` without stretching or upscaling (`640x360` for 16:9, `640x480` for 4:3) |
 | Frame rate | Preserve source frame rate (`23.976`, `24`, `25`, `29.97`, or `30` fps) |
-| Video bitrate / CRF | `-crf 21` with `-maxrate 1800k -bufsize 3600k` |
-| Audio codec | AAC-LC (`aac`), Stereo (`2` channels), `48000 Hz`, `128k`–`160k` |
+| Video bitrate / CRF | `-crf 20` with `-maxrate 1500k -bufsize 3000k` |
+| Audio codec | AAC-LC (`aac`), Stereo (`2` channels), `48000 Hz`, `128k` |
 
-### `ffmpeg` command for Movies & TV Episodes
+### `ffmpeg` CLI equivalent
 
-Convert any source video to full-frame-rate handheld `.mp4` (automatically
-preserving aspect ratio, keeping even dimensions, never upscaling smaller
-sources, and burning in soft subtitles only if needed):
-
-    ffmpeg -i "input.mkv"       -vf "scale='min(720,iw)':'min(720,ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2"       -c:v libx264 -profile:v high -level 3.1 -pix_fmt yuv420p       -preset slow -crf 21 -maxrate 1800k -bufsize 3600k       -c:a aac -ac 2 -ar 48000 -b:a 128k       -movflags +faststart       "output.mp4"
-
-### Batch convert a TV Season folder
-
-    mkdir -p converted
-    for f in *.mkv *.mp4 *.avi; do
-      [ -f "$f" ] || continue
-      ffmpeg -i "$f"         -vf "scale='min(720,iw)':'min(720,ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2"         -c:v libx264 -profile:v high -level 3.1 -pix_fmt yuv420p         -preset slow -crf 21 -maxrate 1800k -bufsize 3600k         -c:a aac -ac 2 -ar 48000 -b:a 128k         -movflags +faststart         "converted/${f%.*}.mp4"
-    done
+    ffmpeg -i "input.mkv"       -map 0:V:0 -map 0:a:0?       -vf "scale='min(640,iw)':'min(480,ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1"       -c:v libx264 -profile:v main -level:v 3.1 -pix_fmt yuv420p       -preset fast -crf 20 -maxrate 1500k -bufsize 3000k       -c:a aac -profile:a aac_low -ac 2 -ar 48000 -b:a 128k       -sn -dn -map_chapters -1 -movflags +faststart       "output.mp4"
 
 ## Audio standard (Music & Story Playlists)
 
