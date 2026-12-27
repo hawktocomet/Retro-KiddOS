@@ -30,12 +30,10 @@ A game must have adjacent artwork with the same filename stem. Supported
 artwork extensions are `.png`, `.jpg`, and `.webp`, with PNG preferred,
 then JPG, then WebP. Extension matching is case-insensitive.
 
-Ambiguous extensions are interpreted from their platform directory. The
-preferred core names are candidates; only an installed, readable candidate
-enables that platform in Parent Center. Blue's firmware contains readable
-AArch64 builds of all seven preferred candidate cores. Core presence is
-verified; representative gameplay performance and Arcade set/revision/BIOS
-compatibility remain game-specific and pending physical evaluation.
+Ambiguous extensions are interpreted from their platform directory. Only
+platforms with an installed, readable libretro core in `/storage/cores` or
+`/tmp/cores` (such as `gambatte_libretro.so` for GB/GBC) are enabled in
+Parent Center.
 
 ## Other media discovery
 
@@ -132,8 +130,8 @@ eligibility checks, slot assignment persistence, and content launch/playback.
 The Parent Center does not require Wi-Fi, HTTP, Python, or a browser-based
 management server.
 
-Wi-Fi functionality remains a separate service and still uses the
-`wifi_helper.py` helper.
+Wi-Fi management is handled natively via `connmanctl` (`WifiService.cpp`)
+inside the PIN-protected Parent Center.
 
 ## Current scope and limitations
 
@@ -144,22 +142,9 @@ Wi-Fi functionality remains a separate service and still uses the
 - Per-game Resume/Fresh Start settings and targeted state reset are implemented;
   actual save/resume compatibility still needs validation on each supported
   core and is not claimed as physically accepted.
-- Game Assistance uses a generated offline catalog from a pinned upstream
-  Libretro database and same-commit No-Intro metadata. It matches exact raw ROM
-  platform, size and SHA-1, checks the installed core mapping, and retains
-  independent persistent Master/Game/Cheat controls. The 50-game Blue library
-  has usable exact-match data for 25 games: GB 5/5, GBC 4/5, GBA 2/5, NES 3/5,
-  SNES 5/5, Genesis 5/5, NGP 0/5, NGPC 1/5, Arcade 0/10. NGP's upstream
-  entries contain only `??` placeholder codes and are not offered. FBNeo is
-  excluded pending exact archive-set matching and native activation validation.
-  Physical effects for newly covered cores remain unverified. See the
-  [catalog expansion report](overnight/2026-12-11-game-assistance-catalog-expansion.md)
-  and [prior audit](overnight/2026-12-10-game-assistance-audit.md).
 - Movies, playlists, and TV shows require their category-specific artwork and
   media content.
 - Music playlists and TV seasons are assignable containers; tracks and
   individual episodes are not Parent Center items.
 - Artwork replaced in place may not be detected until the application
   reloads its library data.
-- Multiplayer workflows are retired from active product development; historical
-  investigation remains on preserved branches.
