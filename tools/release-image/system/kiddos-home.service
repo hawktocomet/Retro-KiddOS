@@ -1,9 +1,8 @@
 [Unit]
 Description=KiddOS Home frontend
-Requires=kiddos-hardware.service
-After=local-fs.target kiddos-hardware.service
-RequiresMountsFor=/storage/roms
-ConditionFileIsExecutable=/storage/roms/.kiddos/kiddos-ui
+Requires=storage.mount storage-roms.mount kiddos-hardware.service
+After=local-fs.target storage.mount storage-roms.mount kiddos-hardware.service
+RequiresMountsFor=/storage /storage/roms
 
 [Service]
 Type=exec
