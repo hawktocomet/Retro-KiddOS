@@ -238,8 +238,13 @@ class App:
 
         self.season_lbl = ttk.Label(title_row, text='  Season #:')
         self.season_var = tk.StringVar(value='01')
-        self.season_entry = ttk.Entry(title_row, textvariable=self.season_var, width=5)
+        self.season_entry = ttk.Entry(title_row, textvariable=self.season_var, width=4)
         self.controls.append(self.season_entry)
+
+        self.start_ep_lbl = ttk.Label(title_row, text='  Start Ep #:')
+        self.start_ep_var = tk.StringVar(value='1')
+        self.start_ep_entry = ttk.Entry(title_row, textvariable=self.start_ep_var, width=4)
+        self.controls.append(self.start_ep_entry)
 
         self.story_var = tk.BooleanVar(value=False)
         self.story_chk = ttk.Checkbutton(title_row, text='Story / Audiobook mode', variable=self.story_var)
@@ -391,7 +396,7 @@ class App:
         return f"{self.kind.get()} files", " ".join("*" + e for e in exts)
 
     def toggle_kind(self):
-        for w in (self.platform_lbl, self.platform_combo, self.season_lbl, self.season_entry, self.story_chk):
+        for w in (self.platform_lbl, self.platform_combo, self.season_lbl, self.season_entry, self.start_ep_lbl, self.start_ep_entry, self.story_chk):
             w.pack_forget()
         k = self.kind.get()
         if k == 'Game':
@@ -402,6 +407,8 @@ class App:
             self.title_label.config(text='Show Name:')
             self.season_lbl.pack(side='left')
             self.season_entry.pack(side='left', padx=(4, 0))
+            self.start_ep_lbl.pack(side='left')
+            self.start_ep_entry.pack(side='left', padx=(4, 0))
         elif k == 'Music Playlist':
             self.title_label.config(text='Playlist Name:')
             self.story_chk.pack(side='left', padx=(10, 0))
@@ -562,12 +569,26 @@ class App:
         if kind == 'TV Season' and not season_num.isdigit():
             messagebox.showinfo('Invalid Season', 'Enter a numeric season number (e.g. 01).')
             return
+        start_ep = 1
+        if kind == 'TV Season':
+            raw_ep = self.start_ep_var.get().strip()
+            if not raw_ep.isdigit() or int(raw_ep) < 1:
+                messagebox.showinfo('Invalid Episode', 'Enter a numeric starting episode number (e.g. 1 or 6).')
+                return
+            start_ep = int(raw_ep)
 
         platform = self.platform_var.get().strip().lower()
         archive_root = Path(self.out.get()).expanduser().resolve()
         folder_map = {'Game': 'Games', 'Movie': 'Movies', 'TV Season': 'TV Shows', 'Music Playlist': 'Music'}
         sub_dir = archive_root / folder_map[kind]
-        zip_name = f"{platform.upper()} - {title}.zip" if kind == 'Game' else (f"{title} - Season {season_num}.zip" if kind == 'TV Season' else f"{title}.zip")
+        if kind == 'Game':
+            zip_name = f"{platform.upper()} - {title}.zip"
+        elif kind == 'TV Season':
+            end_ep = start_ep + len(self.files) - 1
+            ep_tag = f"E{start_ep:02d}" if start_ep == end_ep else f"E{start_ep:02d}-E{end_ep:02d}"
+            zip_name = f"{title} - Season {season_num} ({ep_tag}).zip"
+        else:
+            zip_name = f"{title}.zip"
         final_zip = sub_dir / zip_name
         if final_zip.exists():
             messagebox.showwarning('Already Exists', f"{final_zip} already exists. Delete or rename it first.")
@@ -577,11 +598,11 @@ class App:
         self._set_busy(True)
         threading.Thread(
             target=self.worker_stage,
-            args=(kind, title, platform, season_num, self.story_var.get(), art_path, list(self.files), final_zip, self.mode.get(), dict(self.overrides)),
+            args=(kind, title, platform, season_num, start_ep, self.story_var.get(), art_path, list(self.files), final_zip, self.mode.get(), dict(self.overrides)),
             daemon=True,
         ).start()
 
-    def worker_stage(self, kind, title, platform, season_num, is_story, art_path, files, final_zip, mode, overrides):
+    def worker_stage(self, kind, title, platform, season_num, start_ep, is_story, art_path, files, final_zip, mode, overrides):
         flags = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
         stage_dir = Path(tempfile.mkdtemp(prefix='kiddos-pack-'))
         try:
@@ -646,8 +667,9 @@ class App:
                         out_mp4 = stage_dir / rel_dir / f"{title}.mp4"
                     else:
                         ep_stem = sanitize_name(src.stem)
+                        ep_num = start_ep + idx - 1
                         if not re.search(r'S\d{2}E\d{2}', ep_stem, re.I):
-                            ep_stem = f"{title} - S{season_num}E{idx:02d} - {ep_stem}"
+                            ep_stem = f"{title} - S{season_num}E{ep_num:02d} - {ep_stem}"
                         out_mp4 = stage_dir / rel_dir / f"{ep_stem}.mp4"
 
                     proc = subprocess.Popen(
