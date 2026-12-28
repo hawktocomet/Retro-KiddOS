@@ -1179,13 +1179,18 @@ class MediaManagerApp:
                 self.q.put(('done', False, 'Stopped.'))
                 return
 
-            self.q.put(('pct', 95, 'Saving bundle to library…'))
+            self.q.put(('pct', 94, 'Packaging bundle locally…'))
+            local_zip = stage / 'bundle.zip'
+            with zipfile.ZipFile(local_zip, 'w', compression=zipfile.ZIP_STORED) as zf:
+                for item in sorted(stage.rglob('*')):
+                    if item.is_file() and item != local_zip and not item.name.startswith('in_'):
+                        zf.write(item, item.relative_to(stage).as_posix())
+
+            self.q.put(('pct', 97, 'Copying bundle to library…'))
             out_zip.parent.mkdir(parents=True, exist_ok=True)
             tmp = out_zip.with_suffix('.tmp')
-            with zipfile.ZipFile(tmp, 'w', compression=zipfile.ZIP_STORED) as zf:
-                for item in sorted(stage.rglob('*')):
-                    if item.is_file():
-                        zf.write(item, item.relative_to(stage).as_posix())
+            with local_zip.open('rb') as sf, tmp.open('wb') as df:
+                shutil.copyfileobj(sf, df, length=4 * 1024 * 1024)
             tmp.replace(out_zip)
             self.q.put(('done', True, f"Saved '{out_zip.stem}' to your library!"))
         except Exception as e:
