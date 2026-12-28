@@ -1090,9 +1090,10 @@ class MediaManagerApp:
                         stem = f"{idx:02d} - {stem}"
                     if ff:
                         out_trk = stage / rel / f"{stem}.m4a"
+                        ch, br = ('1', '64k') if is_story else ('2', '192k')
                         subprocess.run(
                             [ff, '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', str(trk),
-                             '-vn', '-af', 'dynaudnorm=f=250:g=31:p=0.85', '-c:a', 'aac', '-ac', '2', '-b:a', '192k', '-ar', '48000', str(out_trk)],
+                             '-vn', '-af', 'dynaudnorm=f=250:g=31:p=0.85', '-c:a', 'aac', '-ac', ch, '-b:a', br, '-ar', '48000', str(out_trk)],
                             check=True,
                         )
                     else:
