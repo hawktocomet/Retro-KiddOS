@@ -156,14 +156,17 @@ class MediaManagerApp:
         self.p_add = ttk.Frame(self.tabs, padding=10)
         self.p_send = ttk.Frame(self.tabs, padding=10)
         self.p_os = ttk.Frame(self.tabs, padding=10)
+        self.p_manage = ttk.Frame(self.tabs, padding=10)
         self.tabs.add(self.p_add, text='  Step 1: Prepare Media  ')
         self.tabs.add(self.p_send, text='  Step 2: Send to Handheld  ')
         self.tabs.add(self.p_os, text='  Step 3: Update Handheld OS  ')
+        self.tabs.add(self.p_manage, text='  Step 4: Manage Card Content  ')
         self.tabs.bind('<<NotebookTabChanged>>', lambda _e: (None if self.busy else self.reload_send_tab()))
 
         self._init_prepare_tab(self.p_add)
         self._init_send_tab(self.p_send)
         self._init_os_tab(self.p_os)
+        self._init_manage_tab(self.p_manage)
 
         root.protocol('WM_DELETE_WINDOW', self.on_close)
         root.after(100, self.tick)
@@ -576,12 +579,211 @@ class MediaManagerApp:
             win.destroy()
         ttk.Button(win, text='OK', command=ok).pack(pady=10)
 
+    def _init_manage_tab(self, parent):
+        top = ttk.LabelFrame(parent, text='1. Target Handheld SD Card', padding=10)
+        top.pack(fill='x', pady=(0, 8))
+        r = ttk.Frame(top)
+        r.pack(fill='x')
+        self.mgr_card_box = ttk.Combobox(r, textvariable=self.card_var, state='readonly')
+        self.mgr_card_box.pack(side='left', fill='x', expand=True)
+        self.widgets.append(self.mgr_card_box)
+        b_scan = ttk.Button(r, text='Scan Card Content', command=self.scan_card_content)
+        b_scan.pack(side='left', padx=(8, 0))
+        self.widgets.append(b_scan)
+
+        self.mgr_space_lbl = ttk.Label(top, text='Click "Scan Card Content" to view games, movies, episodes, and playlists on the inserted SD card.')
+        self.mgr_space_lbl.pack(anchor='w', pady=(4, 0))
+
+        mid = ttk.LabelFrame(parent, text='2. Content Currently on SD Card (Click items to select for removal)', padding=8)
+        mid.pack(fill='both', expand=True, pady=(0, 8))
+        wrap = ttk.Frame(mid)
+        wrap.pack(fill='both', expand=True)
+        sb = ttk.Scrollbar(wrap, orient='vertical')
+        self.mgr_list = tk.Listbox(wrap, selectmode='extended', exportselection=False, height=10, yscrollcommand=sb.set)
+        sb.config(command=self.mgr_list.yview)
+        sb.pack(side='right', fill='y')
+        self.mgr_list.pack(side='left', fill='both', expand=True)
+        self.mgr_list.bind('<Button-1>', self.toggle_mgr_item)
+        self.mgr_list.bind('<<ListboxSelect>>', lambda _e: self.update_mgr_summary())
+        self.mgr_entries = []
+
+        bot = ttk.Frame(parent)
+        bot.pack(fill='x')
+        b_clr = ttk.Button(bot, text='Clear Selection', command=self.clear_mgr_selection)
+        b_clr.pack(side='left')
+        self.widgets.append(b_clr)
+
+        self.mgr_summary = tk.StringVar(value='Selected to remove: 0 items')
+        ttk.Label(bot, textvariable=self.mgr_summary).pack(side='left', padx=(12, 0))
+
+        self.mgr_eject_var = tk.BooleanVar(value=False)
+        chk = ttk.Checkbutton(bot, text='Eject after removing', variable=self.mgr_eject_var)
+        chk.pack(side='right', padx=(8, 0))
+        self.widgets.append(chk)
+
+        self.mgr_del_btn = ttk.Button(bot, text='Remove Selected from SD Card', command=self.start_delete_card_items)
+        self.mgr_del_btn.pack(side='right')
+        self.widgets.append(self.mgr_del_btn)
+
+    def toggle_mgr_item(self, event):
+        if event.state & 0x0001:
+            return None
+        if self.mgr_list.size() == 0:
+            return "break"
+        idx = self.mgr_list.nearest(event.y)
+        bbox = self.mgr_list.bbox(idx)
+        if not bbox or not (bbox[1] <= event.y <= bbox[1] + bbox[3]):
+            return "break"
+        if self.mgr_list.selection_includes(idx):
+            self.mgr_list.selection_clear(idx)
+        else:
+            self.mgr_list.selection_set(idx)
+        self.mgr_list.activate(idx)
+        self.update_mgr_summary()
+        return "break"
+
+    def clear_mgr_selection(self):
+        self.mgr_list.selection_clear(0, 'end')
+        self.update_mgr_summary()
+
+    def update_mgr_summary(self):
+        sel = [self.mgr_entries[i] for i in self.mgr_list.curselection()]
+        total_mb = sum(e['bytes'] for e in sel) / (1024 * 1024)
+        self.mgr_summary.set(f"Selected to remove: {len(sel)} item(s) ({total_mb:.0f} MB)")
+
+    def _ensure_card_mounted(self, card):
+        mp, dev = card['mp'], card['dev']
+        if mp and Path(mp).is_dir():
+            return Path(mp), None
+        ud = find_bin('udisksctl')
+        if not ud:
+            raise RuntimeError('udisksctl not found; mount the GAMES SD card partition first.')
+        res = subprocess.run([ud, 'mount', '-b', dev, '--no-user-interaction'], capture_output=True, text=True, check=True)
+        m = re.search(r'at\s+(/\S+)', res.stdout)
+        mounted_path = Path(m.group(1).rstrip('.'))
+        return mounted_path, dev
+
+    def scan_card_content(self):
+        self.reload_send_tab()
+        if not self.cards:
+            self.mgr_list.delete(0, 'end')
+            self.mgr_entries.clear()
+            self.mgr_space_lbl.config(text='No handheld SD card detected.')
+            return
+        try:
+            root_mp, _ = self._ensure_card_mounted(self.cards[0])
+            self.reload_send_tab()
+        except Exception as e:
+            messagebox.showerror('Scan Card', str(e))
+            return
+
+        entries = []
+        # 1. Movies
+        mov_dir = root_mp / 'movies'
+        if mov_dir.is_dir():
+            for f in sorted(mov_dir.iterdir()):
+                if f.is_file() and f.suffix.lower() in VIDEOS:
+                    related = [f] + [art for art in mov_dir.glob(f"{f.stem}.*") if art.suffix.lower() in IMAGES]
+                    sz = sum(x.stat().st_size for x in related if x.is_file())
+                    entries.append({'cat': 'Movie', 'label': f"[Movie]  {f.stem}", 'paths': related, 'bytes': sz})
+
+        # 2. TV Shows (individual episodes)
+        tv_dir = root_mp / 'tvshows'
+        if tv_dir.is_dir():
+            for show in sorted(tv_dir.iterdir()):
+                if not show.is_dir() or show.name.startswith('.'):
+                    continue
+                for ep in sorted(show.rglob('*')):
+                    if ep.is_file() and ep.suffix.lower() in VIDEOS:
+                        sz = ep.stat().st_size
+                        rel_ep = ep.relative_to(show).as_posix()
+                        entries.append({'cat': 'TV Episode', 'label': f"[TV Show]  {show.name} / {rel_ep}", 'paths': [ep], 'bytes': sz, 'show_dir': show})
+
+        # 3. Music / Story Playlists (per playlist folder)
+        mus_dir = root_mp / 'music'
+        if mus_dir.is_dir():
+            for pl in sorted(mus_dir.iterdir()):
+                if pl.is_dir() and not pl.name.startswith('.'):
+                    sz = sum(x.stat().st_size for x in pl.rglob('*') if x.is_file())
+                    entries.append({'cat': 'Playlist', 'label': f"[Music / Story]  {pl.name}", 'paths': [pl], 'bytes': sz})
+
+        # 4. Games (per ROM file + matching artwork)
+        for sys_name in SYSTEMS:
+            sdir = root_mp / sys_name
+            if not sdir.is_dir():
+                continue
+            for rom in sorted(sdir.iterdir()):
+                if rom.is_file() and rom.suffix.lower() in ROMS:
+                    related = [rom] + [art for art in sdir.glob(f"{rom.stem}.*") if art.suffix.lower() in IMAGES]
+                    sz = sum(x.stat().st_size for x in related if x.is_file())
+                    entries.append({'cat': 'Game', 'label': f"[{sys_name.upper()} Game]  {rom.stem}", 'paths': related, 'bytes': sz})
+
+        self.mgr_entries = entries
+        self.mgr_list.delete(0, 'end')
+        for e in entries:
+            mb = e['bytes'] / (1024 * 1024)
+            self.mgr_list.insert('end', f"{e['label']}  ({mb:.1f} MB)")
+
+        free_gb = shutil.disk_usage(root_mp).free / (1024 ** 3)
+        self.mgr_space_lbl.config(text=f"Found {len(entries)} item(s) on SD card — {free_gb:.1f} GB free")
+        self.update_mgr_summary()
+
+    def start_delete_card_items(self):
+        sel = self.mgr_list.curselection()
+        if not self.cards or not sel:
+            messagebox.showinfo('Remove Content', 'Select one or more items from the list to remove.')
+            return
+        chosen = [self.mgr_entries[i] for i in sel]
+        if not messagebox.askyesno('Confirm Removal', f"Remove {len(chosen)} selected item(s) from this SD card?"):
+            return
+        self.cancel_flag.clear()
+        self.set_locked(True)
+        threading.Thread(target=self.run_delete_card_items, args=(self.cards[0], chosen, self.mgr_eject_var.get()), daemon=True).start()
+
+    def run_delete_card_items(self, card, chosen, eject):
+        try:
+            root_mp, mounted_dev = self._ensure_card_mounted(card)
+            show_dirs_to_check = set()
+            for idx, entry in enumerate(chosen, 1):
+                self.q.put(('pct', 10 + (idx - 1) / len(chosen) * 80, f"Removing {entry['label']}…"))
+                if 'show_dir' in entry:
+                    show_dirs_to_check.add(entry['show_dir'])
+                for p in entry['paths']:
+                    if not p.exists():
+                        continue
+                    if p.is_dir():
+                        shutil.rmtree(p)
+                    else:
+                        p.unlink()
+                        parent = p.parent
+                        if parent != root_mp and parent.is_dir() and not any(parent.iterdir()):
+                            parent.rmdir()
+
+            # Clean up empty TV show folders (if only poster.jpg remains)
+            for sdir in show_dirs_to_check:
+                if sdir.is_dir():
+                    remaining = [x for x in sdir.rglob('*') if x.is_file() and x.suffix.lower() in VIDEOS]
+                    if not remaining:
+                        shutil.rmtree(sdir)
+
+            os.sync()
+            if eject and find_bin('udisksctl') and card['dev'].startswith('/dev/'):
+                self.q.put(('pct', 96, 'Ejecting SD card safely…'))
+                subprocess.run([find_bin('udisksctl'), 'unmount', '-b', mounted_dev or card['dev'], '--no-user-interaction'], check=False)
+
+            self.q.put(('done', True, f"Removed {len(chosen)} item(s) from SD card!"))
+            if not eject:
+                self.root.after(150, self.scan_card_content)
+        except Exception as e:
+            self.q.put(('done', False, str(e)))
+
     def reload_send_tab(self):
         self.cards = find_handheld_cards()
         if self.cards:
             vals = [c['text'] for c in self.cards]
             self.card_box['values'] = vals
             self.os_card_box['values'] = vals
+            self.mgr_card_box['values'] = vals
             self.card_var.set(vals[0])
             mp = self.cards[0]['mp']
             if mp and Path(mp).is_dir():
@@ -593,6 +795,7 @@ class MediaManagerApp:
             vals = ['No handheld SD card found — plug in SD card and click Scan']
             self.card_box['values'] = vals
             self.os_card_box['values'] = vals
+            self.mgr_card_box['values'] = vals
             self.card_var.set(vals[0])
             self.space_lbl.config(text='')
 
