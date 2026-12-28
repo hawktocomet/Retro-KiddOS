@@ -186,8 +186,11 @@ bool MusicPlaybackController::updateProgress(UI& ui) {
     const auto* track = workflow_.currentTrack();
     ui.musicCurrentTrackIndex = workflow_.currentTrackIndex();
     if (track) {
-        const std::string title = playback.trackTitle.empty()
-            ? track->title : playback.trackTitle;
+        const bool useEmbeddedTitle = !workflow_.storyMode() &&
+            !playback.trackTitle.empty() &&
+            playback.trackTitle.find('_') == std::string::npos;
+        const std::string title = useEmbeddedTitle
+            ? playback.trackTitle : track->title;
         const std::string displayTitle = title.empty()
             ? "Unknown track" : title;
         replaceText(ui.musicNowPlayingTitle, ui, ui.musicTitleFont,
