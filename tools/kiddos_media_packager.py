@@ -12,7 +12,8 @@ IMAGES = {'.jpg', '.jpeg', '.png', '.webp'}
 SYSTEMS = ['gb', 'gbc', 'gba', 'nes', 'snes', 'genesis', 'megadrive', 'ngp', 'ngpc', 'arcade']
 FOLDERS = ('Games', 'Movies', 'TV Shows', 'Music')
 HERE = Path(__file__).resolve().parent
-NAS_MEDIA = Path("/run/user/1000/gvfs/smb-share:server=192.168.0.241,share=d_drive/KiddOS Media")
+NAS_MEDIA = (Path("D:/KiddOS Media") if os.name == "nt" else
+             Path("/run/user/1000/gvfs/smb-share:server=192.168.0.241,share=d_drive/KiddOS Media"))
 
 class PackCancelled(Exception):
     """The user stopped media preparation."""
@@ -30,9 +31,11 @@ def copy_media_checked(src, dst, cancel, report=lambda message: None, attempts=3
     The temporary file is on the destination filesystem so rename is atomic.
     """
     src, dst = Path(src), Path(dst)
-    transient = {errno.EIO, errno.EAGAIN, errno.EINTR, errno.ETIMEDOUT,
-                 errno.ECONNRESET, errno.ECONNABORTED, errno.ENETDOWN,
-                 errno.ENETUNREACH, errno.ENOTCONN, errno.ESTALE}
+    # Not every POSIX errno is exported by every Windows Python build.
+    transient = {getattr(errno, name) for name in (
+        'EIO', 'EAGAIN', 'EINTR', 'ETIMEDOUT', 'ECONNRESET', 'ECONNABORTED',
+        'ENETDOWN', 'ENETUNREACH', 'ENOTCONN', 'ESTALE',
+    ) if hasattr(errno, name)}
     for attempt in range(1, attempts + 1):
         check_cancel(cancel)
         partial = None
@@ -187,27 +190,53 @@ def save_art(src_img, dst_img):
 
 _HW_ENC_CACHE = None
 
+
+def amf_video_args():
+    # Keep the software encoder's handheld resolution/profile/bitrate contract.
+    # Peak-constrained VBR avoids unrestricted AMF default output sizes.
+    return ['-c:v', 'h264_amf', '-profile:v', 'main', '-level:v', '31',
+            '-pix_fmt', 'yuv420p', '-quality', 'speed', '-rc', 'vbr_peak',
+            '-b:v', '1100k', '-maxrate', '1500k', '-bufsize', '3000k']
+
+
 def detect_video_encoder(ffmpeg_bin):
     global _HW_ENC_CACHE
     if _HW_ENC_CACHE is not None:
         return _HW_ENC_CACHE
     try:
-        out = subprocess.check_output([ffmpeg_bin, '-hide_banner', '-encoders'], text=True, stderr=subprocess.DEVNULL)
-        for enc in ('h264_nvenc', 'h264_vaapi', 'h264_qsv', 'h264_videotoolbox'):
-            if enc in out:
-                test = subprocess.run(
-                    [ffmpeg_bin, '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'nullsrc=s=128x128:d=0.1']
-                    + (['-vaapi_device', '/dev/dri/renderD128', '-vf', 'format=nv12,hwupload'] if enc == 'h264_vaapi' else ['-pix_fmt', 'yuv420p'])
-                    + ['-c:v', enc, '-f', 'null', '-'],
-                    capture_output=True,
-                )
-                if test.returncode == 0:
-                    _HW_ENC_CACHE = enc
-                    return enc
-    except Exception:
-        pass
+        out = subprocess.check_output([ffmpeg_bin, '-hide_banner', '-encoders'],
+                                      text=True, stderr=subprocess.DEVNULL, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        out = ''
+    candidates = ('h264_nvenc', 'h264_amf', 'h264_vaapi', 'h264_qsv', 'h264_videotoolbox')
+    for enc in candidates:
+        if enc not in out:
+            continue
+        if enc == 'h264_vaapi' and os.name == 'nt':
+            continue
+        pre = ['-vaapi_device', '/dev/dri/renderD128'] if enc == 'h264_vaapi' else []
+        if enc == 'h264_vaapi':
+            args = ['-vf', 'format=nv12,hwupload', '-c:v', enc]
+        elif enc == 'h264_amf':
+            # Exercise exactly the settings we'll use for actual conversions.
+            args = amf_video_args()
+        else:
+            args = ['-pix_fmt', 'yuv420p', '-c:v', enc]
+        try:
+            test = subprocess.run(
+                [ffmpeg_bin, '-nostdin', '-hide_banner', '-loglevel', 'error', *pre,
+                 '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30', '-t', '0.2',
+                 *args, '-f', 'null', '-'],
+                capture_output=True, timeout=15,
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if test.returncode == 0:
+            _HW_ENC_CACHE = enc
+            return enc
     _HW_ENC_CACHE = 'libx264'
     return _HW_ENC_CACHE
+
 
 def build_ffmpeg_args(ffmpeg_bin, src, dst, stream_idx=None, threads=0):
     enc = detect_video_encoder(ffmpeg_bin)
@@ -218,6 +247,8 @@ def build_ffmpeg_args(ffmpeg_bin, src, dst, stream_idx=None, threads=0):
         v_args = ['-vf', f'{scale},format=nv12,hwupload', '-c:v', 'h264_vaapi', '-qp', '21', '-maxrate', '1500k', '-bufsize', '3000k']
     elif enc == 'h264_nvenc':
         v_args = ['-vf', scale, '-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '21', '-pix_fmt', 'yuv420p', '-maxrate', '1500k', '-bufsize', '3000k']
+    elif enc == 'h264_amf':
+        v_args = ['-vf', scale, *amf_video_args()]
     elif enc == 'h264_qsv':
         v_args = ['-vf', scale, '-c:v', 'h264_qsv', '-global_quality', '21', '-pix_fmt', 'nv12', '-maxrate', '1500k', '-bufsize', '3000k']
     elif enc == 'h264_videotoolbox':
