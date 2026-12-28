@@ -3,6 +3,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from pathlib import Path
 import subprocess, shutil, threading, queue, json, os, re, tempfile, zipfile, concurrent.futures
+import errno
 
 VIDEOS = {'.mp4', '.mkv', '.avi', '.mov', '.webm', '.m4v', '.mpg', '.mpeg', '.ts', '.wmv'}
 AUDIO = {'.mp3', '.m4a', '.aac', '.flac', '.ogg', '.opus', '.wav', '.wma'}
@@ -12,6 +13,108 @@ SYSTEMS = ['gb', 'gbc', 'gba', 'nes', 'snes', 'genesis', 'megadrive', 'ngp', 'ng
 FOLDERS = ('Games', 'Movies', 'TV Shows', 'Music')
 HERE = Path(__file__).resolve().parent
 NAS_MEDIA = Path("/run/user/1000/gvfs/smb-share:server=192.168.0.241,share=d_drive/KiddOS Media")
+
+class PackCancelled(Exception):
+    """The user stopped media preparation."""
+
+
+def check_cancel(cancel):
+    if cancel.is_set():
+        raise PackCancelled()
+
+
+def copy_media_checked(src, dst, cancel, report=lambda message: None, attempts=3):
+    """Copy file data only, bypassing GVFS-incompatible fast copy and metadata calls.
+
+    Each retry starts from byte zero. Publish only a complete, size-checked copy.
+    The temporary file is on the destination filesystem so rename is atomic.
+    """
+    src, dst = Path(src), Path(dst)
+    transient = {errno.EIO, errno.EAGAIN, errno.EINTR, errno.ETIMEDOUT,
+                 errno.ECONNRESET, errno.ECONNABORTED, errno.ENETDOWN,
+                 errno.ENETUNREACH, errno.ENOTCONN, errno.ESTALE}
+    for attempt in range(1, attempts + 1):
+        check_cancel(cancel)
+        partial = None
+        try:
+            before = src.stat()
+            with src.open('rb') as sf, tempfile.NamedTemporaryFile(
+                mode='wb', dir=dst.parent, prefix='.kiddos-copy-', suffix='.part',
+                delete=False,
+            ) as df:
+                partial = Path(df.name)
+                copied = 0
+                while True:
+                    check_cancel(cancel)
+                    data = sf.read(4 * 1024 * 1024)
+                    if not data:
+                        break
+                    df.write(data)
+                    copied += len(data)
+            after = src.stat()
+            if (copied != before.st_size or after.st_size != before.st_size
+                    or after.st_mtime_ns != before.st_mtime_ns):
+                raise OSError(errno.EIO, 'Source changed or copy was incomplete')
+            check_cancel(cancel)
+            partial.replace(dst)
+            return
+        except OSError as exc:
+            if exc.errno not in transient or attempt == attempts:
+                raise RuntimeError(
+                    f"Could not copy {src.name} to {dst.parent} "
+                    f"(attempt {attempt}/{attempts}): {exc}. "
+                    "Check the source connection and destination free space; "
+                    "if using SMB, reconnect the share or copy the file locally first."
+                ) from exc
+            report(f"Retrying {src.name} ({attempt + 1}/{attempts})…")
+        finally:
+            if partial is not None:
+                partial.unlink(missing_ok=True)
+        if cancel.wait(attempt):
+            raise PackCancelled()
+
+
+def encode_video(ff, fp, source, destination, audio_index, threads, cancel, progress):
+    """Probe a staged input and encode it, preserving FFmpeg's error details."""
+    check_cancel(cancel)
+    try:
+        info = scan_media(fp, source)
+    except (subprocess.SubprocessError, ValueError) as exc:
+        detail = getattr(exc, 'stderr', None) or str(exc)
+        raise RuntimeError(f"Could not inspect {source.name}: {detail.strip()}") from exc
+    duration = float(info.get('format', {}).get('duration') or 1)
+    if audio_index is None:
+        audio_index = pick_english_stream(info.get('streams', []))
+    check_cancel(cancel)
+    # A separate file prevents a full stderr pipe from deadlocking the encoder.
+    with tempfile.TemporaryFile(mode='w+b') as errors:
+        with subprocess.Popen(
+            build_ffmpeg_args(ff, source, destination, audio_index, threads=threads),
+            stdout=subprocess.PIPE, stderr=errors, text=True,
+        ) as proc:
+            try:
+                for line in proc.stdout:
+                    check_cancel(cancel)
+                    if line.startswith('out_time_us='):
+                        try:
+                            progress(min(1.0, int(line.split('=')[1]) / 1e6 / max(duration, 0.1)))
+                        except ValueError:
+                            pass
+                if proc.wait() != 0:
+                    check_cancel(cancel)
+                    errors.seek(max(0, errors.tell() - 8192))
+                    detail = errors.read().decode('utf-8', errors='replace').strip()
+                    raise RuntimeError(f"FFmpeg could not convert {source.name}: {detail or 'No diagnostic output'}")
+                check_cancel(cancel)
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait()
+
 
 def find_bin(name):
     for p in (HERE / f"{name}.exe", HERE / name):
@@ -1135,8 +1238,14 @@ class MediaManagerApp:
             messagebox.showinfo(c, f'Please select 1 file for a {c}.')
             return
 
-        sea = self.sea_var.get().strip().zfill(2)
-        ep1 = int(self.ep_var.get().strip() or '1')
+        sea, ep1 = '01', 1
+        if c == 'TV Show':
+            raw_season = self.sea_var.get().strip()
+            raw_episode = self.ep_var.get().strip() or '1'
+            if not re.fullmatch(r'[0-9]{1,2}', raw_season) or not re.fullmatch(r'[0-9]{1,3}', raw_episode) or int(raw_episode) < 1:
+                messagebox.showinfo('TV Show', 'Enter a season from 0 to 99 and a positive episode number (1–999).')
+                return
+            sea, ep1 = raw_season.zfill(2), int(raw_episode)
         sys_name = self.sys_var.get().strip().lower()
         sub = {'Game': 'Games', 'Movie': 'Movies', 'TV Show': 'TV Shows', 'Music': 'Music', 'Story': 'Music'}[c]
         if c == 'Game':
@@ -1163,6 +1272,7 @@ class MediaManagerApp:
 
     def run_pack(self, c, title, sys_name, sea, ep1, is_story, norm_audio, art, files, out_zip, audio_map):
         stage = Path(tempfile.mkdtemp(prefix='kiddos-'))
+        payload = stage / 'payload'
         try:
             if c == 'Game':
                 rel, cover = Path(sys_name), Path(sys_name) / f"{title}.jpg"
@@ -1173,15 +1283,15 @@ class MediaManagerApp:
             else:
                 rel, cover = Path('music') / title, Path('music') / title / 'cover.jpg'
 
-            (stage / rel).mkdir(parents=True, exist_ok=True)
+            (payload / rel).mkdir(parents=True, exist_ok=True)
             self.q.put(('pct', 3, 'Preparing cover image…'))
-            save_art(art, stage / cover)
+            save_art(art, payload / cover)
 
             if c == 'Game':
-                shutil.copy2(files[0], stage / rel / f"{title}{files[0].suffix.lower()}")
+                shutil.copy2(files[0], payload / rel / f"{title}{files[0].suffix.lower()}")
             elif c in ('Music', 'Story'):
                 if is_story:
-                    (stage / rel / 'playlist.conf').write_text('playback_mode=story\n', encoding='utf-8')
+                    (payload / rel / 'playlist.conf').write_text('playback_mode=story\n', encoding='utf-8')
                 ff = find_bin('ffmpeg') if norm_audio else None
                 done_tracks = [0]
                 t_lock = threading.Lock()
@@ -1192,7 +1302,7 @@ class MediaManagerApp:
                     if not re.match(r'^\d{2,3}\s*[-._]', stem):
                         stem = f"{idx:02d} - {stem}"
                     if ff:
-                        out_trk = stage / rel / f"{stem}.m4a"
+                        out_trk = payload / rel / f"{stem}.m4a"
                         ch, br = ('1', '64k') if is_story else ('2', '192k')
                         subprocess.run(
                             [ff, '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', str(trk),
@@ -1200,7 +1310,7 @@ class MediaManagerApp:
                             check=True,
                         )
                     else:
-                        shutil.copy2(trk, stage / rel / f"{stem}{trk.suffix.lower()}")
+                        shutil.copy2(trk, payload / rel / f"{stem}{trk.suffix.lower()}")
                     with t_lock:
                         done_tracks[0] += 1
                         self.q.put(('pct', 10 + done_tracks[0] / len(files) * 80, f'Prepared track {done_tracks[0]} of {len(files)}…'))
@@ -1210,62 +1320,88 @@ class MediaManagerApp:
                         fut.result()
             else:
                 ff, fp = find_bin('ffmpeg'), find_bin('ffprobe')
+                if not ff or not fp:
+                    raise RuntimeError('Install FFmpeg and ffprobe before converting videos.')
                 enc_used = detect_video_encoder(ff)
                 workers = min(len(files), 2 if enc_used != 'libx264' else max(2, min(4, (os.cpu_count() or 4) // 2)))
                 per_threads = max(2, (os.cpu_count() or 4) // workers) if enc_used == 'libx264' else 0
                 prog_lock = threading.Lock()
+                staging_lock = threading.Lock()
                 per_file_pct = [0.0] * len(files)
                 completed_count = [0]
+                batch_stop = threading.Event()
+
+                class BatchCancel:
+                    def is_set(inner):
+                        return self.cancel_flag.is_set() or batch_stop.is_set()
+
+                    def wait(inner, seconds):
+                        # Check both stop events while waiting between retries.
+                        for _ in range(int(seconds * 10)):
+                            if inner.is_set() or self.cancel_flag.wait(0.1):
+                                return True
+                        return inner.is_set()
+
+                cancel = BatchCancel()
+                inputs = stage / 'inputs'
+                inputs.mkdir()
+                destinations = []
+                for i, src in enumerate(files):
+                    if c == 'Movie':
+                        stem = title
+                    else:
+                        stem = clean_label(src.stem)
+                        if not re.search(r'S\d{2}E\d{2}', stem, re.I):
+                            stem = f"{title} - S{sea}E{ep1 + i:02d} - {stem}"
+                    destinations.append(payload / rel / f"{stem}.mp4")
+                if len({str(p).casefold() for p in destinations}) != len(destinations):
+                    raise RuntimeError('Multiple videos would have the same output filename. Rename the source files and try again.')
+
+                def status(message):
+                    with prog_lock:
+                        self.q.put(('pct', 3 + sum(per_file_pct) / len(files) * 89, message))
 
                 def convert_one(idx_zero, src):
-                    if self.cancel_flag.is_set():
-                        return
+                    check_cancel(cancel)
                     local_src = src
-                    if '/gvfs/' in str(src):
-                        local_src = stage / f"in_{idx_zero}_{src.name}"
-                        shutil.copy2(src, local_src)
                     try:
-                        info = scan_media(fp, local_src)
-                        dur = float(info.get('format', {}).get('duration') or 1)
-                        s_idx = audio_map.get(src, pick_english_stream(info.get('streams', [])))
-                        if c == 'Movie':
-                            dst = stage / rel / f"{title}.mp4"
-                        else:
-                            ep_num = ep1 + idx_zero
-                            stem = clean_label(src.stem)
-                            if not re.search(r'S\d{2}E\d{2}', stem, re.I):
-                                stem = f"{title} - S{sea}E{ep_num:02d} - {stem}"
-                            dst = stage / rel / f"{stem}.mp4"
-                        proc = subprocess.Popen(build_ffmpeg_args(ff, local_src, dst, s_idx, threads=per_threads), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-                        for line in proc.stdout:
-                            if self.cancel_flag.is_set():
-                                proc.terminate()
-                                break
-                            if line.startswith('out_time_us='):
-                                try:
-                                    p_val = min(1.0, int(line.split('=')[1]) / 1e6 / max(dur, 0.1))
-                                    with prog_lock:
-                                        per_file_pct[idx_zero] = p_val
-                                        overall = (sum(per_file_pct) / len(files)) * 92.0
-                                        self.q.put(('pct', overall, f"Converting ({completed_count[0]}/{len(files)} done, {enc_used}, {workers}x parallel)…"))
-                                except ValueError:
-                                    pass
-                        proc.wait()
-                        if proc.returncode != 0 and not self.cancel_flag.is_set():
-                            raise RuntimeError(f'Could not convert {src.name}')
+                        if '/gvfs/' in str(src):
+                            # Never run concurrent bulk reads against the GVFS share.
+                            local_src = inputs / f"{idx_zero}{src.suffix.lower()}"
+                            with staging_lock:
+                                check_cancel(cancel)
+                                status(f"Copying video {idx_zero + 1}/{len(files)} locally: {src.name}")
+                                copy_media_checked(src, local_src, cancel, status)
+
+                        def update(p_val):
+                            with prog_lock:
+                                per_file_pct[idx_zero] = max(per_file_pct[idx_zero], p_val)
+                                overall = 3 + sum(per_file_pct) / len(files) * 89
+                                self.q.put(('pct', overall, f"Converting ({completed_count[0]}/{len(files)} done, {enc_used}, {workers}x parallel)…"))
+
+                        encode_video(ff, fp, local_src, destinations[idx_zero],
+                                     audio_map.get(src), per_threads, cancel, update)
                         with prog_lock:
-                            per_file_pct[idx_zero] = 1.0
                             completed_count[0] += 1
-                            overall = (sum(per_file_pct) / len(files)) * 92.0
-                            self.q.put(('pct', overall, f"Converting ({completed_count[0]}/{len(files)} done, {enc_used}, {workers}x parallel)…"))
+                        update(1.0)
+                    except PackCancelled:
+                        raise
+                    except Exception as exc:
+                        raise RuntimeError(f"Video {idx_zero + 1}/{len(files)}: {src.name}\n{exc}") from exc
                     finally:
                         if local_src != src:
                             local_src.unlink(missing_ok=True)
 
                 with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-                    futs = [pool.submit(convert_one, i, s) for i, s in enumerate(files)]
-                    for fut in concurrent.futures.as_completed(futs):
-                        fut.result()
+                    futs = [pool.submit(convert_one, i, src) for i, src in enumerate(files)]
+                    try:
+                        for fut in concurrent.futures.as_completed(futs):
+                            fut.result()
+                    except BaseException:
+                        batch_stop.set()
+                        for fut in futs:
+                            fut.cancel()
+                        raise
 
             if self.cancel_flag.is_set():
                 self.q.put(('done', False, 'Stopped.'))
@@ -1274,17 +1410,18 @@ class MediaManagerApp:
             self.q.put(('pct', 94, 'Packaging bundle locally…'))
             local_zip = stage / 'bundle.zip'
             with zipfile.ZipFile(local_zip, 'w', compression=zipfile.ZIP_STORED) as zf:
-                for item in sorted(stage.rglob('*')):
-                    if item.is_file() and item != local_zip and not item.name.startswith('in_'):
-                        zf.write(item, item.relative_to(stage).as_posix())
+                for item in sorted(payload.rglob('*')):
+                    check_cancel(self.cancel_flag)
+                    if item.is_file():
+                        zf.write(item, item.relative_to(payload).as_posix())
 
             self.q.put(('pct', 97, 'Copying bundle to library…'))
             out_zip.parent.mkdir(parents=True, exist_ok=True)
-            tmp = out_zip.with_suffix('.tmp')
-            with local_zip.open('rb') as sf, tmp.open('wb') as df:
-                shutil.copyfileobj(sf, df, length=4 * 1024 * 1024)
-            tmp.replace(out_zip)
+            copy_media_checked(local_zip, out_zip, self.cancel_flag,
+                               lambda msg: self.q.put(('pct', 97, msg)))
             self.q.put(('done', True, f"Saved '{out_zip.stem}' to your library!"))
+        except PackCancelled:
+            self.q.put(('done', False, 'Stopped.'))
         except Exception as e:
             self.q.put(('done', False, str(e)))
         finally:
@@ -1430,3 +1567,4 @@ if __name__ == '__main__':
     root = tk.Tk()
     MediaManagerApp(root)
     root.mainloop()
+
