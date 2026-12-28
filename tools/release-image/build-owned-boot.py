@@ -107,7 +107,7 @@ CHRISTMAS_RELEASE_IMAGE_NAME = "kiddos-compact-expandable-release.img"
 DISK_ID = 0xC2D0771B
 
 EXPECTED = {
-    "stock": "5239be9be3de5fe0cb41451de4ae478acb574f2e9e96420b3e956127e5504acd",
+    "stock": "c76026dc329f9ced42d7c289516d29b1a4da59419e96420b3e956127e5504acd",
     "kernel": "3d93a7e8a2bd3e5b5a378ec8e0fcb841a85e9af1f95f62307bf41dc6629329be",
     "aircrack": os.environ.get("KIDDOS_EXPECTED_AIRCRACK_SHA256", "2c151d52a9cf120653cdd04e58cacaa497f5ce0c12cda22714771f4948d136cf"),
     "dtb": os.environ.get("KIDDOS_EXPECTED_DTB_SHA256", "72a9e2edb56ddf5f1fb9d96c67278597683b1a5944fbdfa9462f0c3cfd1bd782"),
