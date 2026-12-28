@@ -685,13 +685,17 @@ class MediaManagerApp:
         bbox = self.mgr_list.bbox(idx)
         if not bbox or not (bbox[1] <= event.y <= bbox[1] + bbox[3]):
             return "break"
-        if self.mgr_list.selection_includes(idx):
-            self.mgr_list.selection_clear(idx)
-        else:
+        selecting = not self.mgr_list.selection_includes(idx)
+        if selecting:
             self.mgr_list.selection_set(idx)
+        else:
+            self.mgr_list.selection_clear(idx)
         self.mgr_list.activate(idx)
-        self.preview_sd_entry(self.mgr_entries[idx])
         self.update_mgr_summary()
+        if selecting:
+            self.preview_sd_entry(self.mgr_entries[idx])
+        else:
+            self.refresh_sd_preview_fallback()
         return "break"
 
     def clear_mgr_selection(self):
@@ -954,6 +958,19 @@ class MediaManagerApp:
         else:
             self.show_sd_preview_from_bytes(b'', f"On SD Card: {entry['label']}")
 
+    def refresh_sd_preview_fallback(self):
+        mgr_sel = self.mgr_list.curselection()
+        if mgr_sel:
+            self.preview_sd_entry(self.mgr_entries[mgr_sel[-1]])
+            return
+        lib_sel = self.selected_bundles()
+        if lib_sel:
+            self.preview_zip_bundle(lib_sel[-1])
+            return
+        self.sd_thumb_img = None
+        self.sd_preview_art.config(image='', text='No preview', width=10)
+        self.sd_preview_lbl.set('Click any item in Library or On SD Card to preview its cover art.')
+
     def toggle_list_item(self, event, folder):
         # Allow Shift+click range selection to behave normally
         if event.state & 0x0001:
@@ -965,17 +982,21 @@ class MediaManagerApp:
         bbox = lb.bbox(idx)
         if not bbox or not (bbox[1] <= event.y <= bbox[1] + bbox[3]):
             return "break"
-        if lb.selection_includes(idx):
-            lb.selection_clear(idx)
-        else:
+        selecting = not lb.selection_includes(idx)
+        if selecting:
             lb.selection_set(idx)
+        else:
+            lb.selection_clear(idx)
         lb.activate(idx)
-        zp = self.visible_games[idx] if folder == 'Games' else self.cat_bundles[folder][idx]
-        self.preview_zip_bundle(zp)
         if folder == 'Games':
             self.on_game_select()
         else:
             self.update_selected_summary()
+        if selecting:
+            zp = self.visible_games[idx] if folder == 'Games' else self.cat_bundles[folder][idx]
+            self.preview_zip_bundle(zp)
+        else:
+            self.refresh_sd_preview_fallback()
         return "break"
 
     def clear_send_selection(self):
