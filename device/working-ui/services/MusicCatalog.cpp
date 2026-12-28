@@ -3,6 +3,7 @@
 #include "MusicPlaylistConfig.hpp"
 #include "../models/Models.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <string>
@@ -16,6 +17,30 @@ constexpr const char* kExperience = "/storage/.config/kiddos/experience.conf";
 std::vector<KiddosMusicPlaylist> playlistItems;
 
 std::string cleanTrackStem(std::string stem) {
+    for (const char* suffix : {"_64kb", "_128kb", "_32kb", "_librivox", "-64kb", "-128kb"}) {
+        const std::string sfx(suffix);
+        if (stem.size() > sfx.size() &&
+            stem.compare(stem.size() - sfx.size(), sfx.size(), sfx) == 0) {
+            stem.erase(stem.size() - sfx.size());
+        }
+    }
+    if (stem.find(' ') == std::string::npos && stem.find('_') != std::string::npos) {
+        const std::size_t firstUs = stem.find('_');
+        const std::size_t secondUs = stem.find('_', firstUs + 1);
+        if (firstUs != std::string::npos) {
+            const std::string mid = secondUs == std::string::npos
+                ? stem.substr(firstUs + 1)
+                : stem.substr(firstUs + 1, secondUs - firstUs - 1);
+            if (!mid.empty() && std::all_of(mid.begin(), mid.end(),
+                    [](unsigned char c) { return c >= '0' && c <= '9'; })) {
+                int num = std::stoi(mid);
+                char buf[32];
+                std::snprintf(buf, sizeof(buf), "Chapter %d", num);
+                return buf;
+            }
+        }
+        std::replace(stem.begin(), stem.end(), '_', ' ');
+    }
     std::size_t i = 0;
     while (i < stem.size() && stem[i] >= '0' && stem[i] <= '9') ++i;
     if (i > 0 && i < stem.size()) {
