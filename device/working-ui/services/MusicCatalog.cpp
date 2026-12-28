@@ -1,6 +1,7 @@
 #include "MusicCatalog.hpp"
 #include "LibraryData.hpp"
 #include "MusicPlaylistConfig.hpp"
+#include "MusicMetadataReader.hpp"
 #include "../models/Models.hpp"
 
 #include <algorithm>
@@ -76,9 +77,15 @@ bool loadMusic() {
         playlist.artwork = item.artwork;
         playlist.playbackMode = readMusicPlaybackMode(item.path);
         for (const auto& path : item.files) {
-            playlist.tracks.push_back({
-                cleanTrackStem(std::filesystem::path(path).stem().string()), path
-            });
+            std::string displayTitle = cleanTrackStem(
+                std::filesystem::path(path).stem().string());
+            if (playlist.playbackMode != MusicPlaybackMode::Story) {
+                const auto meta = readMusicMetadata(path);
+                if (!meta.title.empty() && meta.title.find('_') == std::string::npos) {
+                    displayTitle = cleanTrackStem(meta.title);
+                }
+            }
+            playlist.tracks.push_back({std::move(displayTitle), path});
         }
         nextPlaylists.push_back(std::move(playlist));
     }

@@ -889,8 +889,12 @@ void refreshMusicTrackList(UI& ui, int playlistIndex,
             return TTF_SizeUTF8(font, value.c_str(), &width, nullptr) == 0
                 ? width : 100000;
         };
+        const bool useMetaTitle =
+            playlist->playbackMode != KiddosServices::MusicPlaybackMode::Story &&
+            !metadata.title.empty() &&
+            metadata.title.find('_') == std::string::npos;
         const std::string title = KiddosUI::fitMusicTrackText(
-            metadata.title.empty() ? track.title : metadata.title, 452,
+            useMetaTitle ? track.title : track.title, 452,
             [&](const std::string& value) {
                 return widthOf(ui.parentLibraryFont, value);
             });
