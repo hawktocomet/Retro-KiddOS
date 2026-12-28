@@ -331,68 +331,8 @@ class MediaManagerApp:
         self.space_lbl.pack(anchor='w', pady=(4, 0))
         self.mgr_space_lbl = self.space_lbl
 
-        split = ttk.Frame(parent)
-        split.pack(fill='both', expand=True, pady=(0, 6))
-        split.columnconfigure(0, weight=1)
-        split.columnconfigure(1, weight=1)
-        split.rowconfigure(0, weight=1)
-
-        left_pane = ttk.LabelFrame(split, text='Library (Select items to Add)', padding=6)
-        left_pane.grid(row=0, column=0, sticky='nsew', padx=(0, 4))
-        left_pane.columnconfigure(0, weight=1)
-        left_pane.columnconfigure(1, weight=1)
-        left_pane.rowconfigure(0, weight=1)
-        left_pane.rowconfigure(1, weight=1)
-
-        for idx, folder in enumerate(FOLDERS):
-            box_frame = ttk.LabelFrame(left_pane, text=folder, padding=4)
-            box_frame.grid(row=idx // 2, column=idx % 2, sticky='nsew', padx=3, pady=3)
-            if folder == 'Games':
-                fbar = ttk.Frame(box_frame)
-                fbar.pack(fill='x', pady=(0, 3))
-                ttk.Label(fbar, text='System:').pack(side='left')
-                self.game_filter_var = tk.StringVar(value='All Systems')
-                self.game_filter_box = ttk.Combobox(fbar, textvariable=self.game_filter_var, values=['All Systems'], width=11, state='readonly')
-                self.game_filter_box.pack(side='left', padx=(4, 0))
-                self.game_filter_box.bind('<<ComboboxSelected>>', lambda _e: self.apply_game_filter())
-                self.widgets.append(self.game_filter_box)
-            list_wrap = ttk.Frame(box_frame)
-            list_wrap.pack(fill='both', expand=True)
-            sb = ttk.Scrollbar(list_wrap, orient='vertical')
-            lb = tk.Listbox(list_wrap, selectmode='extended', exportselection=False, height=4, yscrollcommand=sb.set)
-            sb.config(command=lb.yview)
-            sb.pack(side='right', fill='y')
-            lb.pack(side='left', fill='both', expand=True)
-            if folder == 'Games':
-                lb.bind('<<ListboxSelect>>', lambda _e: self.on_game_select())
-            else:
-                lb.bind('<<ListboxSelect>>', lambda _e: self.update_selected_summary())
-            lb.bind('<Button-1>', lambda e, f=folder: self.toggle_list_item(e, f))
-            self.cat_boxes[folder] = lb
-
-        right_pane = ttk.LabelFrame(split, text='On SD Card (Select items to Remove)', padding=6)
-        right_pane.grid(row=0, column=1, sticky='nsew', padx=(4, 0))
-        wrap = ttk.Frame(right_pane)
-        wrap.pack(fill='both', expand=True)
-        sb_r = ttk.Scrollbar(wrap, orient='vertical')
-        self.mgr_list = tk.Listbox(wrap, selectmode='extended', exportselection=False, height=10, yscrollcommand=sb_r.set)
-        sb_r.config(command=self.mgr_list.yview)
-        sb_r.pack(side='right', fill='y')
-        self.mgr_list.pack(side='left', fill='both', expand=True)
-        self.mgr_list.bind('<Button-1>', self.toggle_mgr_item)
-        self.mgr_list.bind('<<ListboxSelect>>', lambda _e: self.update_mgr_summary())
-        self.mgr_entries = []
-
-        prev_bar = ttk.Frame(parent)
-        prev_bar.pack(fill='x', pady=(0, 6))
-        self.sd_thumb_img = None
-        self.sd_preview_art = ttk.Label(prev_bar, text='No preview', width=10, anchor='center', relief='groove')
-        self.sd_preview_art.pack(side='left', padx=(0, 8))
-        self.sd_preview_lbl = tk.StringVar(value='Click any item in Library or On SD Card to preview its cover art.')
-        ttk.Label(prev_bar, textvariable=self.sd_preview_lbl, wraplength=680).pack(side='left', fill='x', expand=True)
-
         bot = ttk.Frame(parent)
-        bot.pack(fill='x')
+        bot.pack(side='bottom', fill='x')
 
         self.sel_summary = tk.StringVar(value='Add: 0')
         ttk.Label(bot, textvariable=self.sel_summary).pack(side='left')
@@ -413,6 +353,66 @@ class MediaManagerApp:
 
         self.mgr_summary = tk.StringVar(value='Remove: 0')
         ttk.Label(bot, textvariable=self.mgr_summary).pack(side='right', padx=(0, 8))
+
+        prev_bar = ttk.Frame(parent)
+        prev_bar.pack(side='bottom', fill='x', pady=(4, 6))
+        self.sd_thumb_img = None
+        self.sd_preview_art = ttk.Label(prev_bar, text='No preview', width=10, anchor='center', relief='groove')
+        self.sd_preview_art.pack(side='left', padx=(0, 8))
+        self.sd_preview_lbl = tk.StringVar(value='Click any item in Library or On SD Card to preview its cover art.')
+        ttk.Label(prev_bar, textvariable=self.sd_preview_lbl, wraplength=680).pack(side='left', fill='x', expand=True)
+
+        split = ttk.Frame(parent)
+        split.pack(fill='both', expand=True)
+        split.columnconfigure(0, weight=1)
+        split.columnconfigure(1, weight=1)
+        split.rowconfigure(0, weight=1)
+
+        left_pane = ttk.LabelFrame(split, text='Library (Select items to Add)', padding=5)
+        left_pane.grid(row=0, column=0, sticky='nsew', padx=(0, 4))
+        left_pane.columnconfigure(0, weight=1)
+        left_pane.columnconfigure(1, weight=1)
+        left_pane.rowconfigure(0, weight=1)
+        left_pane.rowconfigure(1, weight=1)
+
+        for idx, folder in enumerate(FOLDERS):
+            box_frame = ttk.LabelFrame(left_pane, text=folder, padding=4)
+            box_frame.grid(row=idx // 2, column=idx % 2, sticky='nsew', padx=3, pady=2)
+            if folder == 'Games':
+                fbar = ttk.Frame(box_frame)
+                fbar.pack(fill='x', pady=(0, 2))
+                ttk.Label(fbar, text='System:').pack(side='left')
+                self.game_filter_var = tk.StringVar(value='All Systems')
+                self.game_filter_box = ttk.Combobox(fbar, textvariable=self.game_filter_var, values=['All Systems'], width=11, state='readonly')
+                self.game_filter_box.pack(side='left', padx=(4, 0))
+                self.game_filter_box.bind('<<ComboboxSelected>>', lambda _e: self.apply_game_filter())
+                self.widgets.append(self.game_filter_box)
+            list_wrap = ttk.Frame(box_frame)
+            list_wrap.pack(fill='both', expand=True)
+            sb = ttk.Scrollbar(list_wrap, orient='vertical')
+            lb = tk.Listbox(list_wrap, selectmode='extended', exportselection=False, height=3, yscrollcommand=sb.set)
+            sb.config(command=lb.yview)
+            sb.pack(side='right', fill='y')
+            lb.pack(side='left', fill='both', expand=True)
+            if folder == 'Games':
+                lb.bind('<<ListboxSelect>>', lambda _e: self.on_game_select())
+            else:
+                lb.bind('<<ListboxSelect>>', lambda _e: self.update_selected_summary())
+            lb.bind('<Button-1>', lambda e, f=folder: self.toggle_list_item(e, f))
+            self.cat_boxes[folder] = lb
+
+        right_pane = ttk.LabelFrame(split, text='On SD Card (Select items to Remove)', padding=5)
+        right_pane.grid(row=0, column=1, sticky='nsew', padx=(4, 0))
+        wrap = ttk.Frame(right_pane)
+        wrap.pack(fill='both', expand=True)
+        sb_r = ttk.Scrollbar(wrap, orient='vertical')
+        self.mgr_list = tk.Listbox(wrap, selectmode='extended', exportselection=False, height=8, yscrollcommand=sb_r.set)
+        sb_r.config(command=self.mgr_list.yview)
+        sb_r.pack(side='right', fill='y')
+        self.mgr_list.pack(side='left', fill='both', expand=True)
+        self.mgr_list.bind('<Button-1>', self.toggle_mgr_item)
+        self.mgr_list.bind('<<ListboxSelect>>', lambda _e: self.update_mgr_summary())
+        self.mgr_entries = []
 
     def _init_os_tab(self, parent):
         card_box = ttk.LabelFrame(parent, text='Target Handheld SD Card', padding=10)
