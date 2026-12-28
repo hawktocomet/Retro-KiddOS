@@ -238,9 +238,10 @@ class MediaManagerApp:
 
         btn_row = ttk.Frame(left)
         btn_row.pack(fill='x', pady=(0, 6))
-        for txt, fn in [('Choose Files…', self.pick_files), ('Choose Folder…', self.pick_folder), ('Clear', self.clear_files)]:
-            b = ttk.Button(btn_row, text=txt, command=fn)
-            b.pack(side='left', padx=(0, 6))
+        self.btn_pick_file = ttk.Button(btn_row, text='Choose File…', command=self.pick_files)
+        self.btn_pick_folder = ttk.Button(btn_row, text='Choose Folder…', command=self.pick_folder)
+        self.btn_clear_files = ttk.Button(btn_row, text='Clear', command=self.clear_files)
+        for b in (self.btn_pick_file, self.btn_pick_folder, self.btn_clear_files):
             self.widgets.append(b)
 
         self.listbox = tk.Listbox(left, height=4)
@@ -526,16 +527,26 @@ class MediaManagerApp:
         self.ep_var.set(str(max_ep + 1))
 
     def on_type_change(self):
-        for w in (self.sys_lbl, self.sys_box, self.sea_lbl, self.sea_ent, self.ep_lbl, self.ep_ent, self.story_btn, self.norm_audio_btn, self.aud_btn, self.show_combo):
+        for w in (
+            self.sys_lbl, self.sys_box, self.sea_lbl, self.sea_ent, self.ep_lbl, self.ep_ent,
+            self.story_btn, self.norm_audio_btn, self.aud_btn, self.show_combo,
+            self.btn_pick_file, self.btn_pick_folder, self.btn_clear_files,
+        ):
             w.pack_forget()
         if not self.e_name.winfo_ismapped():
             self.e_name.pack(side='left', fill='x', expand=True)
         c = self.cat.get()
         if c == 'Game':
+            self.btn_pick_file.config(text='Choose Game ROM…')
+            self.btn_pick_file.pack(side='left', padx=(0, 6))
+            self.btn_clear_files.pack(side='left')
             self.name_lbl.config(text='Game Name:')
             self.sys_lbl.pack(side='left')
             self.sys_box.pack(side='left')
         elif c == 'TV Show':
+            self.btn_pick_folder.config(text='Choose Season / Episode Folder…')
+            self.btn_pick_folder.pack(side='left', padx=(0, 6))
+            self.btn_clear_files.pack(side='left')
             self.e_name.pack_forget()
             self.show_combo.pack(side='left', fill='x', expand=True)
             self.refresh_existing_shows()
@@ -546,10 +557,18 @@ class MediaManagerApp:
             self.ep_ent.pack(side='left', padx=(4, 0))
             self.aud_btn.pack(side='right')
         elif c == 'Music / Story':
+            self.btn_pick_file.config(text='Add Track(s)…')
+            self.btn_pick_folder.config(text='Add Album / Book Folder…')
+            self.btn_pick_file.pack(side='left', padx=(0, 6))
+            self.btn_pick_folder.pack(side='left', padx=(0, 6))
+            self.btn_clear_files.pack(side='left')
             self.name_lbl.config(text='Playlist Name:')
             self.story_btn.pack(side='left')
             self.norm_audio_btn.pack(side='left', padx=(10, 0))
         else:
+            self.btn_pick_file.config(text='Choose Movie File…')
+            self.btn_pick_file.pack(side='left', padx=(0, 6))
+            self.btn_clear_files.pack(side='left')
             self.name_lbl.config(text='Movie Title:')
             self.aud_btn.pack(side='right')
 
@@ -607,9 +626,15 @@ class MediaManagerApp:
         self.msg.set(f"{len(self.items)} file(s) ready.")
 
     def pick_files(self):
+        c = self.cat.get()
+        single = c in ('Game', 'Movie')
         pats = " ".join("*" + e for e in sorted(self.allowed_set()))
         start = NAS_MEDIA.parent if NAS_MEDIA.parent.is_dir() else (Path.home() / 'Downloads')
-        self.add_paths(run_dialog('Choose Media Files', start, multi=True, patterns=pats))
+        chosen = run_dialog(f'Choose {c} File', start, multi=not single, patterns=pats)
+        if chosen:
+            if single:
+                self.clear_files()
+            self.add_paths(chosen)
 
     def pick_folder(self):
         start = NAS_MEDIA.parent if NAS_MEDIA.parent.is_dir() else (Path.home() / 'Downloads')
