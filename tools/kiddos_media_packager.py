@@ -2,7 +2,7 @@
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from pathlib import Path
-import subprocess, shutil, threading, queue, json, os, re, tempfile, zipfile
+import subprocess, shutil, threading, queue, json, os, re, tempfile, zipfile, concurrent.futures
 
 VIDEOS = {'.mp4', '.mkv', '.avi', '.mov', '.webm', '.m4v', '.mpg', '.mpeg', '.ts', '.wmv'}
 AUDIO = {'.mp3', '.m4a', '.aac', '.flac', '.ogg', '.opus', '.wav', '.wma'}
@@ -82,14 +82,52 @@ def save_art(src_img, dst_img):
         raise RuntimeError('Install python-pillow or imagemagick to resize cover images.')
     subprocess.run([mag, str(src_img), '-resize', '720x720>', '-strip', str(dst_img)], check=True)
 
-def build_ffmpeg_args(ffmpeg_bin, src, dst, stream_idx=None):
+_HW_ENC_CACHE = None
+
+def detect_video_encoder(ffmpeg_bin):
+    global _HW_ENC_CACHE
+    if _HW_ENC_CACHE is not None:
+        return _HW_ENC_CACHE
+    try:
+        out = subprocess.check_output([ffmpeg_bin, '-hide_banner', '-encoders'], text=True, stderr=subprocess.DEVNULL)
+        for enc in ('h264_nvenc', 'h264_vaapi', 'h264_qsv', 'h264_videotoolbox'):
+            if enc in out:
+                test = subprocess.run(
+                    [ffmpeg_bin, '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'nullsrc=s=128x128:d=0.1']
+                    + (['-vaapi_device', '/dev/dri/renderD128', '-vf', 'format=nv12,hwupload'] if enc == 'h264_vaapi' else ['-pix_fmt', 'yuv420p'])
+                    + ['-c:v', enc, '-f', 'null', '-'],
+                    capture_output=True,
+                )
+                if test.returncode == 0:
+                    _HW_ENC_CACHE = enc
+                    return enc
+    except Exception:
+        pass
+    _HW_ENC_CACHE = 'libx264'
+    return _HW_ENC_CACHE
+
+def build_ffmpeg_args(ffmpeg_bin, src, dst, stream_idx=None, threads=0):
+    enc = detect_video_encoder(ffmpeg_bin)
     scale = "scale='min(640,iw)':'min(480,ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1"
+    pre = []
+    if enc == 'h264_vaapi':
+        pre = ['-vaapi_device', '/dev/dri/renderD128']
+        v_args = ['-vf', f'{scale},format=nv12,hwupload', '-c:v', 'h264_vaapi', '-qp', '21', '-maxrate', '1500k', '-bufsize', '3000k']
+    elif enc == 'h264_nvenc':
+        v_args = ['-vf', scale, '-c:v', 'h264_nvenc', '-preset', 'p4', '-cq', '21', '-pix_fmt', 'yuv420p', '-maxrate', '1500k', '-bufsize', '3000k']
+    elif enc == 'h264_qsv':
+        v_args = ['-vf', scale, '-c:v', 'h264_qsv', '-global_quality', '21', '-pix_fmt', 'nv12', '-maxrate', '1500k', '-bufsize', '3000k']
+    elif enc == 'h264_videotoolbox':
+        v_args = ['-vf', scale, '-c:v', 'h264_videotoolbox', '-b:v', '1100k', '-maxrate', '1500k', '-bufsize', '3000k']
+    else:
+        t_args = ['-threads', str(threads)] if threads > 0 else []
+        v_args = ['-vf', scale, '-c:v', 'libx264', '-profile:v', 'main', '-level:v', '3.1', '-pix_fmt', 'yuv420p',
+                  '-preset', 'veryfast', '-crf', '21', '-maxrate', '1500k', '-bufsize', '3000k'] + t_args
     return [
         ffmpeg_bin, '-nostdin', '-hide_banner', '-loglevel', 'error', '-progress', 'pipe:1', '-y',
-        '-i', str(src), '-map', '0:V:0', '-map', f'0:{stream_idx}' if stream_idx is not None else '0:a:0?',
-        '-vf', scale, '-c:v', 'libx264', '-profile:v', 'main', '-level:v', '3.1', '-pix_fmt', 'yuv420p',
-        '-preset', 'fast', '-crf', '20', '-maxrate', '1500k', '-bufsize', '3000k',
-        '-af', 'loudnorm=I=-16:TP=-1.5:LRA=9',
+        *pre, '-i', str(src), '-map', '0:V:0', '-map', f'0:{stream_idx}' if stream_idx is not None else '0:a:0?',
+        *v_args,
+        '-af', 'dynaudnorm=f=150:g=15:p=0.9',
         '-c:a', 'aac', '-ac', '2', '-b:a', '128k', '-ar', '48000', '-sn', '-dn', '-movflags', '+faststart', str(dst),
     ]
 
@@ -156,17 +194,14 @@ class MediaManagerApp:
         self.p_add = ttk.Frame(self.tabs, padding=10)
         self.p_send = ttk.Frame(self.tabs, padding=10)
         self.p_os = ttk.Frame(self.tabs, padding=10)
-        self.p_manage = ttk.Frame(self.tabs, padding=10)
-        self.tabs.add(self.p_add, text='  Step 1: Prepare Media  ')
-        self.tabs.add(self.p_send, text='  Step 2: Send to Handheld  ')
-        self.tabs.add(self.p_os, text='  Step 3: Update Handheld OS  ')
-        self.tabs.add(self.p_manage, text='  Step 4: Manage Card Content  ')
+        self.tabs.add(self.p_add, text='  Prepare Media  ')
+        self.tabs.add(self.p_send, text='  Manage SD Card  ')
+        self.tabs.add(self.p_os, text='  Update OS  ')
         self.tabs.bind('<<NotebookTabChanged>>', lambda _e: (None if self.busy else self.reload_send_tab()))
 
         self._init_prepare_tab(self.p_add)
         self._init_send_tab(self.p_send)
         self._init_os_tab(self.p_os)
-        self._init_manage_tab(self.p_manage)
 
         root.protocol('WM_DELETE_WINDOW', self.on_close)
         root.after(100, self.tick)
@@ -284,7 +319,7 @@ class MediaManagerApp:
         self.stop_btn.pack(side='left', padx=(6, 0))
 
     def _init_send_tab(self, parent):
-        top = ttk.LabelFrame(parent, text='1. Handheld SD Card', padding=10)
+        top = ttk.LabelFrame(parent, text='Handheld SD Card', padding=8)
         top.pack(fill='x', pady=(0, 8))
         row = ttk.Frame(top)
         row.pack(fill='x')
@@ -292,30 +327,38 @@ class MediaManagerApp:
         self.card_box = ttk.Combobox(row, textvariable=self.card_var, state='readonly')
         self.card_box.pack(side='left', fill='x', expand=True)
         self.widgets.append(self.card_box)
-        b_ref = ttk.Button(row, text='Scan for SD Card', command=self.reload_send_tab)
-        b_ref.pack(side='left', padx=(8, 0))
-        self.widgets.append(b_ref)
+
+        b_scan = ttk.Button(row, text='Scan Card', command=self.scan_card_content)
+        b_scan.pack(side='left', padx=(8, 0))
+        self.widgets.append(b_scan)
 
         self.space_lbl = ttk.Label(top, text='')
         self.space_lbl.pack(anchor='w', pady=(4, 0))
+        self.mgr_space_lbl = self.space_lbl
 
-        mid = ttk.LabelFrame(parent, text='2. Pick Items from Any Category (Ctrl/Shift-click for multiple)', padding=8)
-        mid.pack(fill='both', expand=True, pady=(0, 8))
-        mid.columnconfigure(0, weight=1)
-        mid.columnconfigure(1, weight=1)
-        mid.rowconfigure(0, weight=1)
-        mid.rowconfigure(1, weight=1)
+        split = ttk.Frame(parent)
+        split.pack(fill='both', expand=True, pady=(0, 8))
+        split.columnconfigure(0, weight=1)
+        split.columnconfigure(1, weight=1)
+        split.rowconfigure(0, weight=1)
+
+        left_pane = ttk.LabelFrame(split, text='Library (Select items to Add)', padding=6)
+        left_pane.grid(row=0, column=0, sticky='nsew', padx=(0, 4))
+        left_pane.columnconfigure(0, weight=1)
+        left_pane.columnconfigure(1, weight=1)
+        left_pane.rowconfigure(0, weight=1)
+        left_pane.rowconfigure(1, weight=1)
 
         for idx, folder in enumerate(FOLDERS):
-            box_frame = ttk.LabelFrame(mid, text=folder, padding=6)
-            box_frame.grid(row=idx // 2, column=idx % 2, sticky='nsew', padx=4, pady=4)
+            box_frame = ttk.LabelFrame(left_pane, text=folder, padding=4)
+            box_frame.grid(row=idx // 2, column=idx % 2, sticky='nsew', padx=3, pady=3)
             if folder == 'Games':
                 fbar = ttk.Frame(box_frame)
-                fbar.pack(fill='x', pady=(0, 4))
+                fbar.pack(fill='x', pady=(0, 3))
                 ttk.Label(fbar, text='System:').pack(side='left')
                 self.game_filter_var = tk.StringVar(value='All Systems')
-                self.game_filter_box = ttk.Combobox(fbar, textvariable=self.game_filter_var, values=['All Systems'], width=14, state='readonly')
-                self.game_filter_box.pack(side='left', padx=(6, 0))
+                self.game_filter_box = ttk.Combobox(fbar, textvariable=self.game_filter_var, values=['All Systems'], width=11, state='readonly')
+                self.game_filter_box.pack(side='left', padx=(4, 0))
                 self.game_filter_box.bind('<<ComboboxSelected>>', lambda _e: self.apply_game_filter())
                 self.widgets.append(self.game_filter_box)
             list_wrap = ttk.Frame(box_frame)
@@ -332,31 +375,49 @@ class MediaManagerApp:
             lb.bind('<Button-1>', lambda e, f=folder: self.toggle_list_item(e, f))
             self.cat_boxes[folder] = lb
 
+        right_pane = ttk.LabelFrame(split, text='On SD Card (Select items to Remove)', padding=6)
+        right_pane.grid(row=0, column=1, sticky='nsew', padx=(4, 0))
+        wrap = ttk.Frame(right_pane)
+        wrap.pack(fill='both', expand=True)
+        sb_r = ttk.Scrollbar(wrap, orient='vertical')
+        self.mgr_list = tk.Listbox(wrap, selectmode='extended', exportselection=False, height=10, yscrollcommand=sb_r.set)
+        sb_r.config(command=self.mgr_list.yview)
+        sb_r.pack(side='right', fill='y')
+        self.mgr_list.pack(side='left', fill='both', expand=True)
+        self.mgr_list.bind('<Button-1>', self.toggle_mgr_item)
+        self.mgr_list.bind('<<ListboxSelect>>', lambda _e: self.update_mgr_summary())
+        self.mgr_entries = []
+
         bot = ttk.Frame(parent)
         bot.pack(fill='x')
+
+        self.sel_summary = tk.StringVar(value='Add: 0')
+        ttk.Label(bot, textvariable=self.sel_summary).pack(side='left')
+
+        self.copy_btn = ttk.Button(bot, text='Add Selected →', command=self.start_copy)
+        self.copy_btn.pack(side='left', padx=(8, 0))
+        self.widgets.append(self.copy_btn)
+
         self.wipe_media_var = tk.BooleanVar(value=False)
-        chk_wipe = ttk.Checkbutton(bot, text='Clear old media first', variable=self.wipe_media_var)
-        chk_wipe.pack(side='left')
+        chk_wipe = ttk.Checkbutton(bot, text='Clear old first', variable=self.wipe_media_var)
+        chk_wipe.pack(side='left', padx=(6, 0))
         self.widgets.append(chk_wipe)
 
         self.unmount_var = tk.BooleanVar(value=True)
-        chk = ttk.Checkbutton(bot, text='Eject safely', variable=self.unmount_var)
-        chk.pack(side='left', padx=(10, 0))
+        chk = ttk.Checkbutton(bot, text='Eject when done', variable=self.unmount_var)
+        chk.pack(side='right')
         self.widgets.append(chk)
+        self.mgr_eject_var = self.unmount_var
 
-        b_clr = ttk.Button(bot, text='Clear Selection', command=self.clear_send_selection)
-        b_clr.pack(side='left', padx=(12, 0))
-        self.widgets.append(b_clr)
+        self.mgr_del_btn = ttk.Button(bot, text='← Remove Selected', command=self.start_delete_card_items)
+        self.mgr_del_btn.pack(side='right', padx=(0, 8))
+        self.widgets.append(self.mgr_del_btn)
 
-        self.sel_summary = tk.StringVar(value='Selected: 0 items')
-        ttk.Label(bot, textvariable=self.sel_summary).pack(side='left', padx=(14, 0))
-
-        self.copy_btn = ttk.Button(bot, text='Send Selected to SD Card', command=self.start_copy)
-        self.copy_btn.pack(side='right')
-        self.widgets.append(self.copy_btn)
+        self.mgr_summary = tk.StringVar(value='Remove: 0')
+        ttk.Label(bot, textvariable=self.mgr_summary).pack(side='right', padx=(0, 8))
 
     def _init_os_tab(self, parent):
-        card_box = ttk.LabelFrame(parent, text='1. Target Handheld SD Card', padding=10)
+        card_box = ttk.LabelFrame(parent, text='Target Handheld SD Card', padding=10)
         card_box.pack(fill='x', pady=(0, 10))
         r1 = ttk.Frame(card_box)
         r1.pack(fill='x')
@@ -367,7 +428,7 @@ class MediaManagerApp:
         b_scan.pack(side='left', padx=(8, 0))
         self.widgets.append(b_scan)
 
-        img_box = ttk.LabelFrame(parent, text='2. KiddOS OS Image File (kiddos-os.img)', padding=10)
+        img_box = ttk.LabelFrame(parent, text='KiddOS OS Image File (kiddos-os.img)', padding=10)
         img_box.pack(fill='x', pady=(0, 10))
         r2 = ttk.Frame(img_box)
         r2.pack(fill='x')
@@ -404,227 +465,6 @@ class MediaManagerApp:
         self.os_btn.pack(side='right')
         self.widgets.append(self.os_btn)
 
-    def refresh_existing_shows(self):
-        tv_dir = Path(self.lib_dir.get()).expanduser() / 'TV Shows'
-        shows = set()
-        if tv_dir.is_dir():
-            for z in tv_dir.glob('*.zip'):
-                if ' - Season ' in z.stem:
-                    shows.add(z.stem.split(' - Season ', 1)[0].strip())
-        self.show_combo['values'] = sorted(shows)
-
-    def on_existing_show_selected(self):
-        chosen_show = clean_label(self.name_var.get())
-        if not chosen_show:
-            return
-        tv_dir = Path(self.lib_dir.get()).expanduser() / 'TV Shows'
-        if not tv_dir.is_dir():
-            return
-        seasons_found = []
-        poster_extracted = None
-        for z in sorted(tv_dir.glob(f"{chosen_show} - Season *.zip")):
-            m_sea = re.search(r' - Season (\d{1,2})\b', z.stem)
-            if m_sea:
-                seasons_found.append(int(m_sea.group(1)))
-            if poster_extracted is None:
-                try:
-                    with zipfile.ZipFile(z, 'r') as zf:
-                        for name in zf.namelist():
-                            if name.lower().endswith('/poster.jpg'):
-                                cache_art = Path(tempfile.gettempdir()) / f"kiddos-poster-{chosen_show}.jpg"
-                                cache_art.write_bytes(zf.read(name))
-                                poster_extracted = cache_art
-                                break
-                except Exception:
-                    pass
-        if poster_extracted and not self.art_path.get().strip():
-            self.update_preview(poster_extracted)
-        if seasons_found:
-            self.sea_var.set(str(max(seasons_found)).zfill(2))
-        self.sync_next_episode_for_season()
-
-    def sync_next_episode_for_season(self):
-        chosen_show = clean_label(self.name_var.get())
-        raw_sea = self.sea_var.get().strip()
-        if not chosen_show or not raw_sea.isdigit():
-            return
-        target_sea = raw_sea.zfill(2)
-        tv_dir = Path(self.lib_dir.get()).expanduser() / 'TV Shows'
-        if not tv_dir.is_dir():
-            return
-        max_ep = 0
-        for z in sorted(tv_dir.glob(f"{chosen_show} - Season {target_sea}*.zip")):
-            try:
-                with zipfile.ZipFile(z, 'r') as zf:
-                    for name in zf.namelist():
-                        m = re.search(r'S(\d{2})E(\d{2})', name, re.I)
-                        if m and m.group(1) == target_sea:
-                            max_ep = max(max_ep, int(m.group(2)))
-            except Exception:
-                pass
-        self.ep_var.set(str(max_ep + 1))
-
-    def on_type_change(self):
-        for w in (self.sys_lbl, self.sys_box, self.sea_lbl, self.sea_ent, self.ep_lbl, self.ep_ent, self.story_btn, self.norm_audio_btn, self.aud_btn, self.show_combo):
-            w.pack_forget()
-        if not self.e_name.winfo_ismapped():
-            self.e_name.pack(side='left', fill='x', expand=True)
-        c = self.cat.get()
-        if c == 'Game':
-            self.name_lbl.config(text='Game Name:')
-            self.sys_lbl.pack(side='left')
-            self.sys_box.pack(side='left')
-        elif c == 'TV Show':
-            self.e_name.pack_forget()
-            self.show_combo.pack(side='left', fill='x', expand=True)
-            self.refresh_existing_shows()
-            self.name_lbl.config(text='Show Name:')
-            self.sea_lbl.pack(side='left')
-            self.sea_ent.pack(side='left')
-            self.ep_lbl.pack(side='left')
-            self.ep_ent.pack(side='left', padx=(4, 0))
-            self.aud_btn.pack(side='right')
-        elif c == 'Music / Story':
-            self.name_lbl.config(text='Playlist Name:')
-            self.story_btn.pack(side='left')
-            self.norm_audio_btn.pack(side='left', padx=(10, 0))
-        else:
-            self.name_lbl.config(text='Movie Title:')
-            self.aud_btn.pack(side='right')
-
-    def update_preview(self, img_file):
-        self.art_path.set(str(img_file))
-        try:
-            from PIL import Image, ImageTk
-            with Image.open(img_file) as im:
-                im.thumbnail((180, 180))
-                self.thumb_img = ImageTk.PhotoImage(im)
-                self.preview.config(image=self.thumb_img, text='')
-                return
-        except Exception:
-            pass
-        self.preview.config(image='', text=Path(img_file).name)
-
-    def pick_image(self):
-        res = run_dialog('Choose Cover or Poster Image', Path.home() / 'Downloads', multi=False, patterns='*.jpg *.jpeg *.png *.webp')
-        if res:
-            self.update_preview(res[0])
-
-    def pick_library(self):
-        res = run_dialog('Choose Library Folder', self.lib_dir.get(), pick_dir=True)
-        if res:
-            self.lib_dir.set(res[0])
-            self.reload_send_tab()
-
-    def allowed_set(self):
-        c = self.cat.get()
-        return ROMS if c == 'Game' else (AUDIO if c == 'Music / Story' else VIDEOS)
-
-    def add_paths(self, paths):
-        valid = self.allowed_set()
-        for raw in paths:
-            p = Path(raw).resolve()
-            if p.suffix.lower() in valid and p not in self.items:
-                self.items.append(p)
-                self.listbox.insert('end', p.name)
-                if not self.name_var.get().strip():
-                    guess = re.sub(r'\s*\((?:1080p|720p|480p|2160p|4K|USA|Europe|World|Rev.*?)\)', '', p.stem, flags=re.I).strip()
-                    self.name_var.set(guess)
-                if not self.art_path.get().strip():
-                    for cand in sorted(p.parent.iterdir()):
-                        if cand.is_file() and cand.suffix.lower() in IMAGES:
-                            self.update_preview(cand)
-                            break
-        self.msg.set(f"{len(self.items)} file(s) ready.")
-
-    def pick_files(self):
-        pats = " ".join("*" + e for e in sorted(self.allowed_set()))
-        start = NAS_MEDIA.parent if NAS_MEDIA.parent.is_dir() else (Path.home() / 'Downloads')
-        self.add_paths(run_dialog('Choose Media Files', start, multi=True, patterns=pats))
-
-    def pick_folder(self):
-        start = NAS_MEDIA.parent if NAS_MEDIA.parent.is_dir() else (Path.home() / 'Downloads')
-        res = run_dialog('Choose Folder', start, pick_dir=True)
-        if res:
-            self.add_paths(sorted(x for x in Path(res[0]).rglob('*') if x.is_file()))
-
-    def clear_files(self):
-        self.items.clear()
-        self.audio_map.clear()
-        self.listbox.delete(0, 'end')
-        self.msg.set('Cleared.')
-
-    def pick_audio_stream(self):
-        sel = self.listbox.curselection()
-        if not sel:
-            messagebox.showinfo('Audio Track', 'Click a video in the list first.')
-            return
-        fp = find_bin('ffprobe')
-        if not fp:
-            return
-        src = self.items[sel[0]]
-        tracks = [s for s in scan_media(fp, src).get('streams', []) if s.get('codec_type') == 'audio']
-        if len(tracks) <= 1:
-            messagebox.showinfo('Audio Track', 'This video only has one audio track.')
-            return
-        win = tk.Toplevel(self.root)
-        win.title('Choose Audio Language')
-        choice = tk.IntVar(value=self.audio_map.get(src, tracks[0]['index']))
-        for t in tracks:
-            tags = t.get('tags', {})
-            lbl = f"Track {t['index']}: {tags.get('language', 'Unknown')} — {tags.get('title', 'Main')}"
-            ttk.Radiobutton(win, text=lbl, variable=choice, value=t['index']).pack(anchor='w', padx=14, pady=4)
-        def ok():
-            self.audio_map[src] = choice.get()
-            win.destroy()
-        ttk.Button(win, text='OK', command=ok).pack(pady=10)
-
-    def _init_manage_tab(self, parent):
-        top = ttk.LabelFrame(parent, text='1. Target Handheld SD Card', padding=10)
-        top.pack(fill='x', pady=(0, 8))
-        r = ttk.Frame(top)
-        r.pack(fill='x')
-        self.mgr_card_box = ttk.Combobox(r, textvariable=self.card_var, state='readonly')
-        self.mgr_card_box.pack(side='left', fill='x', expand=True)
-        self.widgets.append(self.mgr_card_box)
-        b_scan = ttk.Button(r, text='Scan Card Content', command=self.scan_card_content)
-        b_scan.pack(side='left', padx=(8, 0))
-        self.widgets.append(b_scan)
-
-        self.mgr_space_lbl = ttk.Label(top, text='Click "Scan Card Content" to view games, movies, episodes, and playlists on the inserted SD card.')
-        self.mgr_space_lbl.pack(anchor='w', pady=(4, 0))
-
-        mid = ttk.LabelFrame(parent, text='2. Content Currently on SD Card (Click items to select for removal)', padding=8)
-        mid.pack(fill='both', expand=True, pady=(0, 8))
-        wrap = ttk.Frame(mid)
-        wrap.pack(fill='both', expand=True)
-        sb = ttk.Scrollbar(wrap, orient='vertical')
-        self.mgr_list = tk.Listbox(wrap, selectmode='extended', exportselection=False, height=10, yscrollcommand=sb.set)
-        sb.config(command=self.mgr_list.yview)
-        sb.pack(side='right', fill='y')
-        self.mgr_list.pack(side='left', fill='both', expand=True)
-        self.mgr_list.bind('<Button-1>', self.toggle_mgr_item)
-        self.mgr_list.bind('<<ListboxSelect>>', lambda _e: self.update_mgr_summary())
-        self.mgr_entries = []
-
-        bot = ttk.Frame(parent)
-        bot.pack(fill='x')
-        b_clr = ttk.Button(bot, text='Clear Selection', command=self.clear_mgr_selection)
-        b_clr.pack(side='left')
-        self.widgets.append(b_clr)
-
-        self.mgr_summary = tk.StringVar(value='Selected to remove: 0 items')
-        ttk.Label(bot, textvariable=self.mgr_summary).pack(side='left', padx=(12, 0))
-
-        self.mgr_eject_var = tk.BooleanVar(value=False)
-        chk = ttk.Checkbutton(bot, text='Eject after removing', variable=self.mgr_eject_var)
-        chk.pack(side='right', padx=(8, 0))
-        self.widgets.append(chk)
-
-        self.mgr_del_btn = ttk.Button(bot, text='Remove Selected from SD Card', command=self.start_delete_card_items)
-        self.mgr_del_btn.pack(side='right')
-        self.widgets.append(self.mgr_del_btn)
-
     def toggle_mgr_item(self, event):
         if event.state & 0x0001:
             return None
@@ -649,7 +489,7 @@ class MediaManagerApp:
     def update_mgr_summary(self):
         sel = [self.mgr_entries[i] for i in self.mgr_list.curselection()]
         total_mb = sum(e['bytes'] for e in sel) / (1024 * 1024)
-        self.mgr_summary.set(f"Selected to remove: {len(sel)} item(s) ({total_mb:.0f} MB)")
+        self.mgr_summary.set(f"Remove: {len(sel)} ({total_mb:.0f} MB)")
 
     def _ensure_card_mounted(self, card):
         mp, dev = card['mp'], card['dev']
@@ -783,7 +623,6 @@ class MediaManagerApp:
             vals = [c['text'] for c in self.cards]
             self.card_box['values'] = vals
             self.os_card_box['values'] = vals
-            self.mgr_card_box['values'] = vals
             self.card_var.set(vals[0])
             mp = self.cards[0]['mp']
             if mp and Path(mp).is_dir():
@@ -795,7 +634,6 @@ class MediaManagerApp:
             vals = ['No handheld SD card found — plug in SD card and click Scan']
             self.card_box['values'] = vals
             self.os_card_box['values'] = vals
-            self.mgr_card_box['values'] = vals
             self.card_var.set(vals[0])
             self.space_lbl.config(text='')
 
@@ -887,7 +725,7 @@ class MediaManagerApp:
     def update_selected_summary(self):
         chosen = self.selected_bundles()
         total_mb = sum(z.stat().st_size for z in chosen) / (1024 * 1024)
-        self.sel_summary.set(f"Selected: {len(chosen)} item(s) ({total_mb:.0f} MB)")
+        self.sel_summary.set(f"Add: {len(chosen)} ({total_mb:.0f} MB)")
 
     def set_locked(self, locked):
         self.busy = locked
@@ -959,53 +797,88 @@ class MediaManagerApp:
                 if is_story:
                     (stage / rel / 'playlist.conf').write_text('playback_mode=story\n', encoding='utf-8')
                 ff = find_bin('ffmpeg') if norm_audio else None
-                for idx, trk in enumerate(files, 1):
+                done_tracks = [0]
+                t_lock = threading.Lock()
+                def prep_track(idx, trk):
                     if self.cancel_flag.is_set():
-                        break
+                        return
                     stem = clean_label(trk.stem)
                     if not re.match(r'^\d{2,3}\s*[-._]', stem):
                         stem = f"{idx:02d} - {stem}"
                     if ff:
                         out_trk = stage / rel / f"{stem}.m4a"
-                        self.q.put(('pct', 10 + (idx - 1) / len(files) * 80, f'Normalizing track {idx} of {len(files)}: {trk.name}'))
                         subprocess.run(
                             [ff, '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-i', str(trk),
-                             '-vn', '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11', '-c:a', 'aac', '-ac', '2', '-b:a', '192k', '-ar', '48000', str(out_trk)],
+                             '-vn', '-af', 'dynaudnorm=f=250:g=31:p=0.85', '-c:a', 'aac', '-ac', '2', '-b:a', '192k', '-ar', '48000', str(out_trk)],
                             check=True,
                         )
                     else:
                         shutil.copy2(trk, stage / rel / f"{stem}{trk.suffix.lower()}")
-                        self.q.put(('pct', 10 + idx / len(files) * 80, f'Adding track {idx} of {len(files)}…'))
+                    with t_lock:
+                        done_tracks[0] += 1
+                        self.q.put(('pct', 10 + done_tracks[0] / len(files) * 80, f'Prepared track {done_tracks[0]} of {len(files)}…'))
+
+                with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(files), max(2, os.cpu_count() or 4))) as pool:
+                    for fut in concurrent.futures.as_completed([pool.submit(prep_track, i, trk) for i, trk in enumerate(files, 1)]):
+                        fut.result()
             else:
                 ff, fp = find_bin('ffmpeg'), find_bin('ffprobe')
-                for idx, src in enumerate(files, 1):
+                enc_used = detect_video_encoder(ff)
+                workers = min(len(files), 2 if enc_used != 'libx264' else max(2, min(4, (os.cpu_count() or 4) // 2)))
+                per_threads = max(2, (os.cpu_count() or 4) // workers) if enc_used == 'libx264' else 0
+                prog_lock = threading.Lock()
+                per_file_pct = [0.0] * len(files)
+                completed_count = [0]
+
+                def convert_one(idx_zero, src):
                     if self.cancel_flag.is_set():
-                        break
-                    info = scan_media(fp, src)
-                    dur = float(info.get('format', {}).get('duration') or 1)
-                    s_idx = audio_map.get(src, pick_english_stream(info.get('streams', [])))
-                    if c == 'Movie':
-                        dst = stage / rel / f"{title}.mp4"
-                    else:
-                        ep_num = ep1 + idx - 1
-                        stem = clean_label(src.stem)
-                        if not re.search(r'S\d{2}E\d{2}', stem, re.I):
-                            stem = f"{title} - S{sea}E{ep_num:02d} - {stem}"
-                        dst = stage / rel / f"{stem}.mp4"
-                    proc = subprocess.Popen(build_ffmpeg_args(ff, src, dst, s_idx), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-                    for line in proc.stdout:
-                        if self.cancel_flag.is_set():
-                            proc.terminate()
-                            break
-                        if line.startswith('out_time_us='):
-                            try:
-                                p = min(1.0, int(line.split('=')[1]) / 1e6 / max(dur, 0.1))
-                                self.q.put(('pct', ((idx - 1 + p) / len(files)) * 92, f'Converting {idx} of {len(files)}: {src.name}'))
-                            except ValueError:
-                                pass
-                    proc.wait()
-                    if proc.returncode != 0 and not self.cancel_flag.is_set():
-                        raise RuntimeError(f'Could not convert {src.name}')
+                        return
+                    local_src = src
+                    if '/gvfs/' in str(src):
+                        local_src = stage / f"in_{idx_zero}_{src.name}"
+                        shutil.copy2(src, local_src)
+                    try:
+                        info = scan_media(fp, local_src)
+                        dur = float(info.get('format', {}).get('duration') or 1)
+                        s_idx = audio_map.get(src, pick_english_stream(info.get('streams', [])))
+                        if c == 'Movie':
+                            dst = stage / rel / f"{title}.mp4"
+                        else:
+                            ep_num = ep1 + idx_zero
+                            stem = clean_label(src.stem)
+                            if not re.search(r'S\d{2}E\d{2}', stem, re.I):
+                                stem = f"{title} - S{sea}E{ep_num:02d} - {stem}"
+                            dst = stage / rel / f"{stem}.mp4"
+                        proc = subprocess.Popen(build_ffmpeg_args(ff, local_src, dst, s_idx, threads=per_threads), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                        for line in proc.stdout:
+                            if self.cancel_flag.is_set():
+                                proc.terminate()
+                                break
+                            if line.startswith('out_time_us='):
+                                try:
+                                    p_val = min(1.0, int(line.split('=')[1]) / 1e6 / max(dur, 0.1))
+                                    with prog_lock:
+                                        per_file_pct[idx_zero] = p_val
+                                        overall = (sum(per_file_pct) / len(files)) * 92.0
+                                        self.q.put(('pct', overall, f"Converting ({completed_count[0]}/{len(files)} done, {enc_used}, {workers}x parallel)…"))
+                                except ValueError:
+                                    pass
+                        proc.wait()
+                        if proc.returncode != 0 and not self.cancel_flag.is_set():
+                            raise RuntimeError(f'Could not convert {src.name}')
+                        with prog_lock:
+                            per_file_pct[idx_zero] = 1.0
+                            completed_count[0] += 1
+                            overall = (sum(per_file_pct) / len(files)) * 92.0
+                            self.q.put(('pct', overall, f"Converting ({completed_count[0]}/{len(files)} done, {enc_used}, {workers}x parallel)…"))
+                    finally:
+                        if local_src != src:
+                            local_src.unlink(missing_ok=True)
+
+                with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+                    futs = [pool.submit(convert_one, i, s) for i, s in enumerate(files)]
+                    for fut in concurrent.futures.as_completed(futs):
+                        fut.result()
 
             if self.cancel_flag.is_set():
                 self.q.put(('done', False, 'Stopped.'))
@@ -1086,7 +959,9 @@ class MediaManagerApp:
                 self.q.put(('pct', 96, 'Ejecting SD card safely…'))
                 subprocess.run([find_bin('udisksctl'), 'unmount', '-b', mounted_dev or dev, '--no-user-interaction'], check=False)
 
-            self.q.put(('done', True, 'Done! Safe to remove your SD card and put it in the handheld.'))
+            self.q.put(('done', True, 'Done! Safe to remove your SD card and put it in the handheld.' if eject else 'Added selected items to SD card!'))
+            if not eject:
+                self.root.after(150, self.scan_card_content)
         except Exception as e:
             self.q.put(('done', False, str(e)))
 
