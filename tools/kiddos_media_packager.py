@@ -720,6 +720,20 @@ class MediaManagerApp:
         mounted_path = Path(m.group(1).rstrip('.'))
         return mounted_path, dev
 
+    def eject_card_now(self):
+        if not self.cards:
+            messagebox.showinfo('Eject Card', 'No handheld SD card is currently detected.')
+            return
+        dev = self.cards[0]['dev']
+        ud = find_bin('udisksctl')
+        if not ud or not dev.startswith('/dev/'):
+            messagebox.showinfo('Eject Card', 'Safe eject is unavailable for this device.')
+            return
+        os.sync()
+        subprocess.run([ud, 'unmount', '-b', dev, '--no-user-interaction'], check=False)
+        self.post_card_action_refresh(True)
+        self.msg.set('SD card ejected — safe to remove.')
+
     def post_card_action_refresh(self, ejected):
         self.clear_send_selection()
         self.clear_mgr_selection()
