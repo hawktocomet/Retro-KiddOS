@@ -97,6 +97,34 @@ class CopyTests(unittest.TestCase):
         self.assert_clean()
 
 
+class EncoderTests(unittest.TestCase):
+    def test_amf_probe_uses_production_settings(self):
+        with patch.object(pack, "_HW_ENC_CACHE", None), \
+             patch.object(pack.subprocess, "check_output", return_value=" h264_amf "), \
+             patch.object(pack.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run:
+            self.assertEqual(pack.detect_video_encoder("ffmpeg"), "h264_amf")
+            probe = run.call_args.args[0]
+            actual = pack.build_ffmpeg_args("ffmpeg", "input.mkv", "output.mp4", 1)
+            expected = pack.amf_video_args()
+            self.assertIn("-vf", actual)
+            for option in ("-profile:v", "-level:v", "-pix_fmt", "-rc", "-maxrate", "-bufsize"):
+                self.assertEqual(probe[probe.index(option) + 1], expected[expected.index(option) + 1])
+                self.assertEqual(actual[actual.index(option) + 1], expected[expected.index(option) + 1])
+
+    def test_amf_failure_falls_back_to_software(self):
+        with patch.object(pack, "_HW_ENC_CACHE", None), \
+             patch.object(pack.subprocess, "check_output", return_value=" h264_amf "), \
+             patch.object(pack.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)):
+            self.assertEqual(pack.detect_video_encoder("ffmpeg"), "libx264")
+
+    def test_failed_first_probe_does_not_hide_working_amf(self):
+        with patch.object(pack, "_HW_ENC_CACHE", None), \
+             patch.object(pack.subprocess, "check_output", return_value=" h264_nvenc h264_amf "), \
+             patch.object(pack.subprocess, "run", side_effect=[subprocess.TimeoutExpired("ffmpeg", 15),
+                                                             subprocess.CompletedProcess([], 0)]):
+            self.assertEqual(pack.detect_video_encoder("ffmpeg"), "h264_amf")
+
+
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
 class VideoTests(unittest.TestCase):
     def setUp(self):
@@ -149,6 +177,18 @@ class VideoTests(unittest.TestCase):
         self.assertTrue(list(self.app.q.queue)[-1][1])
         with zipfile.ZipFile(self.out) as z:
             self.assertEqual(set(z.namelist()), {"movies/Test Movie.jpg", "movies/Test Movie.mp4"})
+
+    def test_local_movie_is_read_directly(self):
+        local = self.root / "local.mkv"
+        shutil.copyfile(self.source, local)
+        with patch.object(pack, "save_art", side_effect=lambda src, dst: shutil.copyfile(src, dst)), \
+             patch.object(pack, "detect_video_encoder", return_value="libx264"), \
+             patch.object(pack.os, "cpu_count", return_value=4), \
+             patch.object(pack, "encode_video", wraps=pack.encode_video) as encode:
+            self.app.run_pack("Movie", "Local Movie", "", "01", 1, False, True,
+                              self.art, [local], self.out, {})
+        self.assertTrue(list(self.app.q.queue)[-1][1])
+        self.assertEqual(encode.call_args.args[2], local)
 
     def test_game_and_story_bundle_layout(self):
         rom = self.root / "test.gba"
