@@ -147,24 +147,24 @@ void parseMp4Atoms(MusicMetadata& metadata,
                (static_cast<std::uint32_t>(bytes[off + 2]) << 8) |
                static_cast<std::uint32_t>(bytes[off + 3]);
     };
-    const char tags[2][4] = {{'\xa9', 'n', 'a', 'm'}, {'\xa9', 'A', 'R', 'T'}};
+    const unsigned char tags[2][4] = {{0xa9, 'n', 'a', 'm'}, {0xa9, 'A', 'R', 'T'}};
     for (int t = 0; t < 2; ++t) {
         std::string& dst = (t == 0) ? metadata.title : metadata.artist;
         if (!dst.empty()) continue;
         for (std::size_t i = 4; i + 20 <= bytes.size(); ++i) {
-            if (bytes[i] == static_cast<unsigned char>(tags[t][0]) &&
-                bytes[i + 1] == static_cast<unsigned char>(tags[t][1]) &&
-                bytes[i + 2] == static_cast<unsigned char>(tags[t][2]) &&
-                bytes[i + 3] == static_cast<unsigned char>(tags[t][3])) {
+            if (bytes[i] == tags[t][0] &&
+                bytes[i + 1] == tags[t][1] &&
+                bytes[i + 2] == tags[t][2] &&
+                bytes[i + 3] == tags[t][3]) {
                 const std::uint32_t boxSize = readU32(i - 4);
                 const std::uint32_t dataSize = readU32(i + 4);
-                if (boxSize >= 24 && dataSize >= 16 &&
-                    i + 8 + 4 <= bytes.size() &&
+                if (boxSize >= 24 && dataSize > 16 &&
+                    i + 12 <= bytes.size() &&
                     bytes[i + 8] == 'd' && bytes[i + 9] == 'a' &&
                     bytes[i + 10] == 't' && bytes[i + 11] == 'a' &&
-                    i - 4 + dataSize <= bytes.size()) {
+                    i + 4 + dataSize <= bytes.size()) {
                     const std::size_t textOff = i + 20;
-                    const std::size_t textLen = (i - 4 + dataSize) - textOff;
+                    const std::size_t textLen = (i + 4 + dataSize) - textOff;
                     if (textLen > 0) {
                         dst.assign(reinterpret_cast<const char*>(bytes.data() + textOff), textLen);
                         break;
@@ -190,6 +190,21 @@ MusicMetadata readMusicMetadata(const std::string& path) {
         parseVorbisComments(metadata, bytes);
     if (metadata.title.empty() || metadata.artist.empty())
         parseMp4Atoms(metadata, bytes);
+    if (metadata.title.empty() || metadata.artist.empty()) {
+        input.clear();
+        input.seekg(0, std::ios::end);
+        const std::streamoff totalSize = input.tellg();
+        if (totalSize > static_cast<std::streamoff>(bytes.size())) {
+            const std::size_t tailSize = static_cast<std::size_t>(
+                std::min<std::streamoff>(totalSize, 512 * 1024));
+            input.seekg(-static_cast<std::streamoff>(tailSize), std::ios::end);
+            std::vector<unsigned char> tail(tailSize);
+            input.read(reinterpret_cast<char*>(tail.data()),
+                       static_cast<std::streamsize>(tail.size()));
+            tail.resize(static_cast<std::size_t>(input.gcount()));
+            parseMp4Atoms(metadata, tail);
+        }
+    }
 
     // ID3v1 is located at EOF, so seek only when newer metadata was incomplete.
     if (metadata.title.empty() || metadata.artist.empty()) {
