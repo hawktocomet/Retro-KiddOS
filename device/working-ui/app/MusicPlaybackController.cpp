@@ -6,6 +6,7 @@
 #include "../services/MusicWorkflow.hpp"
 #include "../services/MusicCatalog.hpp"
 #include "../services/MusicArtworkResolver.hpp"
+#include "../services/MusicMetadataReader.hpp"
 #include "../screens/MusicTrackListLayout.hpp"
 #include "../screens/MusicTransportLayout.hpp"
 #include "../ui/UI.hpp"
@@ -100,8 +101,13 @@ bool MusicPlaybackController::refreshResources(UI& ui, bool updateArtwork) {
     ui.musicShuffleEnabled = workflow_.shuffleEnabled();
     ui.musicStoryMode = workflow_.storyMode();
 
-    const std::string title = track->title.empty()
-        ? "Unknown track" : track->title;
+    const auto localMeta = KiddosServices::readMusicMetadata(track->path);
+    const bool useLocalMetaTitle = !workflow_.storyMode() &&
+        !localMeta.title.empty() &&
+        localMeta.title.find('_') == std::string::npos;
+    const std::string title = useLocalMetaTitle
+        ? localMeta.title
+        : (track->title.empty() ? "Unknown track" : track->title);
     replaceText(ui.musicNowPlayingTitle, ui, ui.musicTitleFont,
                 fitUtf8Text(title, ui.musicTitleFont,
                     KiddosUI::MusicTransportLayout::titleWidth),

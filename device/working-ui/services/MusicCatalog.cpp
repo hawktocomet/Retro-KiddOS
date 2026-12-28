@@ -17,7 +17,6 @@ constexpr const char* kExperience = "/storage/.config/kiddos/experience.conf";
 std::vector<KiddosMusicPlaylist> playlistItems;
 
 std::string cleanTrackStem(std::string stem) {
-    // 1. Strip trailing bitrate/archive suffixes like _64kb, _128kb, _librivox
     for (const char* suffix : {"_64kb", "_128kb", "_32kb", "_librivox", "-64kb", "-128kb"}) {
         const std::string sfx(suffix);
         if (stem.size() > sfx.size() &&
@@ -25,7 +24,6 @@ std::string cleanTrackStem(std::string stem) {
             stem.erase(stem.size() - sfx.size());
         }
     }
-    // 2. Detect LibriVox pattern: <bookslug>_<digits>_<author> (no spaces, underscores present)
     if (stem.find(' ') == std::string::npos && stem.find('_') != std::string::npos) {
         const std::size_t firstUs = stem.find('_');
         const std::size_t secondUs = stem.find('_', firstUs + 1);
@@ -43,7 +41,6 @@ std::string cleanTrackStem(std::string stem) {
         }
         std::replace(stem.begin(), stem.end(), '_', ' ');
     }
-    // 3. Strip leading track/chapter numbers like "01 - ", "01. ", "01_"
     std::size_t i = 0;
     while (i < stem.size() && stem[i] >= '0' && stem[i] <= '9') ++i;
     if (i > 0 && i < stem.size()) {
