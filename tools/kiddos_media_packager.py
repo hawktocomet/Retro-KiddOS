@@ -279,7 +279,7 @@ class MediaManagerApp:
         self.widgets.append(self.ep_ent)
 
         self.story_var = tk.BooleanVar(value=False)
-        self.story_btn = ttk.Checkbutton(self.extra_row, text='Play chapters in order (Story)', variable=self.story_var)
+        self.story_btn = ttk.Checkbutton(self.extra_row, text='Audiobook / Story mode (saves place & disables shuffle)', variable=self.story_var)
         self.widgets.append(self.story_btn)
 
         self.norm_audio_var = tk.BooleanVar(value=True)
