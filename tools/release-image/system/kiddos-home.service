@@ -1,7 +1,10 @@
 [Unit]
 Description=KiddOS Home frontend
+DefaultDependencies=no
 Requires=kiddos-hardware.service
 After=local-fs.target kiddos-hardware.service
+Before=shutdown.target
+Conflicts=shutdown.target
 RequiresMountsFor=/storage/roms
 
 [Service]

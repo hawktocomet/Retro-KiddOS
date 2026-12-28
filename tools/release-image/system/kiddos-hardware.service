@@ -1,9 +1,10 @@
 [Unit]
 Description=KiddOS hardware control service
+DefaultDependencies=no
 RequiresMountsFor=/storage /storage/roms
-After=local-fs.target
-After=systemd-udev-trigger.service
-Before=kiddos-home.service
+After=local-fs.target systemd-udev-trigger.service
+Before=kiddos-home.service shutdown.target
+Conflicts=shutdown.target
 
 [Service]
 Type=exec
