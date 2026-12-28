@@ -553,6 +553,101 @@ class MediaManagerApp:
             self.name_lbl.config(text='Movie Title:')
             self.aud_btn.pack(side='right')
 
+    def update_preview(self, img_file):
+        self.art_path.set(str(img_file))
+        try:
+            from PIL import Image, ImageTk
+            with Image.open(img_file) as im:
+                im.thumbnail((180, 180))
+                self.thumb_img = ImageTk.PhotoImage(im)
+                self.preview.config(image=self.thumb_img, text='')
+                return
+        except Exception:
+            pass
+        self.preview.config(image='', text=Path(img_file).name)
+
+    def pick_image(self):
+        res = run_dialog('Choose Cover or Poster Image', Path.home() / 'Downloads', multi=False, patterns='*.jpg *.jpeg *.png *.webp')
+        if res:
+            self.update_preview(res[0])
+
+    def pick_library(self):
+        res = run_dialog('Choose Library Folder', self.lib_dir.get(), pick_dir=True)
+        if res:
+            self.lib_dir.set(res[0])
+            self.reload_send_tab()
+
+    def allowed_set(self):
+        c = self.cat.get()
+        return ROMS if c == 'Game' else (AUDIO if c == 'Music / Story' else VIDEOS)
+
+    def add_paths(self, paths):
+        valid = self.allowed_set()
+        for raw in paths:
+            p = Path(raw).resolve()
+            if p.suffix.lower() in valid and p not in self.items:
+                self.items.append(p)
+                self.listbox.insert('end', p.name)
+                if not self.name_var.get().strip():
+                    guess = re.sub(r'\s*\((?:1080p|720p|480p|2160p|4K|USA|Europe|World|Rev.*?)\)', '', p.stem, flags=re.I).strip()
+                    if self.cat.get() == 'TV Show':
+                        m_ep = re.search(r'[\s._-]+S(\d{1,2})E(\d{1,2})\b.*', guess, flags=re.I)
+                        if m_ep:
+                            self.sea_var.set(m_ep.group(1).zfill(2))
+                            self.ep_var.set(str(int(m_ep.group(2))))
+                            guess = guess[:m_ep.start()].strip(' -._')
+                        else:
+                            guess = re.sub(r'[\s._-]+Season\s*\d+.*', '', guess, flags=re.I).strip(' -._')
+                    self.name_var.set(guess)
+                if not self.art_path.get().strip():
+                    for cand in sorted(p.parent.iterdir()):
+                        if cand.is_file() and cand.suffix.lower() in IMAGES:
+                            self.update_preview(cand)
+                            break
+        self.msg.set(f"{len(self.items)} file(s) ready.")
+
+    def pick_files(self):
+        pats = " ".join("*" + e for e in sorted(self.allowed_set()))
+        start = NAS_MEDIA.parent if NAS_MEDIA.parent.is_dir() else (Path.home() / 'Downloads')
+        self.add_paths(run_dialog('Choose Media Files', start, multi=True, patterns=pats))
+
+    def pick_folder(self):
+        start = NAS_MEDIA.parent if NAS_MEDIA.parent.is_dir() else (Path.home() / 'Downloads')
+        res = run_dialog('Choose Folder', start, pick_dir=True)
+        if res:
+            self.add_paths(sorted(x for x in Path(res[0]).rglob('*') if x.is_file()))
+
+    def clear_files(self):
+        self.items.clear()
+        self.audio_map.clear()
+        self.listbox.delete(0, 'end')
+        self.msg.set('Cleared.')
+
+    def pick_audio_stream(self):
+        sel = self.listbox.curselection()
+        if not sel:
+            messagebox.showinfo('Audio Track', 'Click a video in the list first.')
+            return
+        fp = find_bin('ffprobe')
+        if not fp:
+            return
+        src = self.items[sel[0]]
+        tracks = [s for s in scan_media(fp, src).get('streams', []) if s.get('codec_type') == 'audio']
+        if len(tracks) <= 1:
+            messagebox.showinfo('Audio Track', 'This video only has one audio track.')
+            return
+        win = tk.Toplevel(self.root)
+        win.title('Choose Audio Language')
+        choice = tk.IntVar(value=self.audio_map.get(src, tracks[0]['index']))
+        for t in tracks:
+            tags = t.get('tags', {})
+            lbl = f"Track {t['index']}: {tags.get('language', 'Unknown')} — {tags.get('title', 'Main')}"
+            ttk.Radiobutton(win, text=lbl, variable=choice, value=t['index']).pack(anchor='w', padx=14, pady=4)
+        def ok():
+            self.audio_map[src] = choice.get()
+            win.destroy()
+        ttk.Button(win, text='OK', command=ok).pack(pady=10)
+
     def toggle_mgr_item(self, event):
         if event.state & 0x0001:
             return None
