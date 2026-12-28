@@ -16,6 +16,7 @@ read -r -a SDL_LIBS <<< "$(pkg-config --libs sdl2 SDL2_image SDL2_ttf)"
     "$SCRIPT_DIR/../services/MusicWorkflow.cpp" \
     "$SCRIPT_DIR/../services/StoryProgressStore.cpp" \
     "$SCRIPT_DIR/../services/MusicArtworkResolver.cpp" \
+    "$SCRIPT_DIR/../services/MusicMetadataReader.cpp" \
     "${SDL_LIBS[@]}" -o "$TEMP_DIR/music-playback-controller-test"
 
 "$TEMP_DIR/music-playback-controller-test"

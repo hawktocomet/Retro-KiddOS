@@ -139,6 +139,42 @@ void parseId3(MusicMetadata& metadata,
     }
 }
 
+void parseMp4Atoms(MusicMetadata& metadata,
+                   const std::vector<unsigned char>& bytes) {
+    auto readU32 = [&](std::size_t off) -> std::uint32_t {
+        return (static_cast<std::uint32_t>(bytes[off]) << 24) |
+               (static_cast<std::uint32_t>(bytes[off + 1]) << 16) |
+               (static_cast<std::uint32_t>(bytes[off + 2]) << 8) |
+               static_cast<std::uint32_t>(bytes[off + 3]);
+    };
+    const char tags[2][4] = {{'\xa9', 'n', 'a', 'm'}, {'\xa9', 'A', 'R', 'T'}};
+    for (int t = 0; t < 2; ++t) {
+        std::string& dst = (t == 0) ? metadata.title : metadata.artist;
+        if (!dst.empty()) continue;
+        for (std::size_t i = 4; i + 20 <= bytes.size(); ++i) {
+            if (bytes[i] == static_cast<unsigned char>(tags[t][0]) &&
+                bytes[i + 1] == static_cast<unsigned char>(tags[t][1]) &&
+                bytes[i + 2] == static_cast<unsigned char>(tags[t][2]) &&
+                bytes[i + 3] == static_cast<unsigned char>(tags[t][3])) {
+                const std::uint32_t boxSize = readU32(i - 4);
+                const std::uint32_t dataSize = readU32(i + 4);
+                if (boxSize >= 24 && dataSize >= 16 &&
+                    i + 8 + 4 <= bytes.size() &&
+                    bytes[i + 8] == 'd' && bytes[i + 9] == 'a' &&
+                    bytes[i + 10] == 't' && bytes[i + 11] == 'a' &&
+                    i - 4 + dataSize <= bytes.size()) {
+                    const std::size_t textOff = i + 20;
+                    const std::size_t textLen = (i - 4 + dataSize) - textOff;
+                    if (textLen > 0) {
+                        dst.assign(reinterpret_cast<const char*>(bytes.data() + textOff), textLen);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
 } // namespace
 
 MusicMetadata readMusicMetadata(const std::string& path) {
@@ -152,6 +188,8 @@ MusicMetadata readMusicMetadata(const std::string& path) {
     parseId3(metadata, bytes);
     if (metadata.title.empty() || metadata.artist.empty())
         parseVorbisComments(metadata, bytes);
+    if (metadata.title.empty() || metadata.artist.empty())
+        parseMp4Atoms(metadata, bytes);
 
     // ID3v1 is located at EOF, so seek only when newer metadata was incomplete.
     if (metadata.title.empty() || metadata.artist.empty()) {

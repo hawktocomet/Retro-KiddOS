@@ -113,6 +113,13 @@ bool MusicPlaybackController::refreshResources(UI& ui, bool updateArtwork) {
                   workflow_.currentTrackIndex() + 1, playlist->tracks.size());
     replaceText(ui.musicNowPlayingCount, ui, ui.footerFont,
                 count, ui.palette.muted, displayedCount_);
+
+    const auto initialMeta = KiddosServices::readMusicMetadata(track->path);
+    if (!initialMeta.artist.empty()) {
+        replaceText(ui.musicNowPlayingArtist, ui, ui.footerFont,
+                    fitUtf8Text(initialMeta.artist, ui.footerFont, 600),
+                    ui.palette.muted, displayedArtist_);
+    }
     updateProgress(ui);
     return true;
 }
