@@ -224,7 +224,7 @@ class MediaManagerApp:
         cat_box = ttk.LabelFrame(parent, text='1. What are you adding?', padding=10)
         cat_box.pack(fill='x', pady=(0, 10))
         self.cat = tk.StringVar(value='Movie')
-        for name in ('Game', 'Movie', 'TV Show', 'Music / Story'):
+        for name in ('Game', 'Movie', 'TV Show', 'Music', 'Story'):
             rb = ttk.Radiobutton(cat_box, text=name, variable=self.cat, value=name, command=self.on_type_change)
             rb.pack(side='left', padx=(0, 18))
             self.widgets.append(rb)
@@ -278,13 +278,7 @@ class MediaManagerApp:
         self.ep_ent = ttk.Entry(self.extra_row, textvariable=self.ep_var, width=5)
         self.widgets.append(self.ep_ent)
 
-        self.story_var = tk.BooleanVar(value=False)
-        self.story_btn = ttk.Checkbutton(self.extra_row, text='Audiobook / Story mode (saves place & disables shuffle)', variable=self.story_var)
-        self.widgets.append(self.story_btn)
 
-        self.norm_audio_var = tk.BooleanVar(value=True)
-        self.norm_audio_btn = ttk.Checkbutton(self.extra_row, text='Normalize volume (-16 LUFS)', variable=self.norm_audio_var)
-        self.widgets.append(self.norm_audio_btn)
 
         self.aud_btn = ttk.Button(self.extra_row, text='Audio Track…', command=self.pick_audio_stream)
         self.widgets.append(self.aud_btn)
@@ -529,7 +523,7 @@ class MediaManagerApp:
     def on_type_change(self):
         for w in (
             self.sys_lbl, self.sys_box, self.sea_lbl, self.sea_ent, self.ep_lbl, self.ep_ent,
-            self.story_btn, self.norm_audio_btn, self.aud_btn, self.show_combo,
+            self.aud_btn, self.show_combo,
             self.btn_pick_file, self.btn_pick_folder, self.btn_clear_files,
         ):
             w.pack_forget()
@@ -556,15 +550,13 @@ class MediaManagerApp:
             self.ep_lbl.pack(side='left')
             self.ep_ent.pack(side='left', padx=(4, 0))
             self.aud_btn.pack(side='right')
-        elif c == 'Music / Story':
-            self.btn_pick_file.config(text='Add Track(s)…')
-            self.btn_pick_folder.config(text='Add Album / Book Folder…')
+        elif c in ('Music', 'Story'):
+            self.btn_pick_file.config(text='Add Track(s)…' if c == 'Music' else 'Add Chapter(s)…')
+            self.btn_pick_folder.config(text='Add Album Folder…' if c == 'Music' else 'Add Book Folder…')
             self.btn_pick_file.pack(side='left', padx=(0, 6))
             self.btn_pick_folder.pack(side='left', padx=(0, 6))
             self.btn_clear_files.pack(side='left')
-            self.name_lbl.config(text='Playlist Name:')
-            self.story_btn.pack(side='left')
-            self.norm_audio_btn.pack(side='left', padx=(10, 0))
+            self.name_lbl.config(text='Playlist Name:' if c == 'Music' else 'Story / Book Title:')
         else:
             self.btn_pick_file.config(text='Choose Movie File…')
             self.btn_pick_file.pack(side='left', padx=(0, 6))
@@ -598,7 +590,7 @@ class MediaManagerApp:
 
     def allowed_set(self):
         c = self.cat.get()
-        return ROMS if c == 'Game' else (AUDIO if c == 'Music / Story' else VIDEOS)
+        return ROMS if c == 'Game' else (AUDIO if c in ('Music', 'Story') else VIDEOS)
 
     def add_paths(self, paths):
         valid = self.allowed_set()
@@ -960,7 +952,7 @@ class MediaManagerApp:
         sea = self.sea_var.get().strip().zfill(2)
         ep1 = int(self.ep_var.get().strip() or '1')
         sys_name = self.sys_var.get().strip().lower()
-        sub = {'Game': 'Games', 'Movie': 'Movies', 'TV Show': 'TV Shows', 'Music / Story': 'Music'}[c]
+        sub = {'Game': 'Games', 'Movie': 'Movies', 'TV Show': 'TV Shows', 'Music': 'Music', 'Story': 'Music'}[c]
         if c == 'Game':
             zname = f"{sys_name.upper()} - {title}.zip"
         elif c == 'TV Show':
@@ -979,7 +971,7 @@ class MediaManagerApp:
         self.set_locked(True)
         threading.Thread(
             target=self.run_pack,
-            args=(c, title, sys_name, sea, ep1, self.story_var.get(), self.norm_audio_var.get(), art, list(self.items), out_zip, dict(self.audio_map)),
+            args=(c, title, sys_name, sea, ep1, c == 'Story', True, art, list(self.items), out_zip, dict(self.audio_map)),
             daemon=True,
         ).start()
 
@@ -1001,7 +993,7 @@ class MediaManagerApp:
 
             if c == 'Game':
                 shutil.copy2(files[0], stage / rel / f"{title}{files[0].suffix.lower()}")
-            elif c == 'Music / Story':
+            elif c in ('Music', 'Story'):
                 if is_story:
                     (stage / rel / 'playlist.conf').write_text('playback_mode=story\n', encoding='utf-8')
                 ff = find_bin('ffmpeg') if norm_audio else None

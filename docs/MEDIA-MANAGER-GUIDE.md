@@ -18,11 +18,11 @@ losing saves, watch progress, or settings.
 
 ## Step 1: Prepare Media (Build Your Library)
 
-1. Choose a category: **Game**, **Movie**, **TV Show**, or **Music / Story**.
+1. Choose a category: **Game**, **Movie**, **TV Show**, **Music**, or **Story**.
 2. Pick your source file(s) or folder and a cover/poster image.
    - **Movies & TV Shows** are automatically encoded to handheld-friendly H.264/AAC `.mp4` (`640x360` for 16:9, `640x480` for 4:3, native frame rate, 48 kHz stereo audio).
    - **TV Shows** support adding episodes in batches (for example `E01-E05`, then `E06-E10` later) by picking the existing show from the **Show Name** dropdown—cover art and the next episode number fill in automatically.
-   - **Music / Story** playlists copy your tracks in order and support sequential chapter playback (`Play chapters in order`).
+   - **Music** and **Story** automatically normalize track loudness (`dynaudnorm`), with **Story** enabling audiobook resume and sequential chapter playback.
 3. Click **Save to Library** to store a self-contained `.zip` bundle in your Library Folder (`Games/`, `Movies/`, `TV Shows/`, or `Music/`).
 
 ## Step 2: Send to Handheld (Load Any SD Card)
