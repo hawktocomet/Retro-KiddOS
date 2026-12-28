@@ -101,13 +101,8 @@ bool MusicPlaybackController::refreshResources(UI& ui, bool updateArtwork) {
     ui.musicShuffleEnabled = workflow_.shuffleEnabled();
     ui.musicStoryMode = workflow_.storyMode();
 
-    const auto localMeta = KiddosServices::readMusicMetadata(track->path);
-    const bool useLocalMetaTitle = !workflow_.storyMode() &&
-        !localMeta.title.empty() &&
-        localMeta.title.find('_') == std::string::npos;
-    const std::string title = useLocalMetaTitle
-        ? localMeta.title
-        : (track->title.empty() ? "Unknown track" : track->title);
+    const std::string title = track->title.empty()
+        ? "Unknown track" : track->title;
     replaceText(ui.musicNowPlayingTitle, ui, ui.musicTitleFont,
                 fitUtf8Text(title, ui.musicTitleFont,
                     KiddosUI::MusicTransportLayout::titleWidth),
@@ -192,11 +187,8 @@ bool MusicPlaybackController::updateProgress(UI& ui) {
     const auto* track = workflow_.currentTrack();
     ui.musicCurrentTrackIndex = workflow_.currentTrackIndex();
     if (track) {
-        const bool useEmbeddedTitle = !workflow_.storyMode() &&
-            !playback.trackTitle.empty() &&
-            playback.trackTitle.find('_') == std::string::npos;
-        const std::string title = useEmbeddedTitle
-            ? playback.trackTitle : track->title;
+        const std::string title = !track->title.empty()
+            ? track->title : playback.trackTitle;
         const std::string displayTitle = title.empty()
             ? "Unknown track" : title;
         replaceText(ui.musicNowPlayingTitle, ui, ui.musicTitleFont,
