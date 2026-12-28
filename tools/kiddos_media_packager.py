@@ -719,6 +719,18 @@ class MediaManagerApp:
         mounted_path = Path(m.group(1).rstrip('.'))
         return mounted_path, dev
 
+    def post_card_action_refresh(self, ejected):
+        self.clear_send_selection()
+        self.clear_mgr_selection()
+        self.refresh_sd_preview_fallback()
+        if ejected:
+            self.mgr_list.delete(0, 'end')
+            self.mgr_entries.clear()
+            self.reload_send_tab()
+            self.space_lbl.config(text='SD card ejected — safe to remove.')
+        else:
+            self.scan_card_content()
+
     def scan_card_content(self):
         self.reload_send_tab()
         if not self.cards:
@@ -827,9 +839,8 @@ class MediaManagerApp:
                 self.q.put(('pct', 96, 'Ejecting SD card safely…'))
                 subprocess.run([find_bin('udisksctl'), 'unmount', '-b', mounted_dev or card['dev'], '--no-user-interaction'], check=False)
 
-            self.q.put(('done', True, f"Removed {len(chosen)} item(s) from SD card!"))
-            if not eject:
-                self.root.after(150, self.scan_card_content)
+            self.q.put(('done', True, f"Removed {len(chosen)} item(s) from SD card!" + (" Safe to remove card." if eject else "")))
+            self.root.after(150, lambda e=eject: self.post_card_action_refresh(e))
         except Exception as e:
             self.q.put(('done', False, str(e)))
 
@@ -1232,8 +1243,7 @@ class MediaManagerApp:
                 subprocess.run([find_bin('udisksctl'), 'unmount', '-b', mounted_dev or dev, '--no-user-interaction'], check=False)
 
             self.q.put(('done', True, 'Done! Safe to remove your SD card and put it in the handheld.' if eject else 'Added selected items to SD card!'))
-            if not eject:
-                self.root.after(150, self.scan_card_content)
+            self.root.after(150, lambda e=eject: self.post_card_action_refresh(e))
         except Exception as e:
             self.q.put(('done', False, str(e)))
 
