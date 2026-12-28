@@ -197,7 +197,7 @@ class MediaManagerApp:
         self.tabs.add(self.p_add, text='  Prepare Media  ')
         self.tabs.add(self.p_send, text='  Manage SD Card  ')
         self.tabs.add(self.p_os, text='  Update OS  ')
-        self.tabs.bind('<<NotebookTabChanged>>', lambda _e: (None if self.busy else self.reload_send_tab()))
+        self.tabs.bind('<<NotebookTabChanged>>', self.on_tab_changed)
 
         self._init_prepare_tab(self.p_add)
         self._init_send_tab(self.p_send)
@@ -249,7 +249,7 @@ class MediaManagerApp:
 
         name_row = ttk.Frame(left)
         name_row.pack(fill='x', pady=(0, 6))
-        self.name_lbl = ttk.Label(name_row, text='Title:', width=12)
+        self.name_lbl = ttk.Label(name_row, text='Title:', width=17)
         self.name_lbl.pack(side='left')
         self.name_var = tk.StringVar()
         self.e_name = ttk.Entry(name_row, textvariable=self.name_var)
@@ -261,12 +261,12 @@ class MediaManagerApp:
 
         self.extra_row = ttk.Frame(left)
         self.extra_row.pack(fill='x')
-        self.sys_lbl = ttk.Label(self.extra_row, text='System:', width=12)
+        self.sys_lbl = ttk.Label(self.extra_row, text='System:', width=17)
         self.sys_var = tk.StringVar(value='gb')
         self.sys_box = ttk.Combobox(self.extra_row, textvariable=self.sys_var, values=SYSTEMS, width=10, state='readonly')
         self.widgets.append(self.sys_box)
 
-        self.sea_lbl = ttk.Label(self.extra_row, text='Season #:', width=12)
+        self.sea_lbl = ttk.Label(self.extra_row, text='Season #:', width=17)
         self.sea_var = tk.StringVar(value='01')
         self.sea_ent = ttk.Entry(self.extra_row, textvariable=self.sea_var, width=5)
         self.sea_ent.bind('<FocusOut>', lambda _e: self.sync_next_episode_for_season())
@@ -332,7 +332,7 @@ class MediaManagerApp:
         self.mgr_space_lbl = self.space_lbl
 
         split = ttk.Frame(parent)
-        split.pack(fill='both', expand=True, pady=(0, 8))
+        split.pack(fill='both', expand=True, pady=(0, 6))
         split.columnconfigure(0, weight=1)
         split.columnconfigure(1, weight=1)
         split.rowconfigure(0, weight=1)
@@ -383,6 +383,14 @@ class MediaManagerApp:
         self.mgr_list.bind('<<ListboxSelect>>', lambda _e: self.update_mgr_summary())
         self.mgr_entries = []
 
+        prev_bar = ttk.Frame(parent)
+        prev_bar.pack(fill='x', pady=(0, 6))
+        self.sd_thumb_img = None
+        self.sd_preview_art = ttk.Label(prev_bar, text='No preview', width=10, anchor='center', relief='groove')
+        self.sd_preview_art.pack(side='left', padx=(0, 8))
+        self.sd_preview_lbl = tk.StringVar(value='Click any item in Library or On SD Card to preview its cover art.')
+        ttk.Label(prev_bar, textvariable=self.sd_preview_lbl, wraplength=680).pack(side='left', fill='x', expand=True)
+
         bot = ttk.Frame(parent)
         bot.pack(fill='x')
 
@@ -392,11 +400,6 @@ class MediaManagerApp:
         self.copy_btn = ttk.Button(bot, text='Add Selected →', command=self.start_copy)
         self.copy_btn.pack(side='left', padx=(8, 0))
         self.widgets.append(self.copy_btn)
-
-        self.wipe_media_var = tk.BooleanVar(value=False)
-        chk_wipe = ttk.Checkbutton(bot, text='Clear old first', variable=self.wipe_media_var)
-        chk_wipe.pack(side='left', padx=(6, 0))
-        self.widgets.append(chk_wipe)
 
         self.unmount_var = tk.BooleanVar(value=True)
         chk = ttk.Checkbutton(bot, text='Eject when done', variable=self.unmount_var)
@@ -520,7 +523,15 @@ class MediaManagerApp:
                 pass
         self.ep_var.set(str(max_ep + 1))
 
+    def clear_cover_preview(self):
+        self.art_path.set('')
+        self.thumb_img = None
+        self.preview.config(image='', text='No image selected')
+
     def on_type_change(self):
+        self.clear_files()
+        self.name_var.set('')
+        self.clear_cover_preview()
         for w in (
             self.sys_lbl, self.sys_box, self.sea_lbl, self.sea_ent, self.ep_lbl, self.ep_ent,
             self.aud_btn, self.show_combo,
@@ -679,6 +690,7 @@ class MediaManagerApp:
         else:
             self.mgr_list.selection_set(idx)
         self.mgr_list.activate(idx)
+        self.preview_sd_entry(self.mgr_entries[idx])
         self.update_mgr_summary()
         return "break"
 
@@ -894,6 +906,54 @@ class MediaManagerApp:
                 chosen.append(self.cat_bundles[folder][idx])
         return chosen
 
+    def on_tab_changed(self, _event=None):
+        if self.busy:
+            return
+        idx = self.tabs.index(self.tabs.select())
+        if idx == 1:
+            self.scan_card_content()
+        elif idx == 2:
+            self.reload_send_tab()
+
+    def show_sd_preview_from_bytes(self, raw_bytes, caption):
+        try:
+            import io
+            from PIL import Image, ImageTk
+            with Image.open(io.BytesIO(raw_bytes)) as im:
+                im.thumbnail((56, 56))
+                self.sd_thumb_img = ImageTk.PhotoImage(im)
+                self.sd_preview_art.config(image=self.sd_thumb_img, text='', width=0)
+                self.sd_preview_lbl.set(caption)
+                return
+        except Exception:
+            pass
+        self.sd_thumb_img = None
+        self.sd_preview_art.config(image='', text='No art', width=10)
+        self.sd_preview_lbl.set(caption)
+
+    def preview_zip_bundle(self, zip_path):
+        try:
+            with zipfile.ZipFile(zip_path, 'r') as zf:
+                art_name = next((n for n in zf.namelist() if Path(n).suffix.lower() in IMAGES), None)
+                if art_name:
+                    self.show_sd_preview_from_bytes(zf.read(art_name), f"Library: {zip_path.stem}")
+                    return
+        except Exception:
+            pass
+        self.show_sd_preview_from_bytes(b'', f"Library: {zip_path.stem}")
+
+    def preview_sd_entry(self, entry):
+        art_file = next((p for p in entry.get('paths', []) if p.is_file() and p.suffix.lower() in IMAGES), None)
+        if not art_file and 'show_dir' in entry:
+            art_file = next((p for p in entry['show_dir'].glob('poster.*') if p.is_file()), None)
+        if not art_file and entry.get('cat') == 'Playlist':
+            pl = entry['paths'][0]
+            art_file = next((p for p in pl.glob('cover.*') if p.is_file()), None)
+        if art_file and art_file.is_file():
+            self.show_sd_preview_from_bytes(art_file.read_bytes(), f"On SD Card: {entry['label']}")
+        else:
+            self.show_sd_preview_from_bytes(b'', f"On SD Card: {entry['label']}")
+
     def toggle_list_item(self, event, folder):
         # Allow Shift+click range selection to behave normally
         if event.state & 0x0001:
@@ -910,6 +970,8 @@ class MediaManagerApp:
         else:
             lb.selection_set(idx)
         lb.activate(idx)
+        zp = self.visible_games[idx] if folder == 'Games' else self.cat_bundles[folder][idx]
+        self.preview_zip_bundle(zp)
         if folder == 'Games':
             self.on_game_select()
         else:
@@ -1105,16 +1167,13 @@ class MediaManagerApp:
             return
         self.cancel_flag.clear()
         self.set_locked(True)
-        if self.wipe_media_var.get():
-            if not messagebox.askyesno('Clear Old Media', 'Remove existing movies, shows, music, and games from this SD card before copying the new selection?\n\n(KiddOS system files and settings are kept safe.)'):
-                return
         threading.Thread(
             target=self.run_copy,
-            args=(self.cards[0], chosen, self.wipe_media_var.get(), self.unmount_var.get()),
+            args=(self.cards[0], chosen, self.unmount_var.get()),
             daemon=True,
         ).start()
 
-    def run_copy(self, card, chosen, wipe_old, eject):
+    def run_copy(self, card, chosen, eject):
         mounted_dev = None
         try:
             mp, dev = card['mp'], card['dev']
@@ -1127,15 +1186,6 @@ class MediaManagerApp:
                 mounted_dev = dev
 
             dest = Path(mp)
-            if wipe_old:
-                self.q.put(('pct', 8, 'Clearing old media from SD card…'))
-                for entry in dest.iterdir():
-                    if entry.name == '.kiddos' or entry.name.startswith('System Volume'):
-                        continue
-                    if entry.is_dir():
-                        shutil.rmtree(entry)
-                    else:
-                        entry.unlink()
             need = sum(z.stat().st_size for z in chosen)
             if need > shutil.disk_usage(dest).free:
                 raise RuntimeError('Not enough free space on this SD card.')
