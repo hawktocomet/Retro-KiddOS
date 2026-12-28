@@ -334,25 +334,16 @@ class MediaManagerApp:
         bot = ttk.Frame(parent)
         bot.pack(side='bottom', fill='x')
 
-        self.sel_summary = tk.StringVar(value='Add: 0')
-        ttk.Label(bot, textvariable=self.sel_summary).pack(side='left')
+        self.pending_summary = tk.StringVar(value='Pending: None selected')
+        ttk.Label(bot, textvariable=self.pending_summary).pack(side='left')
 
-        self.copy_btn = ttk.Button(bot, text='Add Selected →', command=self.start_copy)
-        self.copy_btn.pack(side='left', padx=(8, 0))
-        self.widgets.append(self.copy_btn)
+        self.finish_btn = ttk.Button(bot, text='Finish & Eject', command=self.eject_card_now)
+        self.finish_btn.pack(side='right')
+        self.widgets.append(self.finish_btn)
 
-        self.unmount_var = tk.BooleanVar(value=True)
-        chk = ttk.Checkbutton(bot, text='Eject when done', variable=self.unmount_var)
-        chk.pack(side='right')
-        self.widgets.append(chk)
-        self.mgr_eject_var = self.unmount_var
-
-        self.mgr_del_btn = ttk.Button(bot, text='← Remove Selected', command=self.start_delete_card_items)
-        self.mgr_del_btn.pack(side='right', padx=(0, 8))
-        self.widgets.append(self.mgr_del_btn)
-
-        self.mgr_summary = tk.StringVar(value='Remove: 0')
-        ttk.Label(bot, textvariable=self.mgr_summary).pack(side='right', padx=(0, 8))
+        self.apply_btn = ttk.Button(bot, text='Apply Changes', command=self.start_apply_card_changes)
+        self.apply_btn.pack(side='right', padx=(0, 8))
+        self.widgets.append(self.apply_btn)
 
         prev_bar = ttk.Frame(parent)
         prev_bar.pack(side='bottom', fill='x', pady=(4, 6))
@@ -703,9 +694,19 @@ class MediaManagerApp:
         self.update_mgr_summary()
 
     def update_mgr_summary(self):
-        sel = [self.mgr_entries[i] for i in self.mgr_list.curselection()]
-        total_mb = sum(e['bytes'] for e in sel) / (1024 * 1024)
-        self.mgr_summary.set(f"Remove: {len(sel)} ({total_mb:.0f} MB)")
+        self.update_pending_summary()
+
+    def update_pending_summary(self):
+        to_add = self.selected_bundles()
+        to_rem = [self.mgr_entries[i] for i in self.mgr_list.curselection()]
+        add_mb = sum(z.stat().st_size for z in to_add) / (1024 * 1024)
+        rem_mb = sum(e['bytes'] for e in to_rem) / (1024 * 1024)
+        parts = []
+        if to_add:
+            parts.append(f"Add {len(to_add)} ({add_mb:.0f} MB)")
+        if to_rem:
+            parts.append(f"Remove {len(to_rem)} ({rem_mb:.0f} MB)")
+        self.pending_summary.set("Pending: " + (", ".join(parts) if parts else "None selected"))
 
     def _ensure_card_mounted(self, card):
         mp, dev = card['mp'], card['dev']
@@ -795,6 +796,85 @@ class MediaManagerApp:
         free_gb = shutil.disk_usage(root_mp).free / (1024 ** 3)
         self.mgr_space_lbl.config(text=f"Found {len(entries)} item(s) on SD card — {free_gb:.1f} GB free")
         self.update_mgr_summary()
+
+    def start_apply_card_changes(self):
+        to_add = self.selected_bundles()
+        to_rem = [self.mgr_entries[i] for i in self.mgr_list.curselection()]
+        if not self.cards:
+            messagebox.showinfo('Manage SD Card', 'Plug in a handheld SD card and click Scan Card first.')
+            return
+        if not to_add and not to_rem:
+            messagebox.showinfo('Manage SD Card', 'Select items to add from Library or remove from On SD Card first.')
+            return
+        if to_rem:
+            if not messagebox.askyesno('Confirm Changes', f"Remove {len(to_rem)} item(s) and add {len(to_add)} item(s) on this SD card?"):
+                return
+        self.cancel_flag.clear()
+        self.set_locked(True)
+        threading.Thread(
+            target=self.run_apply_card_changes,
+            args=(self.cards[0], to_rem, to_add),
+            daemon=True,
+        ).start()
+
+    def run_apply_card_changes(self, card, to_rem, to_add):
+        try:
+            dest, _ = self._ensure_card_mounted(card)
+            total_ops = max(1, len(to_rem) + len(to_add))
+            step = 0
+
+            show_dirs_to_check = set()
+            for entry in to_rem:
+                self.q.put(('pct', 5 + (step / total_ops) * 85, f"Removing {entry['label']}…"))
+                if 'show_dir' in entry:
+                    show_dirs_to_check.add(entry['show_dir'])
+                for p in entry['paths']:
+                    if not p.exists():
+                        continue
+                    if p.is_dir():
+                        shutil.rmtree(p)
+                    else:
+                        p.unlink()
+                        parent = p.parent
+                        if parent != dest and parent.is_dir() and not any(parent.iterdir()):
+                            parent.rmdir()
+                step += 1
+
+            for sdir in show_dirs_to_check:
+                if sdir.is_dir():
+                    remaining = [x for x in sdir.rglob('*') if x.is_file() and x.suffix.lower() in VIDEOS]
+                    if not remaining:
+                        shutil.rmtree(sdir)
+
+            need = sum(z.stat().st_size for z in to_add)
+            if need > shutil.disk_usage(dest).free:
+                raise RuntimeError('Not enough free space on this SD card.')
+
+            for zp in to_add:
+                self.q.put(('pct', 5 + (step / total_ops) * 85, f"Adding {zp.stem}…"))
+                with zipfile.ZipFile(zp, 'r') as zf:
+                    for mem in zf.infolist():
+                        if mem.is_dir():
+                            continue
+                        rel = Path(mem.filename)
+                        if rel.is_absolute() or '..' in rel.parts:
+                            raise RuntimeError('Invalid file path in bundle.')
+                        out = dest / rel
+                        out.parent.mkdir(parents=True, exist_ok=True)
+                        with zf.open(mem) as sf, out.open('wb') as df:
+                            shutil.copyfileobj(sf, df, length=4 * 1024 * 1024)
+                step += 1
+
+            os.sync()
+            summary = []
+            if to_rem:
+                summary.append(f"removed {len(to_rem)}")
+            if to_add:
+                summary.append(f"added {len(to_add)}")
+            self.q.put(('done', True, f"Updated SD card ({', '.join(summary)}). Click Finish & Eject when done."))
+            self.root.after(150, lambda: self.post_card_action_refresh(False))
+        except Exception as e:
+            self.q.put(('done', False, str(e)))
 
     def start_delete_card_items(self):
         sel = self.mgr_list.curselection()
@@ -1017,9 +1097,7 @@ class MediaManagerApp:
         self.update_selected_summary()
 
     def update_selected_summary(self):
-        chosen = self.selected_bundles()
-        total_mb = sum(z.stat().st_size for z in chosen) / (1024 * 1024)
-        self.sel_summary.set(f"Add: {len(chosen)} ({total_mb:.0f} MB)")
+        self.update_pending_summary()
 
     def set_locked(self, locked):
         self.busy = locked
