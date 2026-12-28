@@ -465,6 +465,94 @@ class MediaManagerApp:
         self.os_btn.pack(side='right')
         self.widgets.append(self.os_btn)
 
+    def refresh_existing_shows(self):
+        tv_dir = Path(self.lib_dir.get()).expanduser() / 'TV Shows'
+        shows = set()
+        if tv_dir.is_dir():
+            for z in tv_dir.glob('*.zip'):
+                if ' - Season ' in z.stem:
+                    shows.add(z.stem.split(' - Season ', 1)[0].strip())
+        self.show_combo['values'] = sorted(shows)
+
+    def on_existing_show_selected(self):
+        chosen_show = clean_label(self.name_var.get())
+        if not chosen_show:
+            return
+        tv_dir = Path(self.lib_dir.get()).expanduser() / 'TV Shows'
+        if not tv_dir.is_dir():
+            return
+        seasons_found = []
+        poster_extracted = None
+        for z in sorted(tv_dir.glob(f"{chosen_show} - Season *.zip")):
+            m_sea = re.search(r' - Season (\d{1,2})\b', z.stem)
+            if m_sea:
+                seasons_found.append(int(m_sea.group(1)))
+            if poster_extracted is None:
+                try:
+                    with zipfile.ZipFile(z, 'r') as zf:
+                        for name in zf.namelist():
+                            if name.lower().endswith('/poster.jpg'):
+                                cache_art = Path(tempfile.gettempdir()) / f"kiddos-poster-{chosen_show}.jpg"
+                                cache_art.write_bytes(zf.read(name))
+                                poster_extracted = cache_art
+                                break
+                except Exception:
+                    pass
+        if poster_extracted and not self.art_path.get().strip():
+            self.update_preview(poster_extracted)
+        if seasons_found:
+            self.sea_var.set(str(max(seasons_found)).zfill(2))
+        self.sync_next_episode_for_season()
+
+    def sync_next_episode_for_season(self):
+        chosen_show = clean_label(self.name_var.get())
+        raw_sea = self.sea_var.get().strip()
+        if not chosen_show or not raw_sea.isdigit():
+            return
+        target_sea = raw_sea.zfill(2)
+        tv_dir = Path(self.lib_dir.get()).expanduser() / 'TV Shows'
+        if not tv_dir.is_dir():
+            return
+        max_ep = 0
+        for z in sorted(tv_dir.glob(f"{chosen_show} - Season {target_sea}*.zip")):
+            try:
+                with zipfile.ZipFile(z, 'r') as zf:
+                    for name in zf.namelist():
+                        m = re.search(r'S(\d{2})E(\d{2})', name, re.I)
+                        if m and m.group(1) == target_sea:
+                            max_ep = max(max_ep, int(m.group(2)))
+            except Exception:
+                pass
+        self.ep_var.set(str(max_ep + 1))
+
+    def on_type_change(self):
+        for w in (self.sys_lbl, self.sys_box, self.sea_lbl, self.sea_ent, self.ep_lbl, self.ep_ent, self.story_btn, self.norm_audio_btn, self.aud_btn, self.show_combo):
+            w.pack_forget()
+        if not self.e_name.winfo_ismapped():
+            self.e_name.pack(side='left', fill='x', expand=True)
+        c = self.cat.get()
+        if c == 'Game':
+            self.name_lbl.config(text='Game Name:')
+            self.sys_lbl.pack(side='left')
+            self.sys_box.pack(side='left')
+        elif c == 'TV Show':
+            self.e_name.pack_forget()
+            self.show_combo.pack(side='left', fill='x', expand=True)
+            self.refresh_existing_shows()
+            self.name_lbl.config(text='Show Name:')
+            self.sea_lbl.pack(side='left')
+            self.sea_ent.pack(side='left')
+            self.ep_lbl.pack(side='left')
+            self.ep_ent.pack(side='left', padx=(4, 0))
+            self.aud_btn.pack(side='right')
+        elif c == 'Music / Story':
+            self.name_lbl.config(text='Playlist Name:')
+            self.story_btn.pack(side='left')
+            self.norm_audio_btn.pack(side='left', padx=(10, 0))
+        else:
+            self.name_lbl.config(text='Movie Title:')
+            self.aud_btn.pack(side='right')
+
     def toggle_mgr_item(self, event):
         if event.state & 0x0001:
             return None
