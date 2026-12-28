@@ -898,7 +898,10 @@ def prepare_rootfs(rootfs: Path, storage: Path, games: Path,
     swap_basic_link.unlink(missing_ok=True)
     swap_dropin = rootfs / "usr/lib/systemd/system/swap.service.d/20-kiddos-deferred.conf"
     swap_dropin.parent.mkdir(parents=True, exist_ok=True)
-    swap_dropin.write_text("[Unit]\nAfter=kiddos-home.service\n", encoding="ascii")
+    swap_dropin.write_text(
+        "[Unit]\nDefaultDependencies=no\nAfter=local-fs.target kiddos-home.service\n",
+        encoding="ascii",
+    )
 
     for unit in (
         "kiddos-firstboot-resize.service", "storage-roms.mount", "swap.service",
