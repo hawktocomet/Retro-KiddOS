@@ -15,9 +15,9 @@
 
 namespace KiddosUI {
 
-inline void drawSelectHoldOverlay(SDL_Renderer* renderer, TTF_Font* font,
-                                  unsigned percent, SDL_Color panel,
-                                  SDL_Color accent, SDL_Color text) {
+inline void drawSystemOverlayCard(SDL_Renderer* renderer, TTF_Font* font,
+                                  const char* labelText, unsigned percent,
+                                  SDL_Color panel, SDL_Color accent, SDL_Color text) {
     if (!renderer || !font) return;
 
     const SDL_Rect panelRect{kSelectHoldOverlayX, kSelectHoldOverlayY,
@@ -36,7 +36,7 @@ inline void drawSelectHoldOverlay(SDL_Renderer* renderer, TTF_Font* font,
                            kSelectHoldOverlayRadius);
 
     SDL_Surface* labelSurface = TTF_RenderUTF8_Blended(
-        font, kSelectHoldOverlayLabel, text);
+        font, labelText, text);
     if (labelSurface) {
         SDL_Texture* labelTexture =
             SDL_CreateTextureFromSurface(renderer, labelSurface);
@@ -51,8 +51,10 @@ inline void drawSelectHoldOverlay(SDL_Renderer* renderer, TTF_Font* font,
         SDL_FreeSurface(labelSurface);
     }
 
-    SDL_Color trackColor = panel;
-    trackColor.a = 255;
+    SDL_Color trackColor{
+        systemOverlayTrackChannel(panel.r, text.r),
+        systemOverlayTrackChannel(panel.g, text.g),
+        systemOverlayTrackChannel(panel.b, text.b), 255};
     drawArtworkRoundedFill(renderer, track, trackColor,
                            kSelectHoldOverlayBarRadius);
     if (fillWidth > 0) {
@@ -62,6 +64,13 @@ inline void drawSelectHoldOverlay(SDL_Renderer* renderer, TTF_Font* font,
             std::min(kSelectHoldOverlayBarRadius, fillWidth / 2));
     }
     SDL_SetRenderDrawBlendMode(renderer, previousBlend);
+}
+
+inline void drawSelectHoldOverlay(SDL_Renderer* renderer, TTF_Font* font,
+                                  unsigned percent, SDL_Color panel,
+                                  SDL_Color accent, SDL_Color text) {
+    drawSystemOverlayCard(renderer, font, kSelectHoldOverlayLabel, percent,
+                          panel, accent, text);
 }
 
 // RetroArch owns the gameplay display, so the same hold card is prepared as
