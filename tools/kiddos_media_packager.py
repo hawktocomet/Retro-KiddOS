@@ -1596,17 +1596,21 @@ class MediaManagerApp:
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                     encoding='utf-8', errors='replace')
             last = ''
+            last_event = None
             for line in proc.stdout:
                 if line.strip():
                     last = line.strip()
                     try:
                         event = json.loads(last)
                         self.q.put(('pct', event['pct'], event['message']))
+                        last_event = event
                     except (ValueError, KeyError, TypeError):
                         self.q.put(('pct', 0, last))
             if proc.wait():
                 raise RuntimeError(last or 'OS operation failed. Do not boot a partially written card.')
-            self.q.put(('done', True, 'OS operation complete. Remove the card only after safe ejection.'))
+            msg = (last_event['message'] if action == 'update' and last_event and last_event['pct'] == 100
+                   else 'OS operation complete. Remove the card only after safe ejection.')
+            self.q.put(('done', True, msg))
         except PackCancelled:
             self.q.put(('done', False, 'Stopped.'))
         except Exception as e:
@@ -1625,7 +1629,11 @@ class MediaManagerApp:
             os_bundle.apply_update(bundle, card['boot_mp'], card['mp'], validate, backup,
                                    lambda pct, msg: self.q.put(('pct', pct, msg)),
                                    workspace=Path.home() / 'KiddOS-Backups')
-            msg = 'KiddOS OS updated. Use Finish & Eject before removing the card.'
+            self.q.put(('pct', 96, 'Finishing and ejecting the updated SD card…'))
+            msg = card_ops.finish_os_update(
+                lambda: card_ops.eject_windows_card(card),
+                'KiddOS OS updated and verified. SD card ejected — safe to remove.',
+            )
             if backup_path:
                 msg += f' STORAGE backup: {backup_path[0]}'
             self.q.put(('done', True, msg))
