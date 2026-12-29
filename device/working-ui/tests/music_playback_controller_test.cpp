@@ -90,9 +90,11 @@ bool seekMusic(double position) {
 bool musicPaused() { return isPaused; }
 bool musicPlaying() { return isPlaying; }
 bool musicEndedNaturally() { return true; }
-bool queryMusicPlaybackState(MusicPlaybackState& state) {
+bool queryMusicPlaybackState(MusicPlaybackState& state, bool positionOnly) {
     if (!isPlaying && !isPaused) return false;
     state.positionSeconds = positionSeconds;
+    state.hasPosition = true;
+    if (positionOnly) return true;
     state.durationSeconds = 120.0;
     state.artist = playbackArtist;
     state.album = playbackAlbum;
