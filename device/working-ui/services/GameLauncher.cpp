@@ -470,8 +470,9 @@ bool launchGame(const Game& game,
     }
     if (progress.preserveExistingState) {
         std::fprintf(stderr,
-            "KiddOS: existing automatic state for %s is unverified; preserving it and launching without automatic state load/save\n",
-            game.name.c_str());
+            "KiddOS: preserving unverified automatic state for %s "
+            "(auto-load=%d, auto-save=%d)\n",
+            game.name.c_str(), progress.autoLoad, progress.autoSave);
     }
 
     KiddosGames::GameDisplayProfileStore displayStore;
@@ -718,6 +719,12 @@ bool launchGame(const Game& game,
         progressStore.recordSuccessfulExit(game.rom, core, progress)) {
         std::printf("KiddOS: automatic game progress saved\n");
         std::fflush(stdout);
+    } else if (progress.autoSave) {
+        std::fprintf(stderr,
+            "KiddOS: automatic game checkpoint was not verified "
+            "for %s (core=%s, status=%d, state=%s.auto)\n",
+            game.name.c_str(), core.filename().c_str(), status,
+            progress.statePath.c_str());
     }
 
     if (requestedExit) {
