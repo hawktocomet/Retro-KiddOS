@@ -30,6 +30,7 @@ namespace KiddosServices {
 namespace {
 
 constexpr int ASS_OVERLAY_ID = 1;
+constexpr int SYSTEM_CONTROL_OVERLAY_ID = 2;
 constexpr int ARTWORK_OVERLAY_ID = 61;
 constexpr int PRESENTATION_ICON_OVERLAY_ID = 62;
 constexpr const char* PRESENTATION_ICON_PATH =
@@ -92,15 +93,15 @@ std::string setPropertyCommand(const char* property, double value) {
         "," + number + "]}";
 }
 
-std::string assOverlayCommand(const std::string& data) {
+std::string assOverlayCommand(const std::string& data, int id = ASS_OVERLAY_ID) {
     return "{\"command\":[\"osd-overlay\"," +
-        std::to_string(ASS_OVERLAY_ID) +
+        std::to_string(id) +
         ",\"ass-events\"," + jsonString(data) + "]}";
 }
 
-std::string removeAssOverlayCommand() {
+std::string removeAssOverlayCommand(int id = ASS_OVERLAY_ID) {
     return "{\"command\":[\"osd-overlay\"," +
-        std::to_string(ASS_OVERLAY_ID) +
+        std::to_string(id) +
         ",\"none\",\"\"]}";
 }
 
@@ -480,6 +481,7 @@ struct MpvVideoOverlay::Impl {
         socketPath = path;
         receiveBuffer.clear();
         sentVisible = false;
+        lastSystemControlAss = "reset";
         lastOpacityBucket = -1;
         lastProgressBucket = -1;
         lastPresentationIconOpacityBucket = -1;
@@ -735,6 +737,21 @@ struct MpvVideoOverlay::Impl {
             return false;
         }
 
+        const auto* card = systemControl.current(now, state.selectHoldActive);
+        const std::string controlAss = card
+            ? joinAssEvents(renderSystemControlAss(*card, state.palette))
+            : std::string{};
+        if (controlAss != lastSystemControlAss) {
+            const auto commandText = controlAss.empty()
+                ? removeAssOverlayCommand(SYSTEM_CONTROL_OVERLAY_ID)
+                : assOverlayCommand(controlAss, SYSTEM_CONTROL_OVERLAY_ID);
+            if (!command(commandText)) {
+                closeConnection();
+                return false;
+            }
+            lastSystemControlAss = controlAss;
+        }
+
         const bool targetVisible = state.paused || state.seeking || now < visibleUntil;
         transitionToOpacity(targetVisible ? 1.0 : 0.0, now);
         double opacity = currentOpacity(now);
@@ -771,6 +788,8 @@ struct MpvVideoOverlay::Impl {
     }
 
     VideoOverlayState state;
+    KiddosUI::SystemControlOverlay systemControl;
+    std::string lastSystemControlAss;
     Clock::time_point nextBatteryRead{};
     int fd = -1;
     std::string socketPath;
@@ -849,6 +868,11 @@ void MpvVideoOverlay::setSelectHoldProgress(
         impl_->beginActivity(now, false);
 }
 
+void MpvVideoOverlay::showSystemControl(const KiddosControl::Event& event,
+                                        Clock::time_point now) {
+    (void)impl_->systemControl.update(event, now);
+}
+
 bool MpvVideoOverlay::sendCommand(const std::string& command) {
     return impl_->command(command);
 }
@@ -861,11 +885,14 @@ bool MpvVideoOverlay::poll(const std::string& socketPath,
 void MpvVideoOverlay::clear() {
     if (impl_->fd >= 0) {
         (void)impl_->command(removeAssOverlayCommand());
+        (void)impl_->command(removeAssOverlayCommand(SYSTEM_CONTROL_OVERLAY_ID));
         (void)impl_->command("{\"command\":[\"overlay-remove\"," +
             std::to_string(ARTWORK_OVERLAY_ID) + "]}");
         (void)impl_->command("{\"command\":[\"overlay-remove\"," +
             std::to_string(PRESENTATION_ICON_OVERLAY_ID) + "]}");
     }
+    impl_->systemControl.clear();
+    impl_->lastSystemControlAss.clear();
     impl_->state.seeking = false;
     impl_->state.paused = false;
     impl_->state.selectHoldActive = false;
