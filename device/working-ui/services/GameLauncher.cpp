@@ -51,6 +51,10 @@ constexpr const char* SYSTEM_OVERLAY_HOOK =
     "/storage/roms/.kiddos/libkiddos-system-overlay.so";
 constexpr const char* SYSTEM_OVERLAY_MARKER =
     "/storage/.config/kiddos/diagnostics/game-system-overlay";
+constexpr const char* SYSTEM_OVERLAY_RUNTIME_MARKER =
+    "/storage/roms/.kiddos/experimental-game-system-overlay";
+constexpr const char* SYSTEM_OVERLAY_DISABLE_MARKER =
+    "/storage/.config/kiddos/diagnostics/disable-game-system-overlay";
 constexpr const char* PROGRESS_TRACE_MARKER =
     KiddosGames::ProgressTrace::kMarkerPath;
 
@@ -247,7 +251,9 @@ bool writeTemporaryFile(const std::string& path, const std::string& contents) {
 class GameControlCardSession {
 public:
     GameControlCardSession() {
-        if (access(SYSTEM_OVERLAY_MARKER, R_OK) != 0 ||
+        if (access(SYSTEM_OVERLAY_DISABLE_MARKER, F_OK) == 0 ||
+            (access(SYSTEM_OVERLAY_MARKER, R_OK) != 0 &&
+             access(SYSTEM_OVERLAY_RUNTIME_MARKER, R_OK) != 0) ||
             access(SYSTEM_OVERLAY_HOOK, R_OK) != 0) return;
         char directoryTemplate[] = "/tmp/kiddos-system-control-XXXXXX";
         if (const char* directory = mkdtemp(directoryTemplate)) {
