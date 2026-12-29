@@ -780,6 +780,52 @@ def clear_wants(rootfs: Path, directory: str) -> None:
             shutil.rmtree(item)
 
 
+def configure_deferred_swap(rootfs: Path) -> None:
+    """Make the stock swapfile helper independent of the early swap target.
+
+    On the stock system tmp.mount is After=swap.target, and local-fs.target
+    is After=tmp.mount. Keeping Before=swap.target on a service deferred
+    until Home/local-fs creates an ordering cycle and systemd may drop Home.
+    Retain the stock swapfile helper and conditions, but activate it only
+    through kiddos.target after Home and STORAGE.
+    """
+    units = rootfs / "usr/lib/systemd/system"
+    swap = units / "swap.service"
+    (units / "basic.target.wants/swap.service").unlink(missing_ok=True)
+    (units / "swap.target.wants/swap.service").unlink(missing_ok=True)
+    # These are dependencies, not scalars: a drop-in cannot clear them.
+    replace_once(swap, "Before=swap.target shutdown.target\n", "Before=shutdown.target\n")
+    replace_once(swap, "Wants=swap.target\n", "")
+    replace_once(swap, "WantedBy=basic.target\n", "WantedBy=kiddos.target\n")
+    dropin = units / "swap.service.d/20-kiddos-deferred.conf"
+    dropin.parent.mkdir(parents=True, exist_ok=True)
+    dropin.write_text(
+        "[Unit]\nDefaultDependencies=no\nRequiresMountsFor=/storage\n"
+        "After=storage.mount local-fs.target kiddos-home.service\n",
+        encoding="ascii",
+    )
+
+
+def verify_deferred_swap(rootfs: Path) -> None:
+    units = rootfs / "usr/lib/systemd/system"
+    swap = units / "swap.service"
+    dropins = sorted((units / "swap.service.d").glob("*.conf"))
+    for path in [swap, *dropins]:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            key, separator, value = line.strip().partition("=")
+            if separator and key in ("Before", "Wants", "Requires", "Requisite", "BindsTo", "After", "WantedBy") and "swap.target" in value.split():
+                raise ValueError(f"deferred swap is coupled to early swap.target: {path}: {line}")
+    for target in ("basic.target", "swap.target", "sysinit.target", "local-fs.target"):
+        for kind in ("wants", "requires"):
+            link = units / f"{target}.{kind}/swap.service"
+            if link.exists() or link.is_symlink():
+                raise ValueError(f"deferred swap is enabled in early boot: {link}")
+    if not (units / "kiddos.target.wants/swap.service").is_symlink():
+        raise ValueError("deferred swap is not enabled in KiddOS target")
+    if "Before=shutdown.target" not in swap.read_text(encoding="utf-8"):
+        raise ValueError("deferred swap lost its shutdown ordering")
+
+
 def prepare_rootfs(rootfs: Path, storage: Path, games: Path,
                    branding: Path) -> dict:
     install(branding / "kiddos-boot-logo-720.bmp",
@@ -919,14 +965,7 @@ def prepare_rootfs(rootfs: Path, storage: Path, games: Path,
                  "systemd-update-utmp-runlevel.service", "kiddos-identity.service"):
         unit_link(rootfs, "multi-user.target.wants", unit)
     clear_wants(rootfs, "kiddos.target.wants")
-    swap_basic_link = rootfs / "usr/lib/systemd/system/basic.target.wants/swap.service"
-    swap_basic_link.unlink(missing_ok=True)
-    swap_dropin = rootfs / "usr/lib/systemd/system/swap.service.d/20-kiddos-deferred.conf"
-    swap_dropin.parent.mkdir(parents=True, exist_ok=True)
-    swap_dropin.write_text(
-        "[Unit]\nDefaultDependencies=no\nAfter=local-fs.target kiddos-home.service\n",
-        encoding="ascii",
-    )
+    configure_deferred_swap(rootfs)
 
     for unit in (
         "storage-roms.mount", "swap.service",
@@ -938,7 +977,6 @@ def prepare_rootfs(rootfs: Path, storage: Path, games: Path,
         "rpp-wireless-health.timer", "rpp-wireless-clean-shutdown.service",
         "tmp-assets.mount", "tmp-cores.mount", "tmp-database.mount",
         "tmp-joypads.mount", "tmp-overlays.mount", "tmp-shaders.mount",
-    "swap.service",
     ):
         unit_link(rootfs, "kiddos.target.wants", unit)
     unit_link(rootfs, "local-fs.target.wants", "storage.mount")
@@ -1134,7 +1172,8 @@ def validate_units(rootfs: Path) -> None:
         "rpp-wireless-health.service", "rpp-wireless-health.timer",
         "rpp-wireless-clean-shutdown.service", "tmp-cores.mount",
         "tmp-joypads.mount", "tmp-assets.mount", "tmp-overlays.mount",
-        "tmp-shaders.mount", "tmp-database.mount",
+        "tmp-shaders.mount", "tmp-database.mount", "tmp.mount",
+        "swap.service", "swap.target", "default.target",
     )
     paths = [rootfs / "usr/lib/systemd/system" / name for name in names]
     paths.extend([
@@ -1161,7 +1200,9 @@ def validate_units(rootfs: Path) -> None:
         probe.chmod(0o755)
     try:
         try:
-            run(["systemd-analyze", "verify", "--man=no", f"--root={rootfs}", *paths], capture=True)
+            output = run(["systemd-analyze", "verify", "--man=no", f"--root={rootfs}", *paths], capture=True)
+            if re.search(r"ordering cycle|deleted to break|transaction order is cyclic", output, re.IGNORECASE):
+                raise ValueError(f"systemd attempted to break a startup ordering cycle:\n{output}")
         except subprocess.CalledProcessError as exc:
             raise ValueError(f"systemd-analyze verify failed:\n{exc.stdout}") from exc
     finally:
@@ -1632,6 +1673,7 @@ def verify_systemd_inventory(rootfs: Path) -> None:
         if not (sysinit_wants / required).is_symlink():
             raise ValueError(f"early KiddOS service is not enabled: {required}")
     verify_host_provisioned_startup(rootfs)
+    verify_deferred_swap(rootfs)
     if (sysinit_wants / "rpp-wireless-consume.service").exists():
         raise ValueError("wireless diagnostic recorder must not gate early initialization")
     target_wants = rootfs / "usr/lib/systemd/system/kiddos.target.wants"
@@ -1905,6 +1947,7 @@ def validate_assembled_diagnostics(system_root: Path, storage_final: Path) -> li
     if not (sysinit / journal.name).is_symlink():
         raise ValueError("assembled persistent journal setup is not enabled")
     verify_host_provisioned_startup(system_root)
+    verify_deferred_swap(system_root)
     journal_config = system_root / "etc/systemd/journald.conf.d/kiddos-storage.conf"
     config_text = journal_config.read_text(encoding="ascii")
     if "SystemMaxUse=16M" not in config_text or "RuntimeMaxUse=8M" not in config_text:
@@ -2286,6 +2329,7 @@ def build(output_arg: Path, *, development_intermediate: bool = False) -> None:
                     verify_systemd_inventory(rootfs)
                     validate_units(rootfs)
                     build_runtime_inventory_test(rootfs, build_dir)
+                    run(["python3", SCRIPT_DIR / "tests/deferred-swap-order-test.py"])
                     run(["python3", SCRIPT_DIR / "tests/factory_audit_test.py"])
 
                     system = build_dir / "SYSTEM.kiddos.squashfs"
