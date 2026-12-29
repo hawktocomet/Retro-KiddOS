@@ -288,7 +288,24 @@ def linux_update(target, update, backup_dir, do_backup, owner):
                 dest = raw_linux_backup(storage, backup_dir, owner)
                 report(65, f'STORAGE backup verified: {dest}')
         bundle_ops.apply_update(update, b, g, validate, backup, report, workspace=backup_dir)
+    report(96, 'Finishing and ejecting the updated SD card…')
+    message = card_ops.finish_os_update(
+        lambda: finish_linux_card(target),
+        'OS updated and verified. All SD card partitions unmounted and flushed — safe to remove.',
+    )
+    report(100, message)
+
+
+def finish_linux_card(target):
+    # A removable SD card is safe to remove after every partition is unmounted
+    # and the whole device is flushed. Do not power down an entire USB reader
+    # that may contain other media.
+    unmount_linux(target)
     os.sync()
+    run('blockdev', '--flushbufs', target['id'])
+    row = linux_disk(target)
+    if any(m for d in [row, *descendants(row)] for m in d.get('mountpoints') or []):
+        raise RuntimeError('A card partition is still mounted')
 
 
 def tree_inventory(root):
