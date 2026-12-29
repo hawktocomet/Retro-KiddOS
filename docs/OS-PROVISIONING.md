@@ -21,12 +21,13 @@ raw-image updater remain available for recovery and earlier workflows.
 3. Leave STORAGE backup enabled. Windows requires Administrator PowerShell;
    Linux uses the privileged helper and copies a GVFS ZIP locally if necessary.
 4. Confirm the selected card. The updater stages and checksums boot/runtime
-   files, reads STORAGE without modifying it into a verified recovery image,
-   performs file replacements and verifies the result.
+   files and backs up old system files on the computer, reads STORAGE without
+   modifying it into a verified recovery image, then replaces and verifies files.
+   The SD card only needs space for the final replacement files, not two OS copies.
 5. Safely eject, then boot and test the card on Green.
 
 No raw sectors are written for an existing-card update. A failed replacement
-attempts rollback; loss of power/card removal during commit is not atomic.
+attempts rollback; loss of power/card removal during commit is not atomic. Host-side recovery files remain under KiddOS-Backups if rollback fails or the process is interrupted.
 
 ## Fresh installation (destructive)
 
