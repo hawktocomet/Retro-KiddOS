@@ -1,0 +1,157 @@
+import copy
+import io
+import pathlib
+import struct
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+import kiddos_card as card
+import kiddos_os_bundle as bundle
+
+
+def record():
+    def part(number, offset, size, type_, letter, label, fs):
+        return dict(number=number, offset=offset, size=size, type=type_, letter=letter,
+                    label=label, fs=fs, volume=f'volume{number}')
+    return dict(number=2, identity='card-id', serial='card-serial', signature='123',
+                pnp='USB\\card', size=262144, sector=512, parts=[
+                    part(1, 4096, 4096, 12, 'E', 'RETROPIXEL', 'FAT32'),
+                    part(2, 8192, 8192, 131, '', '', ''),
+                    part(3, 16384, 16384, 7, 'F', 'GAMES', 'exFAT')])
+
+
+class DiscoveryTests(unittest.TestCase):
+    def test_only_complete_kiddos_disk(self):
+        good = record()
+        bad = copy.deepcopy(good)
+        bad['parts'][0]['label'] = 'WINDOWS'
+        self.assertEqual(len(card.windows_cards_from_records([good, bad], lambda _: True)), 1)
+        self.assertEqual(card.windows_cards_from_records([good], lambda _: False), [])
+
+    def test_changed_card_refused(self):
+        original = card.windows_cards_from_records([record()], lambda _: True)[0]
+        altered = record()
+        altered['serial'] = 'other'
+        with self.assertRaisesRegex(RuntimeError, 'changed'):
+            card.revalidate_windows_card(original, lambda: card.windows_cards_from_records([altered], lambda _: True))
+
+
+class LocalTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = pathlib.Path(temp.name)
+        self.boot = self.root / 'boot'
+        self.games = self.root / 'games'
+        self.boot.mkdir()
+        self.games.mkdir()
+        (self.games / '.kiddos').mkdir()
+        self.roots = {'movies', 'tvshows', 'music', 'gba'}
+        self.payload = self.root / 'media.zip'
+
+    def change(self, removals=(), bundles=()):
+        card.apply_media_changes(self.games, removals, bundles, self.roots, {'.mp4'},
+                                 lambda: None, lambda *_: None)
+
+    def test_media_add_remove_preserves_runtime(self):
+        with zipfile.ZipFile(self.payload, 'w') as z:
+            z.writestr('tvshows/Show/Season 01/E01.mp4', b'video')
+            z.writestr('tvshows/Show/poster.jpg', b'art')
+        self.change(bundles=[self.payload])
+        ep = self.games / 'tvshows/Show/Season 01/E01.mp4'
+        self.assertEqual(ep.read_bytes(), b'video')
+        self.change(removals=[{'label':'episode', 'paths':[ep], 'show_dir': self.games / 'tvshows/Show'}])
+        self.assertFalse(ep.exists())
+        self.assertTrue((self.games / '.kiddos').is_dir())
+
+    def test_bad_bundle_prevents_removal(self):
+        old = self.games / 'movies' / 'old.mp4'
+        old.parent.mkdir()
+        old.write_bytes(b'old')
+        with zipfile.ZipFile(self.payload, 'w') as z:
+            z.writestr('.kiddos/kiddos-ui', b'bad')
+        with self.assertRaisesRegex(RuntimeError, 'Unsafe'):
+            self.change([{'label':'old', 'paths':[old]}], [self.payload])
+        self.assertEqual(old.read_bytes(), b'old')
+
+    def test_outside_removal_rejected(self):
+        old = self.root / 'other.mp4'
+        old.write_bytes(b'old')
+        with self.assertRaisesRegex(RuntimeError, 'outside'):
+            self.change([{'label':'old', 'paths':[old]}])
+        self.assertTrue(old.exists())
+
+    def source_bundle(self):
+        srcboot = self.root / 'newboot'
+        srcgames = self.root / 'newgames'
+        srcboot.mkdir()
+        (srcgames / '.kiddos').mkdir(parents=True)
+        for f in ('KERNEL', 'SYSTEM'):
+            (srcboot / f).write_bytes(b'new')
+            (self.boot / f).write_bytes(b'old')
+        for f in ('kiddos-ui', 'retropixel-server'):
+            (srcgames / '.kiddos' / f).write_bytes(b'new')
+            (self.games / '.kiddos' / f).write_bytes(b'old')
+        media = self.games / 'movies'
+        media.mkdir()
+        (media / 'keep.mp4').write_bytes(b'keep')
+        out = self.root / 'update.zip'
+        bundle.export_bundle(srcboot, srcgames, out)
+        return out
+
+    def test_os_update_preserves_media_and_verifies_backup_first(self):
+        src = self.source_bundle()
+        def backup():
+            self.assertEqual((self.boot / 'SYSTEM').read_bytes(), b'old')
+        bundle.apply_update(src, self.boot, self.games, lambda: None, backup, lambda *_: None)
+        self.assertEqual((self.boot / 'SYSTEM').read_bytes(), b'new')
+        self.assertEqual((self.games / '.kiddos/kiddos-ui').read_bytes(), b'new')
+        self.assertEqual((self.games / 'movies/keep.mp4').read_bytes(), b'keep')
+
+    def test_failed_backup_does_not_change_existing_files(self):
+        src = self.source_bundle()
+        def backup():
+            raise RuntimeError('backup failed')
+        with self.assertRaisesRegex(RuntimeError, 'backup failed'):
+            bundle.apply_update(src, self.boot, self.games, lambda: None, backup, lambda *_: None)
+        self.assertEqual((self.boot / 'SYSTEM').read_bytes(), b'old')
+        self.assertEqual((self.games / '.kiddos/kiddos-ui').read_bytes(), b'old')
+
+    def test_commit_failure_rolls_back(self):
+        src = self.source_bundle()
+        real_replace = pathlib.Path.replace
+        def fail_once(path, target):
+            if path.name == 'SYSTEM' and path.parent.name == 'new':
+                raise OSError('write failed')
+            return real_replace(path, target)
+        with patch.object(pathlib.Path, 'replace', fail_once), self.assertRaisesRegex(OSError, 'write failed'):
+            bundle.apply_update(src, self.boot, self.games, lambda: None, lambda: None, lambda *_: None)
+        self.assertEqual((self.boot / 'KERNEL').read_bytes(), b'old')
+        self.assertEqual((self.boot / 'SYSTEM').read_bytes(), b'old')
+        self.assertEqual((self.games / '.kiddos/kiddos-ui').read_bytes(), b'old')
+
+    def test_storage_backup_reads_only_second_partition(self):
+        d = record()
+        raw = bytearray(d['size'])
+        raw[510:512] = b'\x55\xaa'
+        struct.pack_into('<I', raw, 440, int(d['signature']))
+        for i, p in enumerate(d['parts']):
+            off = 446 + 16*i
+            raw[off+4] = p['type']
+            struct.pack_into('<II', raw, off+8, p['offset']//512, p['size']//512)
+        p = d['parts'][1]
+        raw[p['offset']+1080:p['offset']+1082] = b'\x53\xef'
+        out = bundle.backup_storage({'windows': d}, self.root / 'backup', lambda *a, **kw: io.BytesIO(raw))
+        self.assertEqual(out.read_bytes(), raw[p['offset']:p['offset']+p['size']])
+
+    def test_wrong_raw_card_rejected(self):
+        with self.assertRaisesRegex(RuntimeError, 'MBR'):
+            bundle.backup_storage({'windows': record()}, self.root / 'backup', lambda *a, **kw: io.BytesIO(bytes(32768)))
+
+
+if __name__ == '__main__':
+    unittest.main()
