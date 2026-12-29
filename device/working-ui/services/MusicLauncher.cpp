@@ -336,10 +336,18 @@ bool seekMusic(double positionSeconds) {
         response.find("success") != std::string::npos;
 }
 
-bool queryMusicPlaybackState(MusicPlaybackState& state) {
+bool queryMusicPlaybackState(MusicPlaybackState& state, bool positionOnly) {
     if (musicPid <= 0 || paused) return false;
     MusicPlaybackState next;
     next.hasPosition = requestProperty("playback-time", next.positionSeconds);
+    if (positionOnly) {
+        // Checkpoints require only the latest position. Keep the cached
+        // duration/metadata and fall back to the previous position on failure.
+        if (!next.hasPosition) return false;
+        state.positionSeconds = next.positionSeconds;
+        state.hasPosition = true;
+        return true;
+    }
     next.hasDuration = requestProperty("duration", next.durationSeconds);
     if (!requestStringProperty("metadata/by-key/title", next.trackTitle) ||
         next.trackTitle.empty())
