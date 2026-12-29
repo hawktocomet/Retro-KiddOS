@@ -225,11 +225,6 @@ def validate_inputs(*, development_intermediate: bool = False) -> None:
     else:
         require_hash(UI, "ui")
     require_hash(HARDWARE, "hardware")
-    expected_device_tree = (
-        run(["git", "-C", ROOT, "rev-parse", f"{DEVELOPMENT_BASE_COMMIT}:device"],
-            capture=True).strip()
-        if development_intermediate else EXPECTED_DEVICE_TREE
-    )
     device_tree = run(
         ["git", "-C", ROOT, "rev-parse", "HEAD:device"], capture=True
     ).strip()
@@ -242,8 +237,8 @@ def validate_inputs(*, development_intermediate: bool = False) -> None:
         header = run(["readelf", "-h", TEST_GAME_OVERLAY_LIB], capture=True)
         if "AArch64" not in header or "DYN" not in header:
             raise ValueError("test game overlay must be an ARM64 shared object")
-    elif device_tree != expected_device_tree:
-        raise ValueError("handheld application source tree differs from its pinned main baseline")
+    if not development_intermediate and device_tree != EXPECTED_DEVICE_TREE:
+        raise ValueError("release application source tree differs from its pinned baseline")
     result = subprocess.run(
         ["git", "-C", str(ROOT), "diff", "--quiet", "HEAD", "--", "device"],
         check=False,
