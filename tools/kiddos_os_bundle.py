@@ -161,80 +161,177 @@ def backup_storage(card, destination, open_raw=open):
     return target
 
 
-def apply_update(bundle, boot, games, validate, backup, report):
-    """Prepare verified replacements before modifying boot/runtime; roll back on errors.
+def item_files(path):
+    path = Path(path)
+    if path.is_symlink():
+        raise RuntimeError(f'Unexpected symlink in OS files: {path}')
+    if path.is_file():
+        return [path]
+    if path.is_dir():
+        files = []
+        for child in path.rglob('*'):
+            if child.is_symlink():
+                raise RuntimeError(f'Unexpected symlink in OS files: {child}')
+            if child.is_file():
+                files.append(child)
+        return files
+    return []
 
-    A power interruption during commit is not atomic; use a spare card for first tests.
+
+def allocated_size(path, cluster=1):
+    return sum(((f.stat().st_size + cluster - 1) // cluster) * cluster for f in item_files(path))
+
+
+def allocation_unit(root):
+    if hasattr(os, 'statvfs'):
+        return max(1, os.statvfs(root).f_frsize)
+    # Windows FAT/exFAT free-space accounting is per allocation unit.
+    import ctypes
+    sectors, bytes_per_sector = ctypes.c_uint32(), ctypes.c_uint32()
+    free, total = ctypes.c_uint32(), ctypes.c_uint32()
+    get_space = ctypes.windll.kernel32.GetDiskFreeSpaceW
+    get_space.argtypes = [ctypes.c_wchar_p] + [ctypes.POINTER(ctypes.c_uint32)] * 4
+    get_space.restype = ctypes.c_int
+    if not get_space(str(Path(root).anchor), ctypes.byref(sectors), ctypes.byref(bytes_per_sector),
+                     ctypes.byref(free), ctypes.byref(total)):
+        raise RuntimeError(f'Cannot determine allocation unit for {root}')
+    return max(1, sectors.value * bytes_per_sector.value)
+
+
+def verified_copy(source, target):
+    """Copy data and verify the destination; never silently accept a partial file."""
+    with source.open('rb') as sf, target.open('xb') as df:
+        shutil.copyfileobj(sf, df, 4 * 1024 * 1024)
+        flush_file(df)
+    if digest(source) != digest(target):
+        raise RuntimeError(f'Copy verification failed: {source}')
+
+
+def copy_item(source, target):
+    source, target = Path(source), Path(target)
+    # Validate the complete source tree before copying it.
+    item_files(source)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if source.is_dir():
+        shutil.copytree(source, target, copy_function=lambda a, b: verified_copy(Path(a), Path(b)))
+    else:
+        verified_copy(source, target)
+
+
+def remove_item(target):
+    if target.is_dir():
+        shutil.rmtree(target)
+    elif target.exists():
+        target.unlink()
+
+
+def install_item(source, target):
+    """Install after the old version is safely backed up on the host."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # The temporary item lives on the card, but the old copy does not occupy card space.
+    holder = Path(tempfile.mkdtemp(prefix='.kiddos-part-', dir=target.parent))
+    partial = holder / 'payload'
+    try:
+        copy_item(source, partial)
+        partial.replace(target)
+    finally:
+        shutil.rmtree(holder)
+
+
+def apply_update(bundle, boot, games, validate, backup, report, workspace=None):
+    """Stage and back up on the host; require only the net final space on the card.
+
+    Recovery copies remain on the host if rollback fails or the process is killed.
+    A power interruption during commit is not atomic; test on a spare card first.
     """
     boot, games = Path(boot), Path(games)
     if not boot.is_dir() or not (games / '.kiddos').is_dir():
         raise RuntimeError('Missing mounted KiddOS boot or runtime directory.')
     validate()
-    with zipfile.ZipFile(bundle) as z:
-        files = read_manifest(z)
-        boot_bytes = sum(v['size'] for k, v in files.items() if k.startswith('boot/'))
-        runtime_bytes = sum(v['size'] for k, v in files.items() if k.startswith('runtime/'))
-        if shutil.disk_usage(boot).free < boot_bytes or shutil.disk_usage(games).free < runtime_bytes:
-            raise RuntimeError('Insufficient card space to safely stage update and retain old files.')
-        report(15, 'Checking and staging update files…')
-        bstage = Path(tempfile.mkdtemp(prefix='.kiddos-update-', dir=boot))
-        try:
-            gstage = Path(tempfile.mkdtemp(prefix='.kiddos-update-', dir=games))
-        except Exception:
-            shutil.rmtree(bstage)
-            raise
-        journal = []
-        preserve = False
-        try:
-            bnew, gnew = bstage / 'new', gstage / 'new'
-            extract_verified(z, files, bnew, gnew)
-            validate()
-            report(45, 'Backing up STORAGE before changes…')
-            backup()
-            validate()
-            report(75, 'Updating system and runtime files…')
-            # Individual boot files mirror the Linux updater (do not remove other boot assets).
-            (bstage / 'old').mkdir()
-            (gstage / 'old').mkdir()
+    workspace = Path(workspace or tempfile.gettempdir()).resolve()
+    if any(workspace.is_relative_to(root.resolve()) for root in (boot, games)):
+        raise RuntimeError('OS update workspace must be on the computer, not the SD card.')
+    workspace.mkdir(parents=True, exist_ok=True)
+    stage = Path(tempfile.mkdtemp(prefix='kiddos-os-recovery-', dir=workspace))
+    preserve = False
+    journal = []
+    try:
+        with zipfile.ZipFile(bundle) as z:
+            files = read_manifest(z)
+            bnew, gnew = stage / 'new' / 'boot', stage / 'new' / 'runtime'
             replacements = [(bnew.joinpath(*validate_name(n).parts[1:]),
                              boot.joinpath(*validate_name(n).parts[1:]),
-                             (bstage / 'old').joinpath(*validate_name(n).parts[1:]))
+                             (stage / 'old' / 'boot').joinpath(*validate_name(n).parts[1:]), boot)
                             for n in sorted(files) if n.startswith('boot/')]
-            replacements.append((gnew, games / '.kiddos', gstage / 'old' / '.kiddos'))
-            for source, target, old in replacements:
+            replacements.append((gnew, games / '.kiddos', stage / 'old' / 'runtime', games))
+            old_bytes = sum(allocated_size(target) for _, target, _, _ in replacements)
+            new_bytes = sum(v['size'] for v in files.values())
+            if shutil.disk_usage(workspace).free < new_bytes + old_bytes:
+                raise RuntimeError('Insufficient computer disk space for verified OS staging and rollback.')
+            report(15, 'Verifying new OS files on the computer…')
+            extract_verified(z, files, bnew, gnew)
+
+        # Use actual allocation units to estimate the net space, not a second copy.
+        changes = []
+        for root in (boot, games):
+            cluster = allocation_unit(root)
+            group = [(source, target, old, allocated_size(source, cluster) - allocated_size(target, cluster))
+                     for source, target, old, vol in replacements if vol == root]
+            free = shutil.disk_usage(root).free
+            growth = sum(change[3] for change in group)
+            if growth > free:
+                raise RuntimeError(f'Insufficient final space on {root}: need {growth} additional bytes, {free} free.')
+            # Shrinking replacements release space before growing replacements.
+            changes.extend(sorted(group, key=lambda change: change[3]))
+
+        report(35, 'Backing up existing boot and runtime files to the computer…')
+        for _, target, old, _ in changes:
+            validate()
+            if target.exists():
+                copy_item(target, old)
+        with (stage / 'recovery.json').open('w', encoding='utf-8') as f:
+            json.dump({'boot': str(boot), 'games': str(games),
+                       'originals': [{'target':str(target), 'backup':str(old), 'existed':old.exists()}
+                                     for _, target, old, _ in changes]}, f, indent=2)
+            flush_file(f)
+        report(50, 'Backing up STORAGE before changes…')
+        backup()
+        validate()
+        report(75, 'Replacing verified OS files…')
+        for source, target, old, _ in changes:
+            validate()
+            had_old = old.exists()
+            if target.exists() != had_old:
+                raise RuntimeError(f'Existing OS file changed after backup: {target}')
+            journal.append((target, old, had_old))
+            remove_item(target)
+            install_item(source, target)
+        for name, meta in files.items():
+            rel = validate_name(name)
+            target = (boot if rel.parts[0] == 'boot' else games / '.kiddos').joinpath(*rel.parts[1:])
+            if digest(target) != meta['sha256']:
+                raise RuntimeError(f'Update readback failed: {name}')
+    except BaseException as original:
+        try:
+            if journal:
                 validate()
-                had_old = target.exists()
-                old.parent.mkdir(parents=True, exist_ok=True)
-                target.parent.mkdir(parents=True, exist_ok=True)
+            # Release every changed item first so restoration cannot run out of
+            # space merely because a new version is larger than the old one.
+            for target, _, _ in reversed(journal):
+                validate()
+                remove_item(target)
+            for target, old, had_old in reversed(journal):
                 if had_old:
-                    target.replace(old)
-                journal.append((target, old, had_old))
-                source.replace(target)
-            for name, meta in files.items():
-                rel = validate_name(name)
-                target = (boot if rel.parts[0] == 'boot' else games / '.kiddos').joinpath(*rel.parts[1:])
-                if digest(target) != meta['sha256']:
-                    raise RuntimeError(f'Update readback failed: {name}')
-        except BaseException as original:
-            try:
-                if journal:
                     validate()
-                for target, old, had_old in reversed(journal):
-                    if target.is_dir():
-                        shutil.rmtree(target)
-                    elif target.exists():
-                        target.unlink()
-                    if had_old:
-                        old.replace(target)
-            except Exception as rollback:
-                preserve = True
-                raise RuntimeError(f'Update and rollback failed. Do not boot the card. Recovery files: '
-                                   f'{bstage}, {gstage}. Original error: {original}; rollback: {rollback}') from original
-            raise
-        finally:
-            if not preserve:
-                shutil.rmtree(bstage)
-                shutil.rmtree(gstage)
+                    install_item(old, target)
+        except Exception as rollback:
+            preserve = True
+            raise RuntimeError(f'Update and rollback failed. Do not boot the card. Recovery files: '
+                               f'{stage}. Original error: {original}; rollback: {rollback}') from original
+        raise
+    finally:
+        if not preserve:
+            shutil.rmtree(stage)
 
 
 if __name__ == '__main__':
