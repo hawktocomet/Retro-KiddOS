@@ -24,7 +24,7 @@ raw-image updater remain available for recovery and earlier workflows.
    files and backs up old system files on the computer, reads STORAGE without
    modifying it into a verified recovery image, then replaces and verifies files.
    The SD card only needs space for the final replacement files, not two OS copies.
-5. Safely eject, then boot and test the card on Green.
+5. Wait for automatic safe ejection (Windows) or unmount and flush (Linux). If automatic ejection fails, the app reports that the OS update completed but the card must not be removed until safely ejected. Then boot and test on Green.
 
 No raw sectors are written for an existing-card update. A failed replacement
 attempts rollback; loss of power/card removal during commit is not atomic. Host-side recovery files remain under KiddOS-Backups if rollback fails or the process is interrupted.
