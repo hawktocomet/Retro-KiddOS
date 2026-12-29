@@ -250,26 +250,34 @@ bool writeTemporaryFile(const std::string& path, const std::string& contents) {
 // context state restoration have been verified on real games.
 class GameControlCardSession {
 public:
-    GameControlCardSession() {
+    GameControlCardSession() noexcept {
         if (access(SYSTEM_OVERLAY_DISABLE_MARKER, F_OK) == 0 ||
             (access(SYSTEM_OVERLAY_MARKER, R_OK) != 0 &&
              access(SYSTEM_OVERLAY_RUNTIME_MARKER, R_OK) != 0) ||
             access(SYSTEM_OVERLAY_HOOK, R_OK) != 0) return;
         char directoryTemplate[] = "/tmp/kiddos-system-control-XXXXXX";
         if (const char* directory = mkdtemp(directoryTemplate)) {
-            directory_ = directory;
-            path_ = directory_ + "/card.rgba";
+            std::snprintf(directory_, sizeof(directory_), "%s", directory);
+            std::snprintf(path_, sizeof(path_), "%s/card.rgba", directory_);
+            std::snprintf(pendingPath_, sizeof(pendingPath_),
+                          "%s/card.rgba.next", directory_);
         }
     }
-    ~GameControlCardSession() {
-        if (directory_.empty()) return;
-        std::error_code error;
-        std::filesystem::remove_all(directory_, error);
+    // Only these two files are created in our private directory. Avoid C++
+    // filesystem path construction/exception cleanup in a noexcept destructor:
+    // newer GCC can emit __cxa_call_terminate, absent from the device libstdc++.
+    ~GameControlCardSession() noexcept {
+        if (!enabled()) return;
+        (void)unlink(path_);
+        (void)unlink(pendingPath_);
+        (void)rmdir(directory_);
     }
-    bool enabled() const { return !path_.empty(); }
+    GameControlCardSession(const GameControlCardSession&) = delete;
+    GameControlCardSession& operator=(const GameControlCardSession&) = delete;
+    bool enabled() const noexcept { return directory_[0] != '\0'; }
     void configureChild() const {
         if (!enabled()) return;
-        if (setenv("KIDDOS_CONTROL_CARD", path_.c_str(), 1) != 0) return;
+        if (setenv("KIDDOS_CONTROL_CARD", path_, 1) != 0) return;
         std::string preload = SYSTEM_OVERLAY_HOOK;
         if (const char* previous = std::getenv("LD_PRELOAD")) {
             if (*previous) preload += " " + std::string(previous);
@@ -284,20 +292,20 @@ public:
         if (!KiddosUI::renderSystemOverlayPixels(KIDDOS_FONT, card.label(),
                 card.fillPercent(), theme.panel, theme.accent,
                 theme.text, pixels)) return false;
-        const auto temp = path_ + ".next";
-        if (!writeTemporaryFile(temp, pixels)) return false;
-        if (rename(temp.c_str(), path_.c_str()) != 0) {
-            (void)unlink(temp.c_str());
+        if (!writeTemporaryFile(pendingPath_, pixels)) return false;
+        if (rename(pendingPath_, path_) != 0) {
+            (void)unlink(pendingPath_);
             return false;
         }
         return true;
     }
-    void clear() const {
-        if (enabled()) (void)unlink(path_.c_str());
+    void clear() const noexcept {
+        if (enabled()) (void)unlink(path_);
     }
 private:
-    std::string directory_;
-    std::string path_;
+    char directory_[64]{};
+    char path_[96]{};
+    char pendingPath_[96]{};
 };
 
 bool writeTemporaryGameBoyOptions(const std::string& path,
