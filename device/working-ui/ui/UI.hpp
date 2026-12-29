@@ -128,7 +128,7 @@ void beginArtworkPageTransition(UI& ui, int direction);
 int artworkPageOffset(const UI& ui);
 void drawSimplePanel(UI& ui);
 
-bool openUI(UI& ui);
+bool openUI(UI& ui, bool initializeLibraryArtwork = true);
 void closeUI(UI& ui);
 
 void updateWifiStatus(UI& ui);
