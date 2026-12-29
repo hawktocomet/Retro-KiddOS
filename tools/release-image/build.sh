@@ -52,6 +52,18 @@ make -C "$ROOT/device/hardware-service" \
     BUILD_DIR="$WORKSPACE/build/arm64/hardware-service" \
     CXX=aarch64-linux-gnu-g++ all
 
+# Test images opt in explicitly and carry the hook and marker on the card.
+if [[ "${KIDDOS_TEST_GAME_OVERLAY:-0}" == 1 ]]; then
+    echo "=== Compiling experimental themed game overlay ==="
+    export KIDDOS_TEST_GAME_OVERLAY_LIBRARY="$WORKSPACE/build/arm64/libkiddos-system-overlay.so"
+    CC=aarch64-linux-gnu-gcc bash "$ROOT/device/working-ui/graphics/build-system-overlay-hook.sh" "$KIDDOS_TEST_GAME_OVERLAY_LIBRARY"
+    export KIDDOS_TEST_GAME_OVERLAY_SHA256="$(sha256sum "$KIDDOS_TEST_GAME_OVERLAY_LIBRARY" | awk '{print $1}')"
+    # Never use an old accepted UI in an explicitly requested feature test.
+    export KIDDOS_ACCEPTED_UI="$WORKSPACE/build/arm64/kiddos-ui"
+else
+    unset KIDDOS_TEST_GAME_OVERLAY_LIBRARY KIDDOS_TEST_GAME_OVERLAY_SHA256
+fi
+
 UI_BIN="${KIDDOS_ACCEPTED_UI:-$WORKSPACE/build/arm64/kiddos-ui}"
 HW_BIN="${KIDDOS_ACCEPTED_HARDWARE:-$WORKSPACE/build/arm64/hardware-service/retropixel-server}"
 
