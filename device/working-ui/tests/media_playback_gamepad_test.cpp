@@ -120,7 +120,10 @@ int main() {
     assert(!contains(assEvents, "L/R"));
     assert(!contains(assEvents, "B EXIT"));
     assert(!contains(assEvents, "HOLD HOME"));
-    assert(!contains(assEvents, "}B"));
+    // A literal B key badge is forbidden; BATTERY is a valid label.
+    assert(std::none_of(assEvents.begin(), assEvents.end(), [](const auto& eventText) {
+        return eventText.size() >= 2 && eventText.compare(eventText.size() - 2, 2, "}B") == 0;
+    }));
     assert(contains(assEvents, "}PLAY"));
     assert(!contains(assEvents, "START+SEL"));
     assert(!contains(assEvents, "x2 EXIT"));
