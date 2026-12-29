@@ -1,0 +1,62 @@
+# Windows Media Manager
+
+This is the native Windows candidate, not a separate application. Test on a
+spare KiddOS card before using it on a child's handheld.
+
+## Media
+
+Install Python with Tkinter, Pillow and FFmpeg, then run:
+
+    python tools/kiddos_media_packager.py
+
+The Windows library defaults to `D:\KiddOS Media` if that directory exists.
+Install the appropriate GPU driver; the application probes supported FFmpeg
+encoders, including AMD AMF. Windows local source videos are read directly.
+
+Insert a preformatted KiddOS SD card. Windows must expose the exFAT **GAMES**
+partition with a drive letter; the FAT32 **RETROPIXEL** partition must also be
+recognizable. If Windows offers to format the unreadable Linux STORAGE
+partition, **cancel**. The scan only accepts non-system USB/SD/MMC MBR disks
+with the three expected partitions and a KiddOS runtime marker on GAMES.
+Select the card, scan its contents, select media to add or remove, then Apply
+Changes. Finish & Eject requests native Windows hardware ejection. If Windows
+refuses, close any open card files and use the taskbar's Safely Remove Hardware;
+do not unplug until Windows confirms.
+
+## OS updates
+
+The native Windows updater accepts a **portable update ZIP**, not a raw
+disk image. Generate the bundle once on the Linux build host from a validated
+three-partition image (read-only loop mounts):
+
+    bash tools/release-image/export-update-bundle.sh /path/to/kiddos-os.img /path/to/kiddos-os-update.zip
+
+Copy the ZIP to the Windows PC or shared library. Launch Media Manager from an
+Administrator PowerShell to allow the default read-only STORAGE backup, insert
+a **spare** KiddOS card, and select the update ZIP on the OS Update tab. Both
+the FAT32 RETROPIXEL and exFAT GAMES volumes need drive letters. Do not format
+or modify STORAGE. If necessary, assign a drive letter to RETROPIXEL through
+Disk Management, without formatting it.
+
+The updater validates the bundle inventory and checksums, stages replacement
+files, backs up the complete EXT4 STORAGE partition to
+`~/KiddOS-Backups/*.ext4.img`, checks the backup hash, then replaces boot files
+and the .kiddos runtime. It reads raw STORAGE sectors only, **never writes raw
+sectors**, and preserves game/media folders and the STORAGE partition. On a
+normal commit failure it attempts rollback; power loss or card removal during
+the update is not atomic. Retain a known-good recovery SD card and do not boot
+a card if rollback fails. A raw STORAGE backup can be restored using Linux
+after confirming the exact target partition.
+
+Linux continues to use the existing raw-image OS update workflow. The portable
+ZIP is an additional artifact; no full image flashing or formatting is offered
+by the Windows Media Manager.
+
+## Tests
+
+    python -m unittest discover -s tools/tests -p "test_*.py" -v
+
+The tests exercise discovery fixtures, revalidation, media paths, backup and
+checksum handling, update rollback and the media conversion pipeline. Physical
+Windows card discovery, safe ejection, administrator raw reads, and handheld
+boot after Windows update still require qualification.
