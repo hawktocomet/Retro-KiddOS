@@ -42,6 +42,9 @@ UI = Path(os.environ.get(
     str(INPUTS / "kiddos-ui-stabilization-2026-12-09"),
 ))
 HARDWARE = Path(os.environ.get("KIDDOS_ACCEPTED_HARDWARE", str(INPUTS / "retropixel-server")))
+TEST_GAME_OVERLAY = os.environ.get("KIDDOS_TEST_GAME_OVERLAY") == "1"
+TEST_GAME_OVERLAY_LIB = Path(os.environ.get("KIDDOS_TEST_GAME_OVERLAY_LIBRARY", ""))
+TEST_GAME_OVERLAY_HASH = os.environ.get("KIDDOS_TEST_GAME_OVERLAY_SHA256", "")
 WORKSPACE = Path(os.environ.get(
     "KIDDOS_BUILD_WORKSPACE", str(ROOT.parent / "Build-Workspace")
 ))
@@ -236,7 +239,16 @@ def validate_inputs(*, development_intermediate: bool = False) -> None:
     device_tree = run(
         ["git", "-C", ROOT, "rev-parse", "HEAD:device"], capture=True
     ).strip()
-    if device_tree != expected_device_tree:
+    if TEST_GAME_OVERLAY:
+        if not development_intermediate:
+            raise ValueError("game overlay test is permitted only in a development image")
+        if (not TEST_GAME_OVERLAY_LIB.is_file() or
+                sha256(TEST_GAME_OVERLAY_LIB) != TEST_GAME_OVERLAY_HASH):
+            raise ValueError("test game overlay library missing or hash mismatch")
+        header = run(["readelf", "-h", TEST_GAME_OVERLAY_LIB], capture=True)
+        if "AArch64" not in header or "DYN" not in header:
+            raise ValueError("test game overlay must be an ARM64 shared object")
+    elif device_tree != expected_device_tree:
         raise ValueError("handheld application source tree differs from its pinned main baseline")
     result = subprocess.run(
         ["git", "-C", str(ROOT), "diff", "--quiet", "HEAD", "--", "device"],
@@ -531,6 +543,12 @@ def create_games_tree(rootfs: Path, storage: Path, games: Path,
     for name in ("kiddos-ui", "retropixel-server"):
         source = UI if name == "kiddos-ui" else HARDWARE
         install(source, runtime / name, 0o755)
+    if TEST_GAME_OVERLAY:
+        install(TEST_GAME_OVERLAY_LIB, runtime / "libkiddos-system-overlay.so", 0o755)
+        marker = storage / ".config/kiddos/diagnostics/game-system-overlay"
+        marker.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        marker.write_text("experimental-themed-game-overlay\n", encoding="ascii")
+        marker.chmod(0o600)
     install(ROOT / "device/working-ui/wifi_helper.py", runtime / "wifi_helper.py", 0o755)
     install(rootfs / "usr/lib/libretro/gambatte_libretro.so",
             runtime / "cores/gambatte_libretro.so", 0o644)
@@ -1693,6 +1711,8 @@ def verify_storage_defaults(storage: Path) -> None:
     for relative in required:
         if not (storage / relative).exists():
             raise ValueError(f"mandatory prebuilt STORAGE path is missing: {relative}")
+    if TEST_GAME_OVERLAY and not (storage / ".config/kiddos/diagnostics/game-system-overlay").is_file():
+        raise ValueError("test game overlay marker missing from STORAGE")
     if (storage / ".config/kiddos/wifi-enabled.conf").read_text() != "wifi-enabled=0\n":
         raise ValueError("factory Wi-Fi configuration is not disabled")
     if (storage / ".config/kiddos/slots.conf").read_text().count('""') != 16:
@@ -1743,6 +1763,10 @@ def verify_runtime_inventory(games: Path, inventory: dict[str, object]) -> None:
         path = games / relative
         if relative not in records or sha256(path) != expected:
             raise ValueError(f"accepted executable hash mismatch: {relative}")
+    if TEST_GAME_OVERLAY:
+        relative = ".kiddos/libkiddos-system-overlay.so"
+        if relative not in records or sha256(games / relative) != TEST_GAME_OVERLAY_HASH:
+            raise ValueError("test game overlay not in verified runtime inventory")
     for relative in (".kiddos-ui-assets/games.png", ".kiddos-ui-assets/music.png",
                      ".kiddos-ui-assets/movies.png", ".kiddos-ui-assets/tv-shows.png",
                      ".kiddos-ui-assets/retro-kiddos-emblem.png",
@@ -1774,6 +1798,8 @@ def validate_assembled_storage(image: Path, build: Path) -> None:
         "/.config/kiddos/home-timezone.conf": "America/New_York\n",
         "/.config/rpp-wireless-persist/desired": "aircrack\n",
     }
+    if TEST_GAME_OVERLAY:
+        checks["/.config/kiddos/diagnostics/game-system-overlay"] = "experimental-themed-game-overlay\n"
     for path, expected in checks.items():
         actual, error, status = debugfs_read(storage_final, f"cat {path}")
         if status != 0:
@@ -1974,7 +2000,10 @@ def write_manifest(out: Path, image: Path, compressed: Path,
         "boot_logo_png": sha256(out / "branding/kiddos-boot-logo-720.png"),
         "boot_logo_bmp": sha256(out / "branding/kiddos-boot-logo-720.bmp"),
     }
+    if TEST_GAME_OVERLAY:
+        input_hashes["experimental_game_overlay"] = TEST_GAME_OVERLAY_HASH
     lines = [
+        f"experimental_game_overlay={str(TEST_GAME_OVERLAY).lower()}",
         ("product=KiddOS Green development 2026-12-13"
          if development_intermediate else "product=KiddOS compact expandable release"),
         f"image_variant={'compact-expandable-development' if development_intermediate else 'compact-expandable-release'}",
