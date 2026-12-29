@@ -112,7 +112,10 @@ int Application::run() {
         return 1;
     }
 
-    while (running && !KiddosApp::terminationRequested) {
+    // Catalogs outlive the SDL renderer; do not rescan the SD card on every
+    // return from a full-screen player. The refresh controller below still
+    // reloads all categories when the slot or experience config changes.
+    {
         if (!KiddosServices::loadGameSlots()) {
             std::fprintf(stderr,
                          "KiddOS: game catalog load failed; refusing to open carousel.\n");
@@ -131,8 +134,12 @@ int Application::run() {
                          "KiddOS: TV catalog unavailable; continuing without TV shows.\\n");
         }
         syncMediaSelections();
+    }
+    KiddosApp::CatalogRefreshController catalogRefreshController;
+    auto homeReturnStarted = std::chrono::steady_clock::time_point{};
+    while (running && !KiddosApp::terminationRequested) {
         UI ui;
-        if (!openUI(ui)) return 1;
+        if (!openUI(ui, false)) return 1;
         ui.mediaBrowser = &mediaBrowser_;
         refreshGameArtwork(ui);
         refreshMediaArtwork(ui);
@@ -141,11 +148,9 @@ int Application::run() {
         // Restore Now Playing resources after UI recreation.
         musicPlaybackController.restoreUI(ui);
 
-        // Parent Center atomically replaces the native slot configuration.
-        constexpr const char* slotsPath =
-            "/storage/.config/kiddos/slots.conf";
-        KiddosApp::CatalogRefreshController catalogRefreshController(
-            slotsPath, SDL_GetTicks());
+        // SDL's tick epoch can restart after SDL_Quit. Re-arm the timer,
+        // retaining the last known file stamps across full-screen playback.
+        catalogRefreshController.resume(SDL_GetTicks());
 
         bool launchTVShow = false;
         bool launch = false;
@@ -230,6 +235,7 @@ int Application::run() {
             const bool selectHomeRequested = selectHoldMonitor.pollHomeRequest(
                 holdNow, selectHoldEnabled);
             if (selectHomeRequested) {
+                homeReturnStarted = std::chrono::steady_clock::now();
                 navigationController.returnHomeFromSelectHold();
                 suppressInputUntilReleased = true;
                 SDL_FlushEvent(SDL_JOYBUTTONDOWN);
@@ -412,7 +418,17 @@ int Application::run() {
 
                 ui.musicShuffleEnabled =
                     musicPlaybackController.shuffleEnabled();
-                if (screen == Home) drawHome(ui, homeSelected);
+                if (screen == Home) {
+                    drawHome(ui, homeSelected);
+                    if (homeReturnStarted != std::chrono::steady_clock::time_point{}) {
+                        const auto elapsed = std::chrono::duration_cast<
+                            std::chrono::milliseconds>(
+                                std::chrono::steady_clock::now() - homeReturnStarted);
+                        std::printf("KiddOS: Home presentation took %lld ms\n",
+                                    static_cast<long long>(elapsed.count()));
+                        homeReturnStarted = {};
+                    }
+                }
                 else if (screen == Games) drawUI(ui, selected);
                 else if (screen == Movies) drawMovies(ui);
                 else if (screen == TVShows) drawTVShows(ui);
@@ -494,6 +510,7 @@ int Application::run() {
                     KiddosServices::games()[selected], hardwareControls,
                     selectHoldMonitor, gameLaunchTheme))
                 SDL_Delay(1500);
+            homeReturnStarted = std::chrono::steady_clock::now();
             screen = Home;
             suppressInputUntilReleased = true;
             SDL_FlushEvent(SDL_JOYBUTTONDOWN);
@@ -505,6 +522,7 @@ int Application::run() {
                     mediaBrowser_.tvShows.selectedRow, hardwareControls,
                     selectHoldMonitor))
                 SDL_Delay(1500);
+            homeReturnStarted = std::chrono::steady_clock::now();
             screen = Home;
             suppressInputUntilReleased = true;
             SDL_FlushEvent(SDL_JOYBUTTONDOWN);
@@ -516,6 +534,7 @@ int Application::run() {
                     mediaBrowser_.movies.selectedRow, hardwareControls,
                     selectHoldMonitor))
                 SDL_Delay(1500);
+            homeReturnStarted = std::chrono::steady_clock::now();
             screen = Home;
             suppressInputUntilReleased = true;
             SDL_FlushEvent(SDL_JOYBUTTONDOWN);
