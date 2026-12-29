@@ -463,6 +463,15 @@ void drawHardwareNotice(UI& ui) {
 
     if (ui.selectHoldOverlayActive) return;
 
+    if (const auto* card = ui.systemControlOverlay.current(
+            KiddosUI::SystemControlOverlay::Clock::now())) {
+        const auto label = card->label();
+        KiddosUI::drawSystemOverlayCard(ui.renderer, ui.footerFont,
+            label.c_str(), card->fillPercent(), ui.palette.panel,
+            ui.palette.accent, ui.palette.text);
+        return;
+    }
+
     if (ui.hardwareNotice.empty() ||
         SDL_TICKS_PASSED(SDL_GetTicks(), ui.hardwareNoticeUntil))
         return;
