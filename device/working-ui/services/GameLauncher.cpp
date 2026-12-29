@@ -96,7 +96,7 @@ void logProgressConfig(const char* label, const std::string& path) {
         "KiddOS progress trace: %s config=\"%s\" "
         "savestate_directory=%s sort_savestates_enable=%s "
         "savestate_auto_index=%s savestate_auto_load=%s "
-        "savestate_auto_save=%s savefile_directory=%s "
+        "savestate_auto_save=%s block_sram_overwrite=%s savefile_directory=%s "
         "config_directory=%s config_save_on_exit=%s\n",
         label, path.c_str(),
         configValue(path, "savestate_directory").c_str(),
@@ -104,6 +104,7 @@ void logProgressConfig(const char* label, const std::string& path) {
         configValue(path, "savestate_auto_index").c_str(),
         configValue(path, "savestate_auto_load").c_str(),
         configValue(path, "savestate_auto_save").c_str(),
+        configValue(path, "block_sram_overwrite").c_str(),
         configValue(path, "savefile_directory").c_str(),
         configValue(path, "config_directory").c_str(),
         configValue(path, "config_save_on_exit").c_str());
@@ -301,6 +302,7 @@ bool createRuntimeProfile(const std::string& baseProfile,
                           const KiddosGames::ProgressLaunch& progress,
                           const KiddosGames::GameDisplayProfile& display,
                           const std::string& platform,
+                          const std::filesystem::path& rom,
                           const KiddosThemePalette& theme,
                           std::string& runtimeProfile,
                           std::string& coreOptionsPath,
@@ -387,7 +389,8 @@ bool createRuntimeProfile(const std::string& baseProfile,
 
     const std::string config = KiddosGames::buildRuntimeProfileConfig(
         profile, progress, &effectiveDisplay, coreOptionsPath,
-        overlayConfigPath, joypadAutoconfigDir, &viewport);
+        overlayConfigPath, joypadAutoconfigDir, &viewport,
+        KiddosGames::blockSramOverwriteForGame(platform, rom));
     if (!writeTemporaryFile(path, config)) {
         return false;
     }
@@ -507,7 +510,7 @@ bool launchGame(const Game& game,
     std::string joypadAutoconfigDir;
     bool selectHoldOverlayReady = false;
     if (!createRuntimeProfile(profile, progress, display,
-                              game.platform, theme, runtimeProfile,
+                              game.platform, game.rom, theme, runtimeProfile,
                               coreOptionsPath, overlayConfigPath,
                               overlayAssetsDirectory, joypadAutoconfigDir,
                               selectHoldOverlayReady, shaderPath)) {
