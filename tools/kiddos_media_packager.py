@@ -4,6 +4,8 @@ from tkinter import ttk, filedialog, messagebox
 from pathlib import Path
 import subprocess, shutil, threading, queue, json, os, re, tempfile, zipfile, concurrent.futures
 import errno
+import kiddos_card as card_ops
+import kiddos_os_bundle as os_bundle
 
 VIDEOS = {'.mp4', '.mkv', '.avi', '.mov', '.webm', '.m4v', '.mpg', '.mpeg', '.ts', '.wmv'}
 AUDIO = {'.mp3', '.m4a', '.aac', '.flac', '.ogg', '.opus', '.wav', '.wma'}
@@ -117,6 +119,19 @@ def encode_video(ff, fp, source, destination, audio_index, threads, cancel, prog
                     except subprocess.TimeoutExpired:
                         proc.kill()
                         proc.wait()
+
+
+def default_os_update(library, workspace, windows=None):
+    if windows is None:
+        windows = os.name == 'nt'
+    shared = Path(library).expanduser() / ('kiddos-os-update.zip' if windows else 'kiddos-os.img')
+    if shared.is_file():
+        return str(shared)
+    if not windows and Path(workspace).is_dir():
+        found = sorted(Path(workspace).glob('release-output-*/*.img'))
+        if found:
+            return str(found[-1])
+    return ''
 
 
 def find_bin(name):
@@ -266,6 +281,8 @@ def build_ffmpeg_args(ffmpeg_bin, src, dst, stream_idx=None, threads=0):
     ]
 
 def find_handheld_cards():
+    if os.name == "nt":
+        return card_ops.find_windows_cards()
     found = []
     lsblk = find_bin('lsblk')
     if lsblk:
@@ -299,6 +316,7 @@ class MediaManagerApp:
         self.selected_game_paths = set()
         self.cat_boxes = {}
         self.cards = []
+        self.scanned_card = None
         self.thumb_img = None
 
         root.title('KiddOS Media Manager')
@@ -455,6 +473,7 @@ class MediaManagerApp:
         self.card_var = tk.StringVar()
         self.card_box = ttk.Combobox(row, textvariable=self.card_var, state='readonly')
         self.card_box.pack(side='left', fill='x', expand=True)
+        self.card_box.bind('<<ComboboxSelected>>', lambda _e: self.scan_card_content())
         self.widgets.append(self.card_box)
 
         b_scan = ttk.Button(row, text='Scan Card', command=self.scan_card_content)
@@ -551,17 +570,17 @@ class MediaManagerApp:
         b_scan.pack(side='left', padx=(8, 0))
         self.widgets.append(b_scan)
 
-        img_box = ttk.LabelFrame(parent, text='KiddOS OS Image File (kiddos-os.img)', padding=10)
+        img_box = ttk.LabelFrame(parent, text='KiddOS OS Update Bundle (.zip)' if os.name == 'nt' else 'KiddOS OS Image File (kiddos-os.img)', padding=10)
         img_box.pack(fill='x', pady=(0, 10))
         r2 = ttk.Frame(img_box)
         r2.pack(fill='x')
         ws = HERE.parent.parent / 'Build-Workspace'
-        found_imgs = sorted(ws.glob('release-output-*/*.img')) if ws.is_dir() else []
-        self.os_img_var = tk.StringVar(value=str(found_imgs[-1]) if found_imgs else '')
+        self._auto_os_path = default_os_update(self.lib_dir.get(), ws)
+        self.os_img_var = tk.StringVar(value=self._auto_os_path)
         e_img = ttk.Entry(r2, textvariable=self.os_img_var)
         e_img.pack(side='left', fill='x', expand=True)
         self.widgets.append(e_img)
-        b_img = ttk.Button(r2, text='Choose .img File…', command=self.pick_os_image)
+        b_img = ttk.Button(r2, text='Choose .zip File…' if os.name == 'nt' else 'Choose .img File…', command=self.pick_os_image)
         b_img.pack(side='left', padx=(8, 0))
         self.widgets.append(b_img)
 
@@ -570,8 +589,10 @@ class MediaManagerApp:
         ttk.Label(
             info_box,
             text=(
-                "• Automatically backs up all game saves, TV/movie watch progress, PIN, and settings to ~/KiddOS-Backups/\n"
-                "• Updates the KiddOS system files on the SD card to the selected image\n"
+                ("• Windows: use a portable update ZIP exported from your built image on Linux.\n"
+                 "• STORAGE backup is a complete EXT4 recovery image (run as administrator).\n" if os.name == 'nt' else
+                 "• Automatically backs up all game saves, TV/movie watch progress, PIN, and settings to ~/KiddOS-Backups/\n")
+                + "• Updates the KiddOS system files on the SD card to the selected image\n"
                 "• Keeps all existing movies, TV shows, music playlists, and games untouched"
             ),
             justify='left',
@@ -722,6 +743,7 @@ class MediaManagerApp:
         res = run_dialog('Choose Library Folder', self.lib_dir.get(), pick_dir=True)
         if res:
             self.lib_dir.set(res[0])
+            self.refresh_os_default()
             self.reload_send_tab()
 
     def allowed_set(self):
@@ -842,7 +864,13 @@ class MediaManagerApp:
             parts.append(f"Remove {len(to_rem)} ({rem_mb:.0f} MB)")
         self.pending_summary.set("Pending: " + (", ".join(parts) if parts else "None selected"))
 
+    def selected_card(self):
+        return next((c for c in self.cards if c['text'] == self.card_var.get()), None)
+
     def _ensure_card_mounted(self, card):
+        if 'windows' in card:
+            current = card_ops.revalidate_windows_card(card)
+            return Path(current['mp']), None
         mp, dev = card['mp'], card['dev']
         if mp and Path(mp).is_dir():
             return Path(mp), None
@@ -855,18 +883,23 @@ class MediaManagerApp:
         return mounted_path, dev
 
     def eject_card_now(self):
-        if not self.cards:
+        card = self.selected_card()
+        if not card:
             messagebox.showinfo('Eject Card', 'No handheld SD card is currently detected.')
             return
-        dev = self.cards[0]['dev']
-        ud = find_bin('udisksctl')
-        if not ud or not dev.startswith('/dev/'):
-            messagebox.showinfo('Eject Card', 'Safe eject is unavailable for this device.')
-            return
-        os.sync()
-        subprocess.run([ud, 'unmount', '-b', dev, '--no-user-interaction'], check=False)
-        self.post_card_action_refresh(True)
-        self.msg.set('SD card ejected — safe to remove.')
+        try:
+            if 'windows' in card:
+                card_ops.eject_windows_card(card)
+            else:
+                ud = find_bin('udisksctl')
+                if not ud or not card['dev'].startswith('/dev/'):
+                    raise RuntimeError('Safe eject is unavailable for this device.')
+                card_ops.sync_filesystems()
+                subprocess.run([ud, 'unmount', '-b', card['dev'], '--no-user-interaction'], check=True)
+            self.post_card_action_refresh(True)
+            self.msg.set('SD card ejected — safe to remove.')
+        except Exception as exc:
+            messagebox.showerror('Eject Card', str(exc))
 
     def post_card_action_refresh(self, ejected):
         self.clear_send_selection()
@@ -881,14 +914,17 @@ class MediaManagerApp:
             self.scan_card_content()
 
     def scan_card_content(self):
+        self.scanned_card = None
         self.reload_send_tab()
-        if not self.cards:
+        card = self.selected_card()
+        if not card:
             self.mgr_list.delete(0, 'end')
             self.mgr_entries.clear()
-            self.mgr_space_lbl.config(text='No handheld SD card detected.')
+            if not self.mgr_space_lbl.cget('text'):
+                self.mgr_space_lbl.config(text='No handheld SD card detected.')
             return
         try:
-            root_mp, _ = self._ensure_card_mounted(self.cards[0])
+            root_mp, _ = self._ensure_card_mounted(card)
             self.reload_send_tab()
         except Exception as e:
             messagebox.showerror('Scan Card', str(e))
@@ -935,6 +971,7 @@ class MediaManagerApp:
                     sz = sum(x.stat().st_size for x in related if x.is_file())
                     entries.append({'cat': 'Game', 'label': f"[{sys_name.upper()} Game]  {rom.stem}", 'paths': related, 'bytes': sz})
 
+        self.scanned_card = card
         self.mgr_entries = entries
         self.mgr_list.delete(0, 'end')
         for e in entries:
@@ -948,8 +985,12 @@ class MediaManagerApp:
     def start_apply_card_changes(self):
         to_add = self.selected_bundles()
         to_rem = [self.mgr_entries[i] for i in self.mgr_list.curselection()]
-        if not self.cards:
+        card = self.selected_card()
+        if not card:
             messagebox.showinfo('Manage SD Card', 'Plug in a handheld SD card and click Scan Card first.')
+            return
+        if to_rem and card != self.scanned_card:
+            messagebox.showinfo('Manage SD Card', 'Rescan the selected SD card before removing content.')
             return
         if not to_add and not to_rem:
             messagebox.showinfo('Manage SD Card', 'Select items to add from Library or remove from On SD Card first.')
@@ -961,125 +1002,40 @@ class MediaManagerApp:
         self.set_locked(True)
         threading.Thread(
             target=self.run_apply_card_changes,
-            args=(self.cards[0], to_rem, to_add),
+            args=(card, to_rem, to_add),
             daemon=True,
         ).start()
 
     def run_apply_card_changes(self, card, to_rem, to_add):
         try:
             dest, _ = self._ensure_card_mounted(card)
-            total_ops = max(1, len(to_rem) + len(to_add))
-            step = 0
-
-            show_dirs_to_check = set()
-            for entry in to_rem:
-                self.q.put(('pct', 5 + (step / total_ops) * 85, f"Removing {entry['label']}…"))
-                if 'show_dir' in entry:
-                    show_dirs_to_check.add(entry['show_dir'])
-                for p in entry['paths']:
-                    if not p.exists():
-                        continue
-                    if p.is_dir():
-                        shutil.rmtree(p)
-                    else:
-                        p.unlink()
-                        parent = p.parent
-                        if parent != dest and parent.is_dir() and not any(parent.iterdir()):
-                            parent.rmdir()
-                step += 1
-
-            for sdir in show_dirs_to_check:
-                if sdir.is_dir():
-                    remaining = [x for x in sdir.rglob('*') if x.is_file() and x.suffix.lower() in VIDEOS]
-                    if not remaining:
-                        shutil.rmtree(sdir)
-
-            need = sum(z.stat().st_size for z in to_add)
-            if need > shutil.disk_usage(dest).free:
-                raise RuntimeError('Not enough free space on this SD card.')
-
-            for zp in to_add:
-                self.q.put(('pct', 5 + (step / total_ops) * 85, f"Adding {zp.stem}…"))
-                with zipfile.ZipFile(zp, 'r') as zf:
-                    for mem in zf.infolist():
-                        if mem.is_dir():
-                            continue
-                        rel = Path(mem.filename)
-                        if rel.is_absolute() or '..' in rel.parts:
-                            raise RuntimeError('Invalid file path in bundle.')
-                        out = dest / rel
-                        out.parent.mkdir(parents=True, exist_ok=True)
-                        with zf.open(mem) as sf, out.open('wb') as df:
-                            shutil.copyfileobj(sf, df, length=4 * 1024 * 1024)
-                step += 1
-
-            os.sync()
-            summary = []
-            if to_rem:
-                summary.append(f"removed {len(to_rem)}")
-            if to_add:
-                summary.append(f"added {len(to_add)}")
-            self.q.put(('done', True, f"Updated SD card ({', '.join(summary)}). Click Finish & Eject when done."))
+            validate = (lambda: card_ops.revalidate_windows_card(card)) if 'windows' in card else (lambda: None)
+            card_ops.apply_media_changes(
+                dest, to_rem, to_add, set(SYSTEMS) | {'movies', 'tvshows', 'music'}, VIDEOS,
+                lambda: check_cancel(self.cancel_flag),
+                lambda pct, msg: self.q.put(('pct', pct, msg)), validate,
+            )
+            self.q.put(('done', True, f"Updated SD card (removed {len(to_rem)}, added {len(to_add)}). Click Finish & Eject when done."))
             self.root.after(150, lambda: self.post_card_action_refresh(False))
-        except Exception as e:
-            self.q.put(('done', False, str(e)))
-
-    def start_delete_card_items(self):
-        sel = self.mgr_list.curselection()
-        if not self.cards or not sel:
-            messagebox.showinfo('Remove Content', 'Select one or more items from the list to remove.')
-            return
-        chosen = [self.mgr_entries[i] for i in sel]
-        if not messagebox.askyesno('Confirm Removal', f"Remove {len(chosen)} selected item(s) from this SD card?"):
-            return
-        self.cancel_flag.clear()
-        self.set_locked(True)
-        threading.Thread(target=self.run_delete_card_items, args=(self.cards[0], chosen, self.mgr_eject_var.get()), daemon=True).start()
-
-    def run_delete_card_items(self, card, chosen, eject):
-        try:
-            root_mp, mounted_dev = self._ensure_card_mounted(card)
-            show_dirs_to_check = set()
-            for idx, entry in enumerate(chosen, 1):
-                self.q.put(('pct', 10 + (idx - 1) / len(chosen) * 80, f"Removing {entry['label']}…"))
-                if 'show_dir' in entry:
-                    show_dirs_to_check.add(entry['show_dir'])
-                for p in entry['paths']:
-                    if not p.exists():
-                        continue
-                    if p.is_dir():
-                        shutil.rmtree(p)
-                    else:
-                        p.unlink()
-                        parent = p.parent
-                        if parent != root_mp and parent.is_dir() and not any(parent.iterdir()):
-                            parent.rmdir()
-
-            # Clean up empty TV show folders (if only poster.jpg remains)
-            for sdir in show_dirs_to_check:
-                if sdir.is_dir():
-                    remaining = [x for x in sdir.rglob('*') if x.is_file() and x.suffix.lower() in VIDEOS]
-                    if not remaining:
-                        shutil.rmtree(sdir)
-
-            os.sync()
-            if eject and find_bin('udisksctl') and card['dev'].startswith('/dev/'):
-                self.q.put(('pct', 96, 'Ejecting SD card safely…'))
-                subprocess.run([find_bin('udisksctl'), 'unmount', '-b', mounted_dev or card['dev'], '--no-user-interaction'], check=False)
-
-            self.q.put(('done', True, f"Removed {len(chosen)} item(s) from SD card!" + (" Safe to remove card." if eject else "")))
-            self.root.after(150, lambda e=eject: self.post_card_action_refresh(e))
+        except PackCancelled:
+            self.q.put(('done', False, 'Stopped.'))
         except Exception as e:
             self.q.put(('done', False, str(e)))
 
     def reload_send_tab(self):
-        self.cards = find_handheld_cards()
+        previous = self.card_var.get()
+        scan_error = None
+        try:
+            self.cards = find_handheld_cards()
+        except Exception as exc:
+            self.cards = []
+            scan_error = str(exc)
         if self.cards:
             vals = [c['text'] for c in self.cards]
             self.card_box['values'] = vals
             self.os_card_box['values'] = vals
-            self.card_var.set(vals[0])
-            mp = self.cards[0]['mp']
+            self.card_var.set(previous if previous in vals else vals[0])
+            mp = self.selected_card()['mp']
             if mp and Path(mp).is_dir():
                 free_gb = shutil.disk_usage(mp).free / (1024 ** 3)
                 self.space_lbl.config(text=f"Free space on card: {free_gb:.1f} GB")
@@ -1090,7 +1046,7 @@ class MediaManagerApp:
             self.card_box['values'] = vals
             self.os_card_box['values'] = vals
             self.card_var.set(vals[0])
-            self.space_lbl.config(text='')
+            self.space_lbl.config(text=scan_error or '')
 
         root_dir = Path(self.lib_dir.get()).expanduser()
         for folder in FOLDERS:
@@ -1156,6 +1112,7 @@ class MediaManagerApp:
         if idx == 1:
             self.scan_card_content()
         elif idx == 2:
+            self.refresh_os_default()
             self.reload_send_tab()
 
     def show_sd_preview_from_bytes(self, raw_bytes, caption):
@@ -1257,6 +1214,9 @@ class MediaManagerApp:
                 self.tabs.tab(idx, state='disabled' if locked else 'normal')
         for w in self.widgets:
             w.config(state='disabled' if locked else 'normal')
+        if not locked:
+            for box in (self.card_box, self.os_card_box, self.sys_box, self.game_filter_box):
+                box.config(state='readonly')
 
     def start_pack(self):
         c = self.cat.get()
@@ -1458,60 +1418,6 @@ class MediaManagerApp:
         finally:
             shutil.rmtree(stage, ignore_errors=True)
 
-    def start_copy(self):
-        chosen = self.selected_bundles()
-        if not self.cards or not chosen:
-            messagebox.showinfo('Send to Handheld', 'Make sure an SD card is detected and select at least one item.')
-            return
-        self.cancel_flag.clear()
-        self.set_locked(True)
-        threading.Thread(
-            target=self.run_copy,
-            args=(self.cards[0], chosen, self.unmount_var.get()),
-            daemon=True,
-        ).start()
-
-    def run_copy(self, card, chosen, eject):
-        mounted_dev = None
-        try:
-            mp, dev = card['mp'], card['dev']
-            if not mp:
-                self.q.put(('pct', 5, 'Connecting to SD card…'))
-                ud = find_bin('udisksctl')
-                res = subprocess.run([ud, 'mount', '-b', dev, '--no-user-interaction'], capture_output=True, text=True, check=True)
-                m = re.search(r'at\s+(/\S+)', res.stdout)
-                mp = m.group(1).rstrip('.')
-                mounted_dev = dev
-
-            dest = Path(mp)
-            need = sum(z.stat().st_size for z in chosen)
-            if need > shutil.disk_usage(dest).free:
-                raise RuntimeError('Not enough free space on this SD card.')
-
-            for idx, zp in enumerate(chosen, 1):
-                self.q.put(('pct', 10 + (idx - 1) / len(chosen) * 80, f'Copying {zp.stem}…'))
-                with zipfile.ZipFile(zp, 'r') as zf:
-                    for mem in zf.infolist():
-                        if mem.is_dir():
-                            continue
-                        rel = Path(mem.filename)
-                        if rel.is_absolute() or '..' in rel.parts:
-                            raise RuntimeError('Invalid file path in bundle.')
-                        out = dest / rel
-                        out.parent.mkdir(parents=True, exist_ok=True)
-                        with zf.open(mem) as sf, out.open('wb') as df:
-                            shutil.copyfileobj(sf, df)
-
-            os.sync()
-            if eject and find_bin('udisksctl') and dev.startswith('/dev/'):
-                self.q.put(('pct', 96, 'Ejecting SD card safely…'))
-                subprocess.run([find_bin('udisksctl'), 'unmount', '-b', mounted_dev or dev, '--no-user-interaction'], check=False)
-
-            self.q.put(('done', True, 'Done! Safe to remove your SD card and put it in the handheld.' if eject else 'Added selected items to SD card!'))
-            self.root.after(150, lambda e=eject: self.post_card_action_refresh(e))
-        except Exception as e:
-            self.q.put(('done', False, str(e)))
-
     def tick(self):
         try:
             while True:
@@ -1531,22 +1437,52 @@ class MediaManagerApp:
             pass
         self.root.after(100, self.tick)
 
+    def refresh_os_default(self):
+        if not hasattr(self, 'os_img_var'):
+            return
+        current = self.os_img_var.get()
+        if not current or current == self._auto_os_path:
+            self._auto_os_path = default_os_update(self.lib_dir.get(), HERE.parent.parent / 'Build-Workspace')
+            self.os_img_var.set(self._auto_os_path)
+
     def pick_os_image(self):
+        library = Path(self.lib_dir.get()).expanduser()
         ws = HERE.parent.parent / 'Build-Workspace'
-        start = ws if ws.is_dir() else (Path.home() / 'Downloads')
-        picked = run_dialog('Choose KiddOS OS Image (.img)', start, multi=False, patterns='*.img')
+        start = library if library.is_dir() else (ws if ws.is_dir() else (Path.home() / 'Downloads'))
+        picked = run_dialog('Choose KiddOS OS Update Bundle (.zip)' if os.name == 'nt' else 'Choose KiddOS OS Image (.img)', start, multi=False, patterns='*.zip' if os.name == 'nt' else '*.img')
         if picked:
             self.os_img_var.set(picked[0])
 
     def start_os_update(self):
-        if not self.cards:
+        card = self.selected_card()
+        if not card:
             messagebox.showinfo('Update KiddOS OS', 'Plug in a handheld SD card and click Scan for SD Card first.')
             return
         chosen_img = self.os_img_var.get().strip()
         if not chosen_img or not Path(chosen_img).is_file():
-            messagebox.showinfo('Choose Image', 'Please choose a valid KiddOS .img file first.')
+            messagebox.showinfo('Choose Image', 'Please choose a valid KiddOS OS update file first.')
             return
-        dev = self.cards[0]['dev']
+        if 'windows' in card:
+            if not card.get('boot_mp'):
+                messagebox.showerror('Update KiddOS OS', 'RETROPIXEL has no drive letter. Assign one using Windows Disk Management, then rescan.')
+                return
+            if not chosen_img.lower().endswith('.zip'):
+                messagebox.showerror('Update KiddOS OS', 'Windows requires a portable OS update ZIP exported from the .img on Linux.')
+                return
+            do_backup = self.os_backup_var.get()
+            if do_backup:
+                import ctypes
+                if not ctypes.windll.shell32.IsUserAnAdmin():
+                    messagebox.showerror('Update KiddOS OS', 'Restart Media Manager from an Administrator PowerShell window to back up the Linux STORAGE partition.')
+                    return
+            if not messagebox.askyesno('Update KiddOS OS',
+                f"Update {card['text']}?\nBack up STORAGE: {'yes' if do_backup else 'NO'}\n"
+                "Do not unplug the card during the update. Test on a spare card first."):
+                return
+            self.set_locked(True)
+            threading.Thread(target=self.run_windows_update, args=(card, chosen_img, do_backup), daemon=True).start()
+            return
+        dev = card['dev']
         if not dev.startswith('/dev/'):
             messagebox.showinfo('Update KiddOS OS', 'Could not determine block device path for this SD card.')
             return
@@ -1560,6 +1496,22 @@ class MediaManagerApp:
         self.cancel_flag.clear()
         self.set_locked(True)
         threading.Thread(target=self.run_os_update, args=(str(updater), chosen_img, base_dev, self.os_backup_var.get()), daemon=True).start()
+
+    def run_windows_update(self, card, bundle, do_backup):
+        try:
+            validate = lambda: card_ops.revalidate_windows_card(card)
+            backup_path = []
+            def backup():
+                if do_backup:
+                    backup_path.append(os_bundle.backup_storage(validate(), Path.home() / 'KiddOS-Backups'))
+            os_bundle.apply_update(bundle, card['boot_mp'], card['mp'], validate, backup,
+                                   lambda pct, msg: self.q.put(('pct', pct, msg)))
+            msg = 'KiddOS OS updated. Use Finish & Eject before removing the card.'
+            if backup_path:
+                msg += f' STORAGE backup: {backup_path[0]}'
+            self.q.put(('done', True, msg))
+        except Exception as exc:
+            self.q.put(('done', False, str(exc)))
 
     def run_os_update(self, updater, img_path, base_dev, do_backup):
         try:
