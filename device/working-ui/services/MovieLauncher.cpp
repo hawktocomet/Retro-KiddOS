@@ -67,19 +67,6 @@ bool mpvCommand(const std::string& path, const std::string& command,
     return sent == static_cast<ssize_t>(line.size());
 }
 
-void showHardwareNotice(const std::string& path,
-                        const KiddosControl::Event& event) {
-    std::string label;
-    if (event.kind == KiddosControl::EventKind::Audio)
-        label = event.muted ? "MUTED" : "VOLUME " + std::to_string(event.value) + "%";
-    else if (event.kind == KiddosControl::EventKind::Brightness)
-        label = "BRIGHTNESS " + std::to_string(event.value) + "%";
-    if (label.empty()) return;
-    const std::string json = "{\"command\":[\"show-text\",\"" + label +
-        "\",1300]}";
-    (void)mpvCommand(path, json);
-}
-
 int openGamepadEventDevice() {
     DIR* dir = opendir("/dev/input");
     if (!dir) {
@@ -237,7 +224,7 @@ bool launchMovie(const Movie& movie,
 
         KiddosControl::Event controlEvent;
         while (controls.receive(controlEvent)) {
-            showHardwareNotice(ipcPath, controlEvent);
+            videoOverlay.showSystemControl(controlEvent, MpvVideoOverlay::Clock::now());
         }
 
         pollfd pfd{};
