@@ -1623,7 +1623,8 @@ class MediaManagerApp:
                 if do_backup:
                     backup_path.append(os_bundle.backup_storage(validate(), Path.home() / 'KiddOS-Backups'))
             os_bundle.apply_update(bundle, card['boot_mp'], card['mp'], validate, backup,
-                                   lambda pct, msg: self.q.put(('pct', pct, msg)))
+                                   lambda pct, msg: self.q.put(('pct', pct, msg)),
+                                   workspace=Path.home() / 'KiddOS-Backups')
             msg = 'KiddOS OS updated. Use Finish & Eject before removing the card.'
             if backup_path:
                 msg += f' STORAGE backup: {backup_path[0]}'
