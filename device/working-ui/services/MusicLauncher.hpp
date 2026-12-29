@@ -25,5 +25,5 @@ bool seekMusic(double positionSeconds);
 bool musicPaused();
 bool musicPlaying();
 bool musicEndedNaturally();
-bool queryMusicPlaybackState(MusicPlaybackState& state);
+bool queryMusicPlaybackState(MusicPlaybackState& state, bool positionOnly = false);
 }

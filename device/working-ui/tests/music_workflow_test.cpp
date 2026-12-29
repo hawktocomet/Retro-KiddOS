@@ -32,6 +32,8 @@ int pauses = 0;
 int resumes = 0;
 int stops = 0;
 int seeks = 0;
+int positionQueries = 0;
+int fullQueries = 0;
 double lastSeekPosition = 0.0;
 int failures = 0;
 
@@ -52,6 +54,7 @@ void resetPlayback() {
     seekSucceeds = true;
     position = 0.0;
     launches = pauses = resumes = stops = seeks = 0;
+    positionQueries = fullQueries = 0;
     lastSeekPosition = 0.0;
 }
 
@@ -136,9 +139,13 @@ bool seekMusic(double positionSeconds) {
 bool musicPaused() { return isPaused; }
 bool musicPlaying() { return isPlaying; }
 bool musicEndedNaturally() { return endedNaturally; }
-bool queryMusicPlaybackState(MusicPlaybackState& state) {
+bool queryMusicPlaybackState(MusicPlaybackState& state, bool positionOnly) {
+    if (positionOnly) ++positionQueries;
+    else ++fullQueries;
     if (!isPlaying && !isPaused) return false;
     state.positionSeconds = position;
+    state.hasPosition = true;
+    if (positionOnly) return true;
     state.durationSeconds = 120.0;
     state.hasPosition = true;
     state.hasDuration = true;
@@ -257,7 +264,11 @@ int main() {
     check(bookmarkWorkflow.playTrack(0, 1),
           "starts a track before saving a resume position");
     position = 33.0;
+    const int beforeFullStop = fullQueries;
+    const int beforePositionStop = positionQueries;
     bookmarkWorkflow.stop();
+    check(fullQueries == beforeFullStop && positionQueries == beforePositionStop + 1,
+          "music exit queries only the playback position");
     const auto checkpoint = *std::filesystem::directory_iterator(created);
     std::ifstream checkpointInput(checkpoint.path());
     std::string checkpointHeader;
@@ -401,8 +412,12 @@ int main() {
           !singleStoryWorkflow.toggleShuffle(),
           "Story mode disables shuffle");
     position = 4.0;
+    const int beforeStoryFull = fullQueries;
+    const int beforeStoryPosition = positionQueries;
     check(singleStoryWorkflow.checkpointProgress(),
           "Story playback checkpoints its current position");
+    check(fullQueries == beforeStoryFull && positionQueries == beforeStoryPosition + 1,
+          "Story checkpoint queries only the playback position");
     StoryProgress savedSingleStory;
     check(storyStore.load(singleStory.path, savedSingleStory) &&
           savedSingleStory.positionSeconds == 4.0,

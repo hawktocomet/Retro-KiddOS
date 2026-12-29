@@ -407,7 +407,7 @@ bool MusicWorkflow::checkpointProgress() {
     if (!storyMode() || currentPlaylist_ < 0 || currentPath_.empty())
         return false;
     if (restartChangedStoryTrack()) return false;
-    (void)updatePlaybackState();
+    (void)queryMusicPlaybackState(playbackState_, true);
     if (!playbackState_.hasPosition) return false;
 
     bool pending = storyRewindPending_ &&
@@ -456,7 +456,7 @@ void MusicWorkflow::stop() {
         if (storyMode()) {
             (void)checkpointProgress();
         } else {
-            updatePlaybackState();
+            (void)queryMusicPlaybackState(playbackState_, true);
         }
         if (!storyMode() && playbackState_.hasPosition) {
             const auto& playlists = musicPlaylists();

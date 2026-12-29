@@ -18,6 +18,9 @@ public:
     // Returns true only when a changed catalog was successfully reloaded.
     bool poll(std::uint32_t now);
 
+    // Re-arm after SDL is recreated without forgetting the observed files.
+    void resume(std::uint32_t now) { lastPoll_ = now; }
+
 private:
     std::string slotsPath_;
     std::string experiencePath_;

@@ -96,7 +96,7 @@ void logProgressConfig(const char* label, const std::string& path) {
         "KiddOS progress trace: %s config=\"%s\" "
         "savestate_directory=%s sort_savestates_enable=%s "
         "savestate_auto_index=%s savestate_auto_load=%s "
-        "savestate_auto_save=%s savefile_directory=%s "
+        "savestate_auto_save=%s block_sram_overwrite=%s savefile_directory=%s "
         "config_directory=%s config_save_on_exit=%s\n",
         label, path.c_str(),
         configValue(path, "savestate_directory").c_str(),
@@ -104,6 +104,7 @@ void logProgressConfig(const char* label, const std::string& path) {
         configValue(path, "savestate_auto_index").c_str(),
         configValue(path, "savestate_auto_load").c_str(),
         configValue(path, "savestate_auto_save").c_str(),
+        configValue(path, "block_sram_overwrite").c_str(),
         configValue(path, "savefile_directory").c_str(),
         configValue(path, "config_directory").c_str(),
         configValue(path, "config_save_on_exit").c_str());
@@ -301,6 +302,7 @@ bool createRuntimeProfile(const std::string& baseProfile,
                           const KiddosGames::ProgressLaunch& progress,
                           const KiddosGames::GameDisplayProfile& display,
                           const std::string& platform,
+                          const std::filesystem::path& rom,
                           const KiddosThemePalette& theme,
                           std::string& runtimeProfile,
                           std::string& coreOptionsPath,
@@ -387,7 +389,8 @@ bool createRuntimeProfile(const std::string& baseProfile,
 
     const std::string config = KiddosGames::buildRuntimeProfileConfig(
         profile, progress, &effectiveDisplay, coreOptionsPath,
-        overlayConfigPath, joypadAutoconfigDir, &viewport);
+        overlayConfigPath, joypadAutoconfigDir, &viewport,
+        KiddosGames::blockSramOverwriteForGame(platform, rom));
     if (!writeTemporaryFile(path, config)) {
         return false;
     }
@@ -470,8 +473,9 @@ bool launchGame(const Game& game,
     }
     if (progress.preserveExistingState) {
         std::fprintf(stderr,
-            "KiddOS: existing automatic state for %s is unverified; preserving it and launching without automatic state load/save\n",
-            game.name.c_str());
+            "KiddOS: preserving unverified automatic state for %s "
+            "(auto-load=%d, auto-save=%d)\n",
+            game.name.c_str(), progress.autoLoad, progress.autoSave);
     }
 
     KiddosGames::GameDisplayProfileStore displayStore;
@@ -506,7 +510,7 @@ bool launchGame(const Game& game,
     std::string joypadAutoconfigDir;
     bool selectHoldOverlayReady = false;
     if (!createRuntimeProfile(profile, progress, display,
-                              game.platform, theme, runtimeProfile,
+                              game.platform, game.rom, theme, runtimeProfile,
                               coreOptionsPath, overlayConfigPath,
                               overlayAssetsDirectory, joypadAutoconfigDir,
                               selectHoldOverlayReady, shaderPath)) {
@@ -718,6 +722,12 @@ bool launchGame(const Game& game,
         progressStore.recordSuccessfulExit(game.rom, core, progress)) {
         std::printf("KiddOS: automatic game progress saved\n");
         std::fflush(stdout);
+    } else if (progress.autoSave) {
+        std::fprintf(stderr,
+            "KiddOS: automatic game checkpoint was not verified "
+            "for %s (core=%s, status=%d, state=%s.auto)\n",
+            game.name.c_str(), core.filename().c_str(), status,
+            progress.statePath.c_str());
     }
 
     if (requestedExit) {

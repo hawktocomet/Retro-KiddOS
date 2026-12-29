@@ -911,7 +911,7 @@ void refreshMusicTrackList(UI& ui, int playlistIndex,
     ui.musicTrackCacheStart = firstIndex;
 }
 
-bool openUI(UI& ui) {
+bool openUI(UI& ui, bool initializeLibraryArtwork) {
     if (!KiddosUI::HomeHeaderLayout::configureTimezoneFromFile(
             "/storage/.config/kiddos/home-timezone.conf")) {
         std::fprintf(stderr,
@@ -1111,28 +1111,31 @@ bool openUI(UI& ui) {
     ui.wifiFooter = makeText(ui.renderer, ui.footerFont,
         "UP/DOWN MOVE   A SELECT   B BACK", muted);
 
-    const SDL_Color slotLabelColor = ui.palette.muted;
-    const auto& games = KiddosServices::games();
-    for (int i = 0; i < 4; ++i) {
-        const Game emptyGame{};
-        const auto& game = i < static_cast<int>(games.size())
-            ? games[static_cast<std::size_t>(i)] : emptyGame;
-        if (game.available && !game.image.empty()) {
-            ui.images[i] = IMG_LoadTexture(ui.renderer, game.image.c_str());
+    if (initializeLibraryArtwork) {
+        const SDL_Color slotLabelColor = ui.palette.muted;
+        const auto& games = KiddosServices::games();
+        for (int i = 0; i < 4; ++i) {
+            const Game emptyGame{};
+            const auto& game = i < static_cast<int>(games.size())
+                ? games[static_cast<std::size_t>(i)] : emptyGame;
+            if (game.available && !game.image.empty()) {
+                ui.images[i] = IMG_LoadTexture(ui.renderer, game.image.c_str());
+                if (!ui.images[i]) {
+                    std::fprintf(stderr, "KiddOS: artwork unavailable for %s: %s\n",
+                                 game.name.c_str(), IMG_GetError());
+                }
+            }
+            const char* fallback = game.available ? "NO ARTWORK" : "EMPTY SLOT";
             if (!ui.images[i]) {
-                std::fprintf(stderr, "KiddOS: artwork unavailable for %s: %s\n",
-                             game.name.c_str(), IMG_GetError());
+                ui.slotLabels[i] = makeText(
+                    ui.renderer, ui.footerFont, fallback, slotLabelColor);
             }
         }
-        const char* fallback = game.available ? "NO ARTWORK" : "EMPTY SLOT";
-        if (!ui.images[i]) {
-            ui.slotLabels[i] = makeText(
-                ui.renderer, ui.footerFont, fallback, slotLabelColor);
-        }
+        refreshMediaArtwork(ui);
     }
-    refreshMediaArtwork(ui);
 
-    std::puts("KiddOS: game artwork loading complete.");
+    if (initializeLibraryArtwork)
+        std::puts("KiddOS: game artwork loading complete.");
     std::fflush(stdout);
     applyUITheme(ui, ui.themeIndex);
     return true;

@@ -101,6 +101,19 @@ int main() {
               "experience refresh reloads every category catalog");
         check(!controller.poll(7100),
               "experience refresh records the new file version");
+
+        // SDL is torn down during media playback. Its tick counter may reset.
+        controller.resume(10);
+        check(!controller.poll(1010), "return from media does not reload unchanged catalogs");
+        check(gameLoads == 4 && movieLoads == 3 &&
+              musicLoads == 3 && tvLoads == 3,
+              "return from media retains the catalog snapshot");
+        replaceFile(path, "changed during playback");
+        controller.resume(0);
+        check(controller.poll(1000), "changes during media playback are not lost");
+        check(gameLoads == 5 && movieLoads == 4 &&
+              musicLoads == 4 && tvLoads == 4,
+              "return refresh still loads all categories after a real change");
     }
 
     {

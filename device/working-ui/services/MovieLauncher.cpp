@@ -184,6 +184,7 @@ bool launchMovie(const Movie& movie,
     MediaPlaybackControls playbackControls;
     auto exitDeadline = std::chrono::steady_clock::time_point::max();
     int status = 0;
+    bool sentTerminate = false;
     const auto requestExit = [&]() {
         if (requestedExit) return;
         requestedExit = true;
@@ -214,15 +215,29 @@ bool launchMovie(const Movie& movie,
             return false;
         }
 
+        if (requestedExit) {
+            // The player is writing its watch-later checkpoint and exiting.
+            // Do not send overlay, seek or hardware IPC during shutdown.
+            if (std::chrono::steady_clock::now() >= exitDeadline) {
+                if (!sentTerminate) {
+                    (void)kill(pid, SIGTERM);
+                    sentTerminate = true;
+                    exitDeadline = std::chrono::steady_clock::now() +
+                                   std::chrono::seconds(1);
+                } else {
+                    (void)kill(pid, SIGKILL);
+                    exitDeadline = std::chrono::steady_clock::time_point::max();
+                }
+            }
+            usleep(10000);
+            continue;
+        }
+
         (void)videoOverlay.poll(ipcPath, MpvVideoOverlay::Clock::now());
 
         KiddosControl::Event controlEvent;
         while (controls.receive(controlEvent)) {
             showHardwareNotice(ipcPath, controlEvent);
-        }
-        if (requestedExit && std::chrono::steady_clock::now() >= exitDeadline) {
-            (void)kill(pid, SIGTERM);
-            exitDeadline = std::chrono::steady_clock::time_point::max();
         }
 
         pollfd pfd{};
@@ -268,8 +283,6 @@ bool launchMovie(const Movie& movie,
             videoOverlay.activity(MpvVideoOverlay::Clock::now(), true);
             (void)mpvCommand(ipcPath, command);
         }
-        if (requestedExit)
-            continue;
     }
 
     playbackControls.clearHeldSeek();
