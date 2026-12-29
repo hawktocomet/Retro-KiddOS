@@ -201,18 +201,10 @@ int Application::run() {
             bool pocketTransitioned = false;
             KiddosControl::Event controlEvent;
             while (hardwareControls.receive(controlEvent)) {
-                if (controlEvent.kind == KiddosControl::EventKind::Brightness) {
-                    ui.hardwareNotice = "BRIGHTNESS " +
-                        std::to_string(controlEvent.value) + "%";
-                    ui.hardwareNoticeUntil = SDL_GetTicks() + 1300;
-                } else if (controlEvent.kind ==
-                           KiddosControl::EventKind::Audio) {
-                    ui.hardwareNotice = controlEvent.muted
-                        ? "MUTED"
-                        : "VOLUME " + std::to_string(controlEvent.value) + "%";
-                    ui.hardwareNoticeUntil = SDL_GetTicks() + 1300;
-                } else if (controlEvent.kind ==
-                           KiddosControl::EventKind::Pocket) {
+                if (ui.systemControlOverlay.update(controlEvent,
+                        KiddosUI::SystemControlOverlay::Clock::now())) {
+                    // Hardware service already applied the actual adjustment.
+                } else if (controlEvent.kind == KiddosControl::EventKind::Pocket) {
                     const bool nextPocketed = controlEvent.value != 0;
                     if (nextPocketed != musicPocketed) {
                         musicPocketed = nextPocketed;

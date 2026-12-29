@@ -34,6 +34,11 @@ inline constexpr unsigned kSelectHoldOverlayMaxResetMilliseconds =
     (kSelectHoldOverlayFrameCount - 1) *
     kSelectHoldOverlayUpdateMilliseconds;
 
+inline constexpr unsigned char systemOverlayTrackChannel(
+    unsigned char panel, unsigned char text) noexcept {
+    return static_cast<unsigned char>((4U * panel + text) / 5U);
+}
+
 inline constexpr unsigned selectHoldOverlayFillWidth(unsigned percent) {
     return static_cast<unsigned>(kSelectHoldOverlayBarWidth) *
         std::min(percent, 100U) / 100U;

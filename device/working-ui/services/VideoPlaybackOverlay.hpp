@@ -7,6 +7,7 @@
 #include "DisplayScaling.hpp"
 #include "MpvDisplayScaling.hpp"
 #include "../ui/SelectHoldOverlaySpec.hpp"
+#include "../ui/SystemControlOverlay.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -227,6 +228,43 @@ inline std::string videoOverlayRoundedRectPath(int x, int y, int width,
         " " + std::to_string(x + r) + " " + std::to_string(y) + " c";
 }
 
+// Independent MPV OSD layer: hardware feedback must not reveal the video
+// transport or inherit its fade animation.
+inline std::vector<std::string> renderSystemControlAss(
+    const KiddosUI::SystemControlCard& card, const VideoOverlayPalette& palette) {
+    using namespace KiddosUI;
+    const auto panel = videoOverlayAssColor(palette.panel);
+    const auto accent = videoOverlayAssColor(palette.accent);
+    const auto primary = videoOverlayAssColor(palette.text);
+    const auto track = videoOverlayAssColor({
+        systemOverlayTrackChannel(palette.panel.r, palette.text.r),
+        systemOverlayTrackChannel(palette.panel.g, palette.text.g),
+        systemOverlayTrackChannel(palette.panel.b, palette.text.b)});
+    std::vector<std::string> events;
+    const auto shape = [&](const std::string& color, const char* alpha,
+                           const std::string& path) {
+        events.push_back(std::string("{\\an7\\pos(0,0)\\q2\\bord0\\shad0\\p1\\1c&H") +
+            color + "&\\1a&H" + alpha + "&}" + path + "{\\p0}");
+    };
+    shape(panel, "0F", videoOverlayRoundedRectPath(
+        kSelectHoldOverlayX, kSelectHoldOverlayY,
+        kSelectHoldOverlayWidth, kSelectHoldOverlayHeight,
+        kSelectHoldOverlayRadius));
+    events.push_back("{\\an5\\pos(360,424)\\fnCabin\\fs17\\1c&H" +
+        primary + "&\\alpha&H00&\\bord0\\shad0}" + escapeAssText(card.label()));
+    const int x = kSelectHoldOverlayX + kSelectHoldOverlayBarX;
+    const int y = kSelectHoldOverlayY + kSelectHoldOverlayBarY;
+    shape(track, "00", videoOverlayRoundedRectPath(x, y,
+        kSelectHoldOverlayBarWidth, kSelectHoldOverlayBarHeight,
+        kSelectHoldOverlayBarRadius));
+    const int fill = static_cast<int>(selectHoldOverlayFillWidth(card.fillPercent()));
+    if (fill > 0)
+        shape(accent, "00", videoOverlayRoundedRectPath(x, y, fill,
+            kSelectHoldOverlayBarHeight,
+            std::min(kSelectHoldOverlayBarRadius, fill / 2)));
+    return events;
+}
+
 inline std::vector<std::string> renderVideoOverlayAss(
     const VideoOverlayState& state, double opacity = 1.0) {
     opacity = std::clamp(opacity, 0.0, 1.0);
@@ -382,7 +420,11 @@ inline std::vector<std::string> renderVideoOverlayAss(
         text(360, 424, 5, 15, primaryText,
              KiddosUI::kSelectHoldOverlayLabel,
              "\\b1\\bord0");
-        shape(panel, 0, videoOverlayRoundedRectPath(
+        const auto track = videoOverlayAssColor({
+            KiddosUI::systemOverlayTrackChannel(palette.panel.r, palette.text.r),
+            KiddosUI::systemOverlayTrackChannel(palette.panel.g, palette.text.g),
+            KiddosUI::systemOverlayTrackChannel(palette.panel.b, palette.text.b)});
+        shape(track, 0, videoOverlayRoundedRectPath(
             holdX + 28, holdY + 36, 152, 7, 3));
         if (holdFill > 0)
             shape(accent, 0, videoOverlayRoundedRectPath(
@@ -437,6 +479,7 @@ public:
     void cyclePresentation(Clock::time_point now);
     void setSelectHoldProgress(bool active, unsigned percent,
                                Clock::time_point now);
+    void showSystemControl(const KiddosControl::Event& event, Clock::time_point now);
     bool sendCommand(const std::string& command);
     bool poll(const std::string& socketPath, Clock::time_point now);
     void clear();
