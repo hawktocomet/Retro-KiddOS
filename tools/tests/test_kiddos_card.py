@@ -1,6 +1,7 @@
 import copy
 import io
 import pathlib
+import queue
 import struct
 import sys
 import tempfile
@@ -39,6 +40,39 @@ class DiscoveryTests(unittest.TestCase):
         altered['serial'] = 'other'
         with self.assertRaisesRegex(RuntimeError, 'changed'):
             card.revalidate_windows_card(original, lambda: card.windows_cards_from_records([altered], lambda _: True))
+
+
+class EjectTests(unittest.TestCase):
+    def test_windows_updates_before_eject(self):
+        app = object.__new__(pack.MediaManagerApp)
+        app.q = queue.Queue()
+        selected = {'boot_mp': 'E:', 'mp': 'F:'}
+        events = []
+        with patch.object(pack.os_bundle, 'apply_update', side_effect=lambda *a, **k: events.append('verified')), \
+             patch.object(pack.card_ops, 'eject_windows_card', side_effect=lambda _: events.append('ejected')):
+            app.run_windows_update(selected, 'update.zip', False)
+        self.assertEqual(events, ['verified', 'ejected'])
+        self.assertIn('safe to remove', list(app.q.queue)[-1][2])
+
+    def test_failed_update_never_ejects(self):
+        app = object.__new__(pack.MediaManagerApp)
+        app.q = queue.Queue()
+        with patch.object(pack.os_bundle, 'apply_update', side_effect=RuntimeError('verification failed')), \
+             patch.object(pack.card_ops, 'eject_windows_card') as eject:
+            app.run_windows_update({'boot_mp':'E:', 'mp':'F:'}, 'update.zip', False)
+        eject.assert_not_called()
+        self.assertEqual(list(app.q.queue)[-1], ('done', False, 'verification failed'))
+
+    def test_eject_failure_reports_update_success_but_not_safe_removal(self):
+        app = object.__new__(pack.MediaManagerApp)
+        app.q = queue.Queue()
+        with patch.object(pack.os_bundle, 'apply_update'), \
+             patch.object(pack.card_ops, 'eject_windows_card', side_effect=RuntimeError('busy')):
+            app.run_windows_update({'boot_mp':'E:', 'mp':'F:'}, 'update.zip', False)
+        result = list(app.q.queue)[-1]
+        self.assertTrue(result[1])
+        self.assertIn('automatic eject failed', result[2])
+        self.assertIn('Do not remove', result[2])
 
 
 class LocalTests(unittest.TestCase):
