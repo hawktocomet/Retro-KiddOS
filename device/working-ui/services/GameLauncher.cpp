@@ -11,6 +11,7 @@
 #include "RetroArchLaunchArguments.hpp"
 #include "../ui/SelectHoldOverlay.hpp"
 #include "../ui/SelectHoldOverlaySpec.hpp"
+#include "../ui/SystemControlOverlay.hpp"
 #include "../ui/ThemePalette.hpp"
 
 #include <cerrno>
@@ -630,6 +631,11 @@ bool launchGame(const Game& game,
     bool requestedExit = false;
     bool childReaped = false;
     KiddosUI::SelectHoldOverlaySequence overlaySequence;
+    KiddosUI::SystemControlOverlay systemControl;
+    using ControlClock = KiddosUI::SystemControlOverlay::Clock;
+    auto lastControlEvent = ControlClock::time_point{};
+    auto nextControlMessage = ControlClock::time_point{};
+    bool controlPending = false;
     bool overlayCommandAvailable = true;
     const auto selectOverlayPage = [&](unsigned page) {
         overlaySequence.requestPage(page);
@@ -675,10 +681,22 @@ bool launchGame(const Game& game,
 
         KiddosControl::Event controlEvent;
         while (controls.receive(controlEvent)) {
-            // RetroArch owns the full-screen display. The hardware control
-            // message is consumed here; local stdin commands are used only
-            // for the Select-hold progress message.
+            if (systemControl.update(controlEvent, holdNow)) {
+                lastControlEvent = holdNow;
+                controlPending = true;
+            }
         }
+        // RetroArch 1.20's stock SHOW_MSG is queued rather than replaceable.
+        // Coalesce repeated presses and throttle the native text fallback
+        // to avoid a backlog of stale levels or disturbing the hold ring.
+        const auto* card = systemControl.current(holdNow, selectHold.selectDown());
+        if (controlPending && card && holdNow >= nextControlMessage &&
+            holdNow - lastControlEvent >= std::chrono::milliseconds(120)) {
+            (void)sendRetroArchCommand(commandFd, "SHOW_MSG " + card->fallbackLabel());
+            controlPending = false;
+            nextControlMessage = holdNow + std::chrono::milliseconds(3200);
+        }
+        if (!systemControl.current(holdNow)) controlPending = false;
         if (requestedExit)
             break;
         usleep(selectHoldOverlayReady &&
