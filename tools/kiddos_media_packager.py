@@ -6,6 +6,9 @@ import subprocess, shutil, threading, queue, json, os, re, tempfile, zipfile, co
 import errno
 import kiddos_card as card_ops
 import kiddos_os_bundle as os_bundle
+import kiddos_install as installer
+import sys
+from tkinter import simpledialog
 
 VIDEOS = {'.mp4', '.mkv', '.avi', '.mov', '.webm', '.m4v', '.mpg', '.mpeg', '.ts', '.wmv'}
 AUDIO = {'.mp3', '.m4a', '.aac', '.flac', '.ogg', '.opus', '.wav', '.wma'}
@@ -121,14 +124,18 @@ def encode_video(ff, fp, source, destination, audio_index, threads, cancel, prog
                         proc.wait()
 
 
-def default_os_update(library, workspace, windows=None):
-    if windows is None:
-        windows = os.name == 'nt'
-    shared = Path(library).expanduser() / ('kiddos-os-update.zip' if windows else 'kiddos-os.img')
+def default_os_update(library, workspace=None, windows=None):
+    # Both platforms install existing-card updates from the same portable ZIP.
+    shared = Path(library).expanduser() / 'kiddos-os-update.zip'
+    return str(shared) if shared.is_file() else ''
+
+
+def default_os_install(library, workspace):
+    shared = Path(library).expanduser() / 'kiddos-os.img'
     if shared.is_file():
         return str(shared)
-    if not windows and Path(workspace).is_dir():
-        found = sorted(Path(workspace).glob('release-output-*/*.img'))
+    if os.name != 'nt' and Path(workspace).is_dir():
+        found = sorted(Path(workspace).glob('release-output-*/kiddos-os.img'))
         if found:
             return str(found[-1])
     return ''
@@ -348,7 +355,7 @@ class MediaManagerApp:
         self.p_os = ttk.Frame(self.tabs, padding=10)
         self.tabs.add(self.p_add, text='  Prepare Media  ')
         self.tabs.add(self.p_send, text='  Manage SD Card  ')
-        self.tabs.add(self.p_os, text='  Update OS  ')
+        self.tabs.add(self.p_os, text='  Manage OS  ')
         self.tabs.bind('<<NotebookTabChanged>>', self.on_tab_changed)
 
         self._init_prepare_tab(self.p_add)
@@ -559,55 +566,87 @@ class MediaManagerApp:
         self.mgr_entries = []
 
     def _init_os_tab(self, parent):
-        card_box = ttk.LabelFrame(parent, text='Target Handheld SD Card', padding=10)
-        card_box.pack(fill='x', pady=(0, 10))
+        mode = ttk.Frame(parent)
+        mode.pack(fill='x', pady=(0, 8))
+        self.os_mode = tk.StringVar(value='update')
+        for text, value in (('Update Existing OS (ZIP)', 'update'), ('Fresh Installation (IMG)', 'flash')):
+            w = ttk.Radiobutton(mode, text=text, value=value, variable=self.os_mode, command=self.on_os_mode)
+            w.pack(side='left', padx=(0, 12))
+            self.widgets.append(w)
+        card_box = ttk.LabelFrame(parent, text='Target SD Card', padding=10)
+        card_box.pack(fill='x', pady=(0, 8))
         r1 = ttk.Frame(card_box)
         r1.pack(fill='x')
         self.os_card_box = ttk.Combobox(r1, textvariable=self.card_var, state='readonly')
         self.os_card_box.pack(side='left', fill='x', expand=True)
         self.widgets.append(self.os_card_box)
-        b_scan = ttk.Button(r1, text='Scan for SD Card', command=self.reload_send_tab)
-        b_scan.pack(side='left', padx=(8, 0))
+        self.install_targets = []
+        self.install_var = tk.StringVar()
+        self.install_box = ttk.Combobox(r1, textvariable=self.install_var, state='readonly')
+        self.widgets.append(self.install_box)
+        b_scan = ttk.Button(r1, text='Scan for SD Card', command=self.scan_os_targets)
+        b_scan.pack(side='right', padx=(8, 0))
         self.widgets.append(b_scan)
 
-        img_box = ttk.LabelFrame(parent, text='KiddOS OS Update Bundle (.zip)' if os.name == 'nt' else 'KiddOS OS Image File (kiddos-os.img)', padding=10)
-        img_box.pack(fill='x', pady=(0, 10))
+        img_box = ttk.LabelFrame(parent, text='OS Source File', padding=10)
+        img_box.pack(fill='x', pady=(0, 8))
         r2 = ttk.Frame(img_box)
         r2.pack(fill='x')
-        ws = HERE.parent.parent / 'Build-Workspace'
-        self._auto_os_path = default_os_update(self.lib_dir.get(), ws)
+        self._auto_os_path = default_os_update(self.lib_dir.get())
         self.os_img_var = tk.StringVar(value=self._auto_os_path)
         e_img = ttk.Entry(r2, textvariable=self.os_img_var)
         e_img.pack(side='left', fill='x', expand=True)
         self.widgets.append(e_img)
-        b_img = ttk.Button(r2, text='Choose .zip File…' if os.name == 'nt' else 'Choose .img File…', command=self.pick_os_image)
+        b_img = ttk.Button(r2, text='Choose File…', command=self.pick_os_image)
         b_img.pack(side='left', padx=(8, 0))
         self.widgets.append(b_img)
 
-        info_box = ttk.LabelFrame(parent, text='What This Does', padding=10)
-        info_box.pack(fill='both', expand=True, pady=(0, 10))
-        ttk.Label(
-            info_box,
-            text=(
-                ("• Windows: use a portable update ZIP exported from your built image on Linux.\n"
-                 "• STORAGE backup is a complete EXT4 recovery image (run as administrator).\n" if os.name == 'nt' else
-                 "• Automatically backs up all game saves, TV/movie watch progress, PIN, and settings to ~/KiddOS-Backups/\n")
-                + "• Updates the KiddOS system files on the SD card to the selected image\n"
-                "• Keeps all existing movies, TV shows, music playlists, and games untouched"
-            ),
-            justify='left',
-        ).pack(anchor='w')
-
+        self.os_info = tk.StringVar(value='Update: preserve media, saves and settings. Uses the shared ZIP.')
+        ttk.Label(parent, textvariable=self.os_info, wraplength=760, justify='left').pack(anchor='w', pady=(4, 8))
         bot = ttk.Frame(parent)
         bot.pack(fill='x')
         self.os_backup_var = tk.BooleanVar(value=True)
-        chk = ttk.Checkbutton(bot, text='Back up saves & watch progress before updating', variable=self.os_backup_var)
-        chk.pack(side='left')
-        self.widgets.append(chk)
-
-        self.os_btn = ttk.Button(bot, text='Update KiddOS OS on SD Card', command=self.start_os_update)
+        self.os_backup_box = ttk.Checkbutton(bot, text='Back up STORAGE before updating', variable=self.os_backup_var)
+        self.os_backup_box.pack(side='left')
+        self.widgets.append(self.os_backup_box)
+        self.os_btn = ttk.Button(bot, text='Update KiddOS OS', command=self.start_os_update)
         self.os_btn.pack(side='right')
         self.widgets.append(self.os_btn)
+
+    def scan_os_targets(self):
+        if self.os_mode.get() == 'flash':
+            try:
+                previous = self.install_var.get()
+                self.install_targets = installer.scan_install_targets()
+                values = [d['text'] for d in self.install_targets]
+                self.install_box['values'] = values
+                self.install_var.set(previous if previous in values else '')
+                self.msg.set('Select the removable target explicitly. All existing data on that card will be erased.')
+            except Exception as exc:
+                self.install_targets = []
+                self.install_box['values'] = []
+                self.install_var.set('')
+                messagebox.showerror('Scan removable disks', str(exc))
+        else:
+            self.reload_send_tab()
+
+    def on_os_mode(self):
+        flash = self.os_mode.get() == 'flash'
+        if flash:
+            self.os_card_box.pack_forget()
+            self.install_box.pack(side='left', fill='x', expand=True)
+            self.os_backup_box.config(state='disabled')
+            self.os_btn.config(text='Fresh Install — Erase Card')
+            self.os_info.set('Fresh installation erases the selected SD card, verifies the full IMG, and expands GAMES. Use a blank/spare card. Windows requires Administrator and a reader that supports taking the disk offline.')
+        else:
+            self.install_box.pack_forget()
+            self.os_card_box.pack(side='left', fill='x', expand=True)
+            self.os_backup_box.config(state='normal')
+            self.os_btn.config(text='Update KiddOS OS')
+            self.os_info.set('Update: preserve media, saves and settings. Uses the shared ZIP; STORAGE backup is recommended.')
+        self.os_img_var.set('')
+        self.refresh_os_default()
+        self.scan_os_targets()
 
     def refresh_existing_shows(self):
         tv_dir = Path(self.lib_dir.get()).expanduser() / 'TV Shows'
@@ -1113,7 +1152,7 @@ class MediaManagerApp:
             self.scan_card_content()
         elif idx == 2:
             self.refresh_os_default()
-            self.reload_send_tab()
+            self.scan_os_targets()
 
     def show_sd_preview_from_bytes(self, raw_bytes, caption):
         try:
@@ -1215,8 +1254,10 @@ class MediaManagerApp:
         for w in self.widgets:
             w.config(state='disabled' if locked else 'normal')
         if not locked:
-            for box in (self.card_box, self.os_card_box, self.sys_box, self.game_filter_box):
+            for box in (self.card_box, self.os_card_box, self.install_box, self.sys_box, self.game_filter_box):
                 box.config(state='readonly')
+            if self.os_mode.get() == 'flash':
+                self.os_backup_box.config(state='disabled')
 
     def start_pack(self):
         c = self.cat.get()
@@ -1442,25 +1483,30 @@ class MediaManagerApp:
             return
         current = self.os_img_var.get()
         if not current or current == self._auto_os_path:
-            self._auto_os_path = default_os_update(self.lib_dir.get(), HERE.parent.parent / 'Build-Workspace')
+            self._auto_os_path = (default_os_install(self.lib_dir.get(), HERE.parent.parent / 'Build-Workspace')
+                                  if self.os_mode.get() == 'flash' else default_os_update(self.lib_dir.get()))
             self.os_img_var.set(self._auto_os_path)
 
     def pick_os_image(self):
         library = Path(self.lib_dir.get()).expanduser()
         ws = HERE.parent.parent / 'Build-Workspace'
         start = library if library.is_dir() else (ws if ws.is_dir() else (Path.home() / 'Downloads'))
-        picked = run_dialog('Choose KiddOS OS Update Bundle (.zip)' if os.name == 'nt' else 'Choose KiddOS OS Image (.img)', start, multi=False, patterns='*.zip' if os.name == 'nt' else '*.img')
+        flash = self.os_mode.get() == 'flash'
+        picked = run_dialog('Choose full OS image (.img)' if flash else 'Choose OS update bundle (.zip)', start, multi=False, patterns='*.img' if flash else '*.zip')
         if picked:
             self.os_img_var.set(picked[0])
 
     def start_os_update(self):
+        if self.os_mode.get() == 'flash':
+            self.start_fresh_install()
+            return
         card = self.selected_card()
         if not card:
             messagebox.showinfo('Update KiddOS OS', 'Plug in a handheld SD card and click Scan for SD Card first.')
             return
         chosen_img = self.os_img_var.get().strip()
-        if not chosen_img or not Path(chosen_img).is_file():
-            messagebox.showinfo('Choose Image', 'Please choose a valid KiddOS OS update file first.')
+        if not chosen_img or not Path(chosen_img).is_file() or not chosen_img.lower().endswith('.zip'):
+            messagebox.showinfo('Choose Update', 'Please choose a valid KiddOS OS update ZIP first.')
             return
         if 'windows' in card:
             if not card.get('boot_mp'):
@@ -1482,20 +1528,92 @@ class MediaManagerApp:
             self.set_locked(True)
             threading.Thread(target=self.run_windows_update, args=(card, chosen_img, do_backup), daemon=True).start()
             return
-        dev = card['dev']
-        if not dev.startswith('/dev/'):
-            messagebox.showinfo('Update KiddOS OS', 'Could not determine block device path for this SD card.')
+        try:
+            targets = installer.scan_install_targets()
+            # Resolve the selected GAMES partition to its exact parent, never guess by stripping digits.
+            rows = installer.linux_rows()
+            row = next((r for r in rows if any(p['path'] == card['dev'] for p in (r.get('children') or []))), None)
+            target = next((t for t in targets if row and t['id'] == row['path']), None)
+            if target is None:
+                raise RuntimeError('Cannot verify a safe removable parent disk for the selected card.')
+        except Exception as exc:
+            messagebox.showerror('Update OS', str(exc))
             return
-        base_dev = re.sub(r'p?\d+$', '', dev)
-        updater = HERE / 'release-image' / 'update-sd.sh'
-        if not updater.is_file():
-            messagebox.showerror('Missing Updater', f'Could not find {updater}')
-            return
-        if not messagebox.askyesno('Update KiddOS OS', f'Update KiddOS OS on {base_dev}?\n\nYour saves, TV/movie watch progress, PIN, and media will be preserved.'):
+        do_backup = self.os_backup_var.get()
+        if not messagebox.askyesno('Update KiddOS OS', f"Update {target['text']}?\nBack up STORAGE: {'yes' if do_backup else 'NO'}"):
             return
         self.cancel_flag.clear()
         self.set_locked(True)
-        threading.Thread(target=self.run_os_update, args=(str(updater), chosen_img, base_dev, self.os_backup_var.get()), daemon=True).start()
+        threading.Thread(target=self.run_privileged_os, args=('update', target, chosen_img, do_backup, ''), daemon=True).start()
+
+    def start_fresh_install(self):
+        target = next((d for d in self.install_targets if d['text'] == self.install_var.get()), None)
+        image = self.os_img_var.get()
+        if not target:
+            messagebox.showinfo('Fresh Install', 'Scan and explicitly select a removable SD card.')
+            return
+        try:
+            length, _ = installer.image_layout(image)
+            if target['identity']['size'] < length:
+                raise RuntimeError('SD card is smaller than the image.')
+            installer.revalidate(target, installer.scan_install_targets())
+            if os.name == 'nt':
+                import ctypes
+                if not ctypes.windll.shell32.IsUserAnAdmin():
+                    raise RuntimeError('Restart Media Manager from Administrator PowerShell to provision cards.')
+        except Exception as exc:
+            messagebox.showerror('Fresh Install', str(exc))
+            return
+        confirm = 'ERASE ' + target['id']
+        typed = simpledialog.askstring('Erase selected SD card',
+            f"ALL DATA ON {target['text']} WILL BE ERASED.\nUse only a blank or spare card.\nType {confirm} to proceed.")
+        if typed != confirm:
+            return
+        self.cancel_flag.clear()
+        self.set_locked(True)
+        threading.Thread(target=self.run_privileged_os, args=('flash', target, image, False, typed), daemon=True).start()
+
+    def run_privileged_os(self, action, target, source, do_backup, confirm):
+        stage = None
+        try:
+            source = Path(source).resolve()
+            if os.name != 'nt' and '/gvfs/' in str(source):
+                # Root cannot normally read a per-user GVFS FUSE mount.
+                cache = Path.home() / '.cache' / 'kiddos'
+                cache.mkdir(parents=True, exist_ok=True)
+                stage = Path(tempfile.mkdtemp(prefix='os-', dir=cache))
+                copied = stage / source.name
+                self.q.put(('pct', 1, 'Copying OS file locally for elevated helper…'))
+                copy_media_checked(source, copied, self.cancel_flag)
+                source = copied
+            cmd = [sys.executable, str(HERE / 'kiddos_install.py'), action,
+                   json.dumps(target), str(source), '--backup-dir', str(Path.home() / 'KiddOS-Backups'),
+                   '--confirm', confirm]
+            if not do_backup:
+                cmd.append('--no-backup')
+            if os.name != 'nt':
+                cmd.insert(0, 'pkexec')
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                    encoding='utf-8', errors='replace')
+            last = ''
+            for line in proc.stdout:
+                if line.strip():
+                    last = line.strip()
+                    try:
+                        event = json.loads(last)
+                        self.q.put(('pct', event['pct'], event['message']))
+                    except (ValueError, KeyError, TypeError):
+                        self.q.put(('pct', 0, last))
+            if proc.wait():
+                raise RuntimeError(last or 'OS operation failed. Do not boot a partially written card.')
+            self.q.put(('done', True, 'OS operation complete. Remove the card only after safe ejection.'))
+        except PackCancelled:
+            self.q.put(('done', False, 'Stopped.'))
+        except Exception as e:
+            self.q.put(('done', False, str(e)))
+        finally:
+            if stage is not None:
+                shutil.rmtree(stage, ignore_errors=True)
 
     def run_windows_update(self, card, bundle, do_backup):
         try:
@@ -1512,33 +1630,6 @@ class MediaManagerApp:
             self.q.put(('done', True, msg))
         except Exception as exc:
             self.q.put(('done', False, str(exc)))
-
-    def run_os_update(self, updater, img_path, base_dev, do_backup):
-        try:
-            self.q.put(('pct', 15, f'Updating KiddOS OS on {base_dev}…'))
-            cmd = ['pkexec', updater, img_path, base_dev]
-            if not do_backup:
-                cmd.append('--no-backup')
-            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-            last_line = ''
-            for line in proc.stdout:
-                s = line.strip()
-                if s:
-                    last_line = s
-                    if '[1/4]' in s:
-                        self.q.put(('pct', 20, s))
-                    elif '[2/4]' in s:
-                        self.q.put(('pct', 35, s))
-                    elif '[3/4]' in s:
-                        self.q.put(('pct', 55, s))
-                    elif '[4/4]' in s:
-                        self.q.put(('pct', 80, s))
-            proc.wait()
-            if proc.returncode != 0:
-                raise RuntimeError(last_line or 'OS update failed.')
-            self.q.put(('done', True, f'KiddOS OS updated on {base_dev}! Saves, watch progress & media preserved.'))
-        except Exception as e:
-            self.q.put(('done', False, str(e)))
 
     def on_close(self):
         if self.busy:
