@@ -545,10 +545,9 @@ def create_games_tree(rootfs: Path, storage: Path, games: Path,
         install(source, runtime / name, 0o755)
     if TEST_GAME_OVERLAY:
         install(TEST_GAME_OVERLAY_LIB, runtime / "libkiddos-system-overlay.so", 0o755)
-        marker = storage / ".config/kiddos/diagnostics/game-system-overlay"
-        marker.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        marker = runtime / "experimental-game-system-overlay"
         marker.write_text("experimental-themed-game-overlay\n", encoding="ascii")
-        marker.chmod(0o600)
+        marker.chmod(0o644)
     install(ROOT / "device/working-ui/wifi_helper.py", runtime / "wifi_helper.py", 0o755)
     install(rootfs / "usr/lib/libretro/gambatte_libretro.so",
             runtime / "cores/gambatte_libretro.so", 0o644)
@@ -1711,8 +1710,6 @@ def verify_storage_defaults(storage: Path) -> None:
     for relative in required:
         if not (storage / relative).exists():
             raise ValueError(f"mandatory prebuilt STORAGE path is missing: {relative}")
-    if TEST_GAME_OVERLAY and not (storage / ".config/kiddos/diagnostics/game-system-overlay").is_file():
-        raise ValueError("test game overlay marker missing from STORAGE")
     if (storage / ".config/kiddos/wifi-enabled.conf").read_text() != "wifi-enabled=0\n":
         raise ValueError("factory Wi-Fi configuration is not disabled")
     if (storage / ".config/kiddos/slots.conf").read_text().count('""') != 16:
@@ -1767,6 +1764,9 @@ def verify_runtime_inventory(games: Path, inventory: dict[str, object]) -> None:
         relative = ".kiddos/libkiddos-system-overlay.so"
         if relative not in records or sha256(games / relative) != TEST_GAME_OVERLAY_HASH:
             raise ValueError("test game overlay not in verified runtime inventory")
+        marker = ".kiddos/experimental-game-system-overlay"
+        if marker not in records or (games / marker).read_text() != "experimental-themed-game-overlay\n":
+            raise ValueError("test game overlay opt-in not in verified runtime inventory")
     for relative in (".kiddos-ui-assets/games.png", ".kiddos-ui-assets/music.png",
                      ".kiddos-ui-assets/movies.png", ".kiddos-ui-assets/tv-shows.png",
                      ".kiddos-ui-assets/retro-kiddos-emblem.png",
@@ -1798,8 +1798,6 @@ def validate_assembled_storage(image: Path, build: Path) -> None:
         "/.config/kiddos/home-timezone.conf": "America/New_York\n",
         "/.config/rpp-wireless-persist/desired": "aircrack\n",
     }
-    if TEST_GAME_OVERLAY:
-        checks["/.config/kiddos/diagnostics/game-system-overlay"] = "experimental-themed-game-overlay\n"
     for path, expected in checks.items():
         actual, error, status = debugfs_read(storage_final, f"cat {path}")
         if status != 0:
