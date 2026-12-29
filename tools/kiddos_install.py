@@ -278,12 +278,16 @@ def linux_update(target, update, backup_dir, do_backup, owner):
             raise RuntimeError('SD card partitions changed during update.')
         if any(fresh_parts[1].get('mountpoints') or []):
             raise RuntimeError('STORAGE is mounted. Refusing an inconsistent backup/update.')
+    host_workspace = Path(backup_dir)
+    host_workspace.mkdir(parents=True, exist_ok=True)
+    if owner is not None:
+        os.chown(host_workspace, owner, -1)
     with mounted(boot['path'], 'rw') as b, mounted(games['path'], 'rw') as g:
         def backup():
             if do_backup:
                 dest = raw_linux_backup(storage, backup_dir, owner)
                 report(65, f'STORAGE backup verified: {dest}')
-        bundle_ops.apply_update(update, b, g, validate, backup, report)
+        bundle_ops.apply_update(update, b, g, validate, backup, report, workspace=backup_dir)
     os.sync()
 
 
