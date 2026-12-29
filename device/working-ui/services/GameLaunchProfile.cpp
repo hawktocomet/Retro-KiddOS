@@ -69,6 +69,24 @@ std::string escapeConfig(const std::string& value) {
 
 } // namespace
 
+bool blockSramOverwriteForGame(const std::string& platform,
+                               const std::filesystem::path& rom) {
+    if (platform != "snes") return true;
+
+    // Kirby's Dream Land 3 (SA-1) needs cartridge RAM restored along with
+    // its state. Retaining live SRAM can leave audio running with no image.
+    // Match the verified title, permitting ordinary region/revision suffixes.
+    std::string title = rom.stem().string();
+    const auto suffix = title.find_first_of("([");
+    if (suffix != std::string::npos) title.erase(suffix);
+    title = trim(title);
+    for (auto& c : title)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return title != "kirby's dream land 3" &&
+           title != "kirbys dream land 3" &&
+           title != "kirby’s dream land 3";
+}
+
 std::string buildRuntimeProfileConfig(
     const std::string& baseProfile,
     const ProgressLaunch& progress,
@@ -76,7 +94,8 @@ std::string buildRuntimeProfileConfig(
     const std::string& coreOptionsPath,
     const std::string& overlayConfigPath,
     const std::string& joypadAutoconfigDir,
-    const GameplayViewportResolution* viewport) {
+    const GameplayViewportResolution* viewport,
+    bool blockSramOverwrite) {
     const GameDisplayProfile display = displayProfile
         ? *displayProfile : GameDisplayProfile{};
     const bool resolvedViewport = viewport &&
@@ -109,7 +128,8 @@ std::string buildRuntimeProfileConfig(
            << "sort_savestates_enable = \""
            << (progress.sortSavestates ? "true" : "false") << "\"\n"
            << "savestate_auto_index = \"false\"\n"
-           << "block_sram_overwrite = \"true\"\n";
+           << "block_sram_overwrite = \""
+           << (blockSramOverwrite ? "true" : "false") << "\"\n";
     output << "stdin_cmd_enable = \"true\"\n";
     output << disabledNativeHotkeyConfig()
            << "joypad_autoconfig_dir = \""
