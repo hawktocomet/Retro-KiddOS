@@ -11,6 +11,7 @@
 
 #include "../screens/ScreenState.hpp"
 #include "ThemePalette.hpp"
+#include "SystemControlOverlay.hpp"
 #include "SharedHeader.hpp"
 #include "../screens/MusicTrackListLayout.hpp"
 
@@ -110,6 +111,7 @@ struct UI {
     KiddosScreens::MediaBrowserState* mediaBrowser = nullptr;
     KiddosScreens::WifiState wifi;
     KiddosScreens::StatusBarState status;
+    KiddosUI::SystemControlOverlay systemControlOverlay;
     std::string hardwareNotice;
     std::uint32_t hardwareNoticeUntil = 0;
 };
