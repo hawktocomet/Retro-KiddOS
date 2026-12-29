@@ -11,6 +11,7 @@ import zipfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import kiddos_card as card
 import kiddos_os_bundle as bundle
+import kiddos_media_packager as pack
 
 
 def record():
@@ -56,6 +57,18 @@ class LocalTests(unittest.TestCase):
     def change(self, removals=(), bundles=()):
         card.apply_media_changes(self.games, removals, bundles, self.roots, {'.mp4'},
                                  lambda: None, lambda *_: None)
+
+    def test_auto_select_shared_platform_update(self):
+        library = self.root / 'library'
+        library.mkdir()
+        workspace = self.root / 'workspace'
+        self.assertEqual(pack.default_os_update(library, workspace, True), '')
+        zip_path = library / 'kiddos-os-update.zip'
+        zip_path.touch()
+        raw = library / 'kiddos-os.img'
+        raw.touch()
+        self.assertEqual(pack.default_os_update(library, workspace, True), str(zip_path))
+        self.assertEqual(pack.default_os_update(library, workspace, False), str(raw))
 
     def test_media_add_remove_preserves_runtime(self):
         with zipfile.ZipFile(self.payload, 'w') as z:
