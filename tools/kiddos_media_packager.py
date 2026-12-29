@@ -121,6 +121,19 @@ def encode_video(ff, fp, source, destination, audio_index, threads, cancel, prog
                         proc.wait()
 
 
+def default_os_update(library, workspace, windows=None):
+    if windows is None:
+        windows = os.name == 'nt'
+    shared = Path(library).expanduser() / ('kiddos-os-update.zip' if windows else 'kiddos-os.img')
+    if shared.is_file():
+        return str(shared)
+    if not windows and Path(workspace).is_dir():
+        found = sorted(Path(workspace).glob('release-output-*/*.img'))
+        if found:
+            return str(found[-1])
+    return ''
+
+
 def find_bin(name):
     for p in (HERE / f"{name}.exe", HERE / name):
         if p.is_file():
@@ -562,8 +575,8 @@ class MediaManagerApp:
         r2 = ttk.Frame(img_box)
         r2.pack(fill='x')
         ws = HERE.parent.parent / 'Build-Workspace'
-        found_imgs = sorted(ws.glob('release-output-*/*.img')) if ws.is_dir() and os.name != 'nt' else []
-        self.os_img_var = tk.StringVar(value=str(found_imgs[-1]) if found_imgs else '')
+        self._auto_os_path = default_os_update(self.lib_dir.get(), ws)
+        self.os_img_var = tk.StringVar(value=self._auto_os_path)
         e_img = ttk.Entry(r2, textvariable=self.os_img_var)
         e_img.pack(side='left', fill='x', expand=True)
         self.widgets.append(e_img)
@@ -730,6 +743,7 @@ class MediaManagerApp:
         res = run_dialog('Choose Library Folder', self.lib_dir.get(), pick_dir=True)
         if res:
             self.lib_dir.set(res[0])
+            self.refresh_os_default()
             self.reload_send_tab()
 
     def allowed_set(self):
@@ -1098,6 +1112,7 @@ class MediaManagerApp:
         if idx == 1:
             self.scan_card_content()
         elif idx == 2:
+            self.refresh_os_default()
             self.reload_send_tab()
 
     def show_sd_preview_from_bytes(self, raw_bytes, caption):
@@ -1422,9 +1437,18 @@ class MediaManagerApp:
             pass
         self.root.after(100, self.tick)
 
+    def refresh_os_default(self):
+        if not hasattr(self, 'os_img_var'):
+            return
+        current = self.os_img_var.get()
+        if not current or current == self._auto_os_path:
+            self._auto_os_path = default_os_update(self.lib_dir.get(), HERE.parent.parent / 'Build-Workspace')
+            self.os_img_var.set(self._auto_os_path)
+
     def pick_os_image(self):
+        library = Path(self.lib_dir.get()).expanduser()
         ws = HERE.parent.parent / 'Build-Workspace'
-        start = ws if ws.is_dir() else (Path.home() / 'Downloads')
+        start = library if library.is_dir() else (ws if ws.is_dir() else (Path.home() / 'Downloads'))
         picked = run_dialog('Choose KiddOS OS Update Bundle (.zip)' if os.name == 'nt' else 'Choose KiddOS OS Image (.img)', start, multi=False, patterns='*.zip' if os.name == 'nt' else '*.img')
         if picked:
             self.os_img_var.set(picked[0])
