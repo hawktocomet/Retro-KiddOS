@@ -1,8 +1,7 @@
 [Unit]
 Description=KiddOS handheld system
 Requires=multi-user.target
-Requires=kiddos-firstboot-resize.service
-After=multi-user.target kiddos-firstboot-resize.service
+After=multi-user.target
 Wants=kiddos-runtime-integrity.service kiddos-hardware.service kiddos-home.service
 Wants=kiddos-wifi-policy.service
 Wants=rpp-wireless-health.timer rpp-wireless-clean-shutdown.service
