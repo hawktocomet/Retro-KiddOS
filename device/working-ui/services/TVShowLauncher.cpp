@@ -388,17 +388,7 @@ bool launchTVShow(const TVShow& show,
 
         KiddosControl::Event controlEvent;
         while (controls.receive(controlEvent)) {
-            std::string label;
-            if (controlEvent.kind == KiddosControl::EventKind::Audio)
-                label = controlEvent.muted ? "MUTED" :
-                    "VOLUME " + std::to_string(controlEvent.value) + "%";
-            else if (controlEvent.kind == KiddosControl::EventKind::Brightness)
-                label = "BRIGHTNESS " + std::to_string(controlEvent.value) + "%";
-            if (!label.empty()) {
-                const std::string command = "{\"command\":[\"show-text\",\"" +
-                    label + "\",1300]}";
-                (void)ipcSend(socketPath, command);
-            }
+            videoOverlay.showSystemControl(controlEvent, MpvVideoOverlay::Clock::now());
         }
         if (quitting) break;
 
