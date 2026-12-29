@@ -31,6 +31,12 @@ three-partition image (read-only loop mounts):
 
     bash tools/release-image/export-update-bundle.sh /path/to/kiddos-os.img /path/to/kiddos-os-update.zip
 
+Alternatively publish both the validated image and matching ZIP to your shared KiddOS Media directory in one command:
+
+    bash tools/release-image/publish-os-library.sh /path/to/kiddos-os.img '/path/to/KiddOS Media'
+
+The publisher verifies both shared copies before replacing the fixed filenames `kiddos-os.img` and `kiddos-os-update.zip`. Each file is replaced separately; do not start an OS update while publishing. Media Manager automatically selects the appropriate file from its library directory by platform.
+
 Copy the ZIP to the Windows PC or shared library. Launch Media Manager from an
 Administrator PowerShell to allow the default read-only STORAGE backup, insert
 a **spare** KiddOS card, and select the update ZIP on the OS Update tab. Both
