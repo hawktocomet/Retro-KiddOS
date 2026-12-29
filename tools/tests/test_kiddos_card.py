@@ -68,7 +68,8 @@ class LocalTests(unittest.TestCase):
         raw = library / 'kiddos-os.img'
         raw.touch()
         self.assertEqual(pack.default_os_update(library, workspace, True), str(zip_path))
-        self.assertEqual(pack.default_os_update(library, workspace, False), str(raw))
+        self.assertEqual(pack.default_os_update(library, workspace, False), str(zip_path))
+        self.assertEqual(pack.default_os_install(library, workspace), str(raw))
 
     def test_media_add_remove_preserves_runtime(self):
         with zipfile.ZipFile(self.payload, 'w') as z:
