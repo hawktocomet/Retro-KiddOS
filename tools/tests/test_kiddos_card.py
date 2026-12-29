@@ -1,6 +1,7 @@
 import copy
 import io
 import pathlib
+import queue
 import struct
 import sys
 import tempfile
@@ -41,6 +42,39 @@ class DiscoveryTests(unittest.TestCase):
             card.revalidate_windows_card(original, lambda: card.windows_cards_from_records([altered], lambda _: True))
 
 
+class EjectTests(unittest.TestCase):
+    def test_windows_updates_before_eject(self):
+        app = object.__new__(pack.MediaManagerApp)
+        app.q = queue.Queue()
+        selected = {'boot_mp': 'E:', 'mp': 'F:'}
+        events = []
+        with patch.object(pack.os_bundle, 'apply_update', side_effect=lambda *a, **k: events.append('verified')), \
+             patch.object(pack.card_ops, 'eject_windows_card', side_effect=lambda _: events.append('ejected')):
+            app.run_windows_update(selected, 'update.zip', False)
+        self.assertEqual(events, ['verified', 'ejected'])
+        self.assertIn('safe to remove', list(app.q.queue)[-1][2])
+
+    def test_failed_update_never_ejects(self):
+        app = object.__new__(pack.MediaManagerApp)
+        app.q = queue.Queue()
+        with patch.object(pack.os_bundle, 'apply_update', side_effect=RuntimeError('verification failed')), \
+             patch.object(pack.card_ops, 'eject_windows_card') as eject:
+            app.run_windows_update({'boot_mp':'E:', 'mp':'F:'}, 'update.zip', False)
+        eject.assert_not_called()
+        self.assertEqual(list(app.q.queue)[-1], ('done', False, 'verification failed'))
+
+    def test_eject_failure_reports_update_success_but_not_safe_removal(self):
+        app = object.__new__(pack.MediaManagerApp)
+        app.q = queue.Queue()
+        with patch.object(pack.os_bundle, 'apply_update'), \
+             patch.object(pack.card_ops, 'eject_windows_card', side_effect=RuntimeError('busy')):
+            app.run_windows_update({'boot_mp':'E:', 'mp':'F:'}, 'update.zip', False)
+        result = list(app.q.queue)[-1]
+        self.assertTrue(result[1])
+        self.assertIn('automatic eject failed', result[2])
+        self.assertIn('Do not remove', result[2])
+
+
 class LocalTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -68,7 +102,8 @@ class LocalTests(unittest.TestCase):
         raw = library / 'kiddos-os.img'
         raw.touch()
         self.assertEqual(pack.default_os_update(library, workspace, True), str(zip_path))
-        self.assertEqual(pack.default_os_update(library, workspace, False), str(raw))
+        self.assertEqual(pack.default_os_update(library, workspace, False), str(zip_path))
+        self.assertEqual(pack.default_os_install(library, workspace), str(raw))
 
     def test_media_add_remove_preserves_runtime(self):
         with zipfile.ZipFile(self.payload, 'w') as z:
@@ -136,16 +171,57 @@ class LocalTests(unittest.TestCase):
 
     def test_commit_failure_rolls_back(self):
         src = self.source_bundle()
-        real_replace = pathlib.Path.replace
+        real_install = bundle.install_item
         def fail_once(path, target):
-            if path.name == 'SYSTEM' and path.parent.name == 'new':
+            if target.name == 'SYSTEM' and 'new' in path.parts:
                 raise OSError('write failed')
-            return real_replace(path, target)
-        with patch.object(pathlib.Path, 'replace', fail_once), self.assertRaisesRegex(OSError, 'write failed'):
+            return real_install(path, target)
+        with patch.object(bundle, 'install_item', fail_once), self.assertRaisesRegex(OSError, 'write failed'):
             bundle.apply_update(src, self.boot, self.games, lambda: None, lambda: None, lambda *_: None)
         self.assertEqual((self.boot / 'KERNEL').read_bytes(), b'old')
         self.assertEqual((self.boot / 'SYSTEM').read_bytes(), b'old')
         self.assertEqual((self.games / '.kiddos/kiddos-ui').read_bytes(), b'old')
+
+    def test_no_room_for_duplicate_os_still_updates(self):
+        src = self.source_bundle()
+        workspace = self.root / 'host-backups'
+        workspace.mkdir()
+        real_usage = bundle.shutil.disk_usage
+        def usage(path):
+            if path in (self.boot, self.games):
+                return real_usage(path)._replace(free=0)
+            return real_usage(path)
+        with patch.object(bundle.shutil, 'disk_usage', usage):
+            bundle.apply_update(src, self.boot, self.games, lambda: None, lambda: None,
+                                lambda *_: None, workspace=workspace)
+        self.assertEqual((self.boot / 'SYSTEM').read_bytes(), b'new')
+        self.assertEqual((self.games / '.kiddos/kiddos-ui').read_bytes(), b'new')
+        self.assertEqual(list(workspace.iterdir()), [])
+
+    def test_insufficient_final_space_leaves_originals(self):
+        src = self.source_bundle()
+        # Make existing files much smaller than the proposed replacement.
+        (self.root/'newboot'/'SYSTEM').write_bytes(b'x'*65536)
+        src.unlink()
+        bundle.export_bundle(self.root/'newboot', self.root/'newgames', src)
+        real_usage = bundle.shutil.disk_usage
+        def usage(path):
+            if path in (self.boot, self.games):
+                return real_usage(path)._replace(free=0)
+            return real_usage(path)
+        with patch.object(bundle.shutil, 'disk_usage', usage), self.assertRaisesRegex(RuntimeError, 'Insufficient final space'):
+            bundle.apply_update(src, self.boot, self.games, lambda: None, lambda: None, lambda *_: None)
+        self.assertEqual((self.boot/'SYSTEM').read_bytes(), b'old')
+
+    def test_rollback_failure_preserves_recovery_on_host(self):
+        src = self.source_bundle()
+        workspace = self.root/'backups'
+        with patch.object(bundle, 'install_item', side_effect=OSError('failed')), self.assertRaisesRegex(RuntimeError, 'rollback failed'):
+            bundle.apply_update(src, self.boot, self.games, lambda:None, lambda:None,
+                                lambda *_:None, workspace=workspace)
+        stage = next(workspace.glob('kiddos-os-recovery-*'))
+        self.assertEqual((stage/'old'/'boot'/'KERNEL').read_bytes(), b'old')
+        self.assertTrue((stage/'recovery.json').is_file())
 
     def test_storage_backup_reads_only_second_partition(self):
         d = record()

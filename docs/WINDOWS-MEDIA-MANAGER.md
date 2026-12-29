@@ -35,7 +35,7 @@ Alternatively publish both the validated image and matching ZIP to your shared K
 
     bash tools/release-image/publish-os-library.sh /path/to/kiddos-os.img '/path/to/KiddOS Media'
 
-The publisher verifies both shared copies before replacing the fixed filenames `kiddos-os.img` and `kiddos-os-update.zip`. Each file is replaced separately; do not start an OS update while publishing. Media Manager automatically selects the appropriate file from its library directory by platform.
+The publisher verifies both shared copies before replacing the fixed filenames `kiddos-os.img` and `kiddos-os-update.zip`. Each file is replaced separately; do not start an OS update while publishing. Media Manager automatically selects the appropriate file from its library directory by operation: ZIP for an update, IMG for a fresh installation.
 
 Copy the ZIP to the Windows PC or shared library. Launch Media Manager from an
 Administrator PowerShell to allow the default read-only STORAGE backup, insert
@@ -54,9 +54,7 @@ the update is not atomic. Retain a known-good recovery SD card and do not boot
 a card if rollback fails. A raw STORAGE backup can be restored using Linux
 after confirming the exact target partition.
 
-Linux continues to use the existing raw-image OS update workflow. The portable
-ZIP is an additional artifact; no full image flashing or formatting is offered
-by the Windows Media Manager.
+Both platforms now use ZIP for an in-place update and IMG for a fresh installation. The prior Linux CLI raw-image workflow remains available. See [OS provisioning](OS-PROVISIONING.md) for the fresh-install candidate, including the Windows offline-device restriction.
 
 ## Tests
 

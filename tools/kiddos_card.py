@@ -113,6 +113,16 @@ def eject_windows_card(card):
                            'Close files on the SD card and use Safely Remove Hardware. Do not remove it yet.')
 
 
+
+def finish_os_update(eject, success_message):
+    """An eject failure must not misreport a verified OS update as failed."""
+    try:
+        eject()
+    except Exception as exc:
+        return (f'OS updated and verified, but automatic eject failed: {exc}. '
+                'Do not remove the card until it is safely ejected.')
+    return success_message
+
 def safe_relative(name, roots):
     from pathlib import PurePosixPath
     p = PurePosixPath(name)
