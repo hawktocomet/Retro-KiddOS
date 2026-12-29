@@ -76,6 +76,23 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(installer.windows_candidates([base]), [])
         self.assertEqual(len(installer.windows_candidates([base], include_offline=True)), 1)
 
+    def test_linux_finish_unmounts_then_flushes_and_rechecks(self):
+        calls = []
+        target = {'id': '/dev/sdz'}
+        with patch.object(installer, 'unmount_linux', side_effect=lambda x: calls.append('unmount')), \
+             patch.object(installer.os, 'sync', side_effect=lambda: calls.append('sync')), \
+             patch.object(installer, 'run', side_effect=lambda *x: calls.append(x)), \
+             patch.object(installer, 'linux_disk', return_value=disk()):
+            installer.finish_linux_card(target)
+        self.assertEqual(calls, ['unmount', 'sync', ('blockdev', '--flushbufs', '/dev/sdz')])
+
+    def test_linux_finish_refuses_remounted_partition(self):
+        target = {'id': '/dev/sdz'}
+        with patch.object(installer, 'unmount_linux'), patch.object(installer.os, 'sync'), \
+             patch.object(installer, 'run'), patch.object(installer, 'linux_disk', return_value=disk(mounts=['/run/media/user/GAMES'])):
+            with self.assertRaisesRegex(RuntimeError, 'still mounted'):
+                installer.finish_linux_card(target)
+
     def test_mount_failure_cannot_recursively_remove_card(self):
         with patch.object(installer, 'run', side_effect=[None, RuntimeError('unmount failed')]):
             with self.assertRaisesRegex(RuntimeError, 'unmount failed'):
