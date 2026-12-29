@@ -137,16 +137,57 @@ class LocalTests(unittest.TestCase):
 
     def test_commit_failure_rolls_back(self):
         src = self.source_bundle()
-        real_replace = pathlib.Path.replace
+        real_install = bundle.install_item
         def fail_once(path, target):
-            if path.name == 'SYSTEM' and path.parent.name == 'new':
+            if target.name == 'SYSTEM' and 'new' in path.parts:
                 raise OSError('write failed')
-            return real_replace(path, target)
-        with patch.object(pathlib.Path, 'replace', fail_once), self.assertRaisesRegex(OSError, 'write failed'):
+            return real_install(path, target)
+        with patch.object(bundle, 'install_item', fail_once), self.assertRaisesRegex(OSError, 'write failed'):
             bundle.apply_update(src, self.boot, self.games, lambda: None, lambda: None, lambda *_: None)
         self.assertEqual((self.boot / 'KERNEL').read_bytes(), b'old')
         self.assertEqual((self.boot / 'SYSTEM').read_bytes(), b'old')
         self.assertEqual((self.games / '.kiddos/kiddos-ui').read_bytes(), b'old')
+
+    def test_no_room_for_duplicate_os_still_updates(self):
+        src = self.source_bundle()
+        workspace = self.root / 'host-backups'
+        workspace.mkdir()
+        real_usage = bundle.shutil.disk_usage
+        def usage(path):
+            if path in (self.boot, self.games):
+                return real_usage(path)._replace(free=0)
+            return real_usage(path)
+        with patch.object(bundle.shutil, 'disk_usage', usage):
+            bundle.apply_update(src, self.boot, self.games, lambda: None, lambda: None,
+                                lambda *_: None, workspace=workspace)
+        self.assertEqual((self.boot / 'SYSTEM').read_bytes(), b'new')
+        self.assertEqual((self.games / '.kiddos/kiddos-ui').read_bytes(), b'new')
+        self.assertEqual(list(workspace.iterdir()), [])
+
+    def test_insufficient_final_space_leaves_originals(self):
+        src = self.source_bundle()
+        # Make existing files much smaller than the proposed replacement.
+        (self.root/'newboot'/'SYSTEM').write_bytes(b'x'*65536)
+        src.unlink()
+        bundle.export_bundle(self.root/'newboot', self.root/'newgames', src)
+        real_usage = bundle.shutil.disk_usage
+        def usage(path):
+            if path in (self.boot, self.games):
+                return real_usage(path)._replace(free=0)
+            return real_usage(path)
+        with patch.object(bundle.shutil, 'disk_usage', usage), self.assertRaisesRegex(RuntimeError, 'Insufficient final space'):
+            bundle.apply_update(src, self.boot, self.games, lambda: None, lambda: None, lambda *_: None)
+        self.assertEqual((self.boot/'SYSTEM').read_bytes(), b'old')
+
+    def test_rollback_failure_preserves_recovery_on_host(self):
+        src = self.source_bundle()
+        workspace = self.root/'backups'
+        with patch.object(bundle, 'install_item', side_effect=OSError('failed')), self.assertRaisesRegex(RuntimeError, 'rollback failed'):
+            bundle.apply_update(src, self.boot, self.games, lambda:None, lambda:None,
+                                lambda *_:None, workspace=workspace)
+        stage = next(workspace.glob('kiddos-os-recovery-*'))
+        self.assertEqual((stage/'old'/'boot'/'KERNEL').read_bytes(), b'old')
+        self.assertTrue((stage/'recovery.json').is_file())
 
     def test_storage_backup_reads_only_second_partition(self):
         d = record()
