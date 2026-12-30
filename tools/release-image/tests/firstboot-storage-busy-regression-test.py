@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the first-boot journal gate and real Linux mount busy semantics."""
+"""Exercise host-provisioned journal ordering and real mount busy semantics."""
 
 from __future__ import annotations
 
@@ -25,30 +25,37 @@ def require(condition: bool, message: str) -> None:
 
 def verify_service_order_and_gate() -> None:
     journal = (ROOT / "tools/release-image/system/kiddos-journal-storage.service").read_text()
-    resize = (ROOT / "tools/release-image/system/kiddos-firstboot-resize.service").read_text()
     games = (ROOT / "tools/release-image/system/storage-roms.mount").read_text()
     target = (ROOT / "tools/release-image/system/kiddos.target").read_text()
-    require("kiddos-journal-storage.service" in BUILDER.FIRSTBOOT_GATED_UNITS,
-            "persistent journal setup is missing from first-boot STORAGE gates")
+    require("kiddos-journal-storage.service" in BUILDER.LEGACY_RESIZE_GATED_UNITS,
+            "persistent journal setup is not included in legacy gate cleanup")
     require("After=var.mount local-fs.target storage.mount" in journal and
             "Before=systemd-journal-flush.service" in journal,
             "journal service ordering changed unexpectedly")
-    require("After=local-fs.target storage.mount systemd-udevd.service" in resize and
-            "Before=storage-roms.mount kiddos.target" in resize and
-            "After=local-fs.target storage.mount kiddos-firstboot-resize.service" in games and
-            "Requires=kiddos-firstboot-resize.service" in target,
-            "first-boot resize is not ordered ahead of GAMES and KiddOS startup")
+    require("kiddos-firstboot-resize" not in games and
+            "kiddos-firstboot-resize" not in target,
+            "host-provisioned startup still depends on on-device resizing")
 
     with tempfile.TemporaryDirectory(prefix="kiddos-firstboot-gates-") as temporary:
         rootfs = Path(temporary)
-        BUILDER.install_firstboot_gates(rootfs)
-        BUILDER.verify_firstboot_gates(rootfs)
-        gate = rootfs / (
-            "usr/lib/systemd/system/kiddos-journal-storage.service.d/"
-            "10-kiddos-firstboot.conf"
-        )
-        require(gate.read_text(encoding="ascii") == BUILDER.FIRSTBOOT_GATE_CONTENT,
-                "generated journal gate does not require both first-boot markers to clear")
+        units = rootfs / "usr/lib/systemd/system"
+        for name in BUILDER.LEGACY_RESIZE_GATED_UNITS:
+            stale_gate = units / f"{name}.d/10-kiddos-firstboot.conf"
+            stale_gate.parent.mkdir(parents=True, exist_ok=True)
+            stale_gate.write_text("[Unit]\nRequires=kiddos-firstboot-resize.service\n")
+        (units / "kiddos-firstboot-resize.service").write_text("[Unit]\n")
+        (units / "kiddos.target.wants").mkdir(parents=True)
+        (units / "kiddos.target.wants/kiddos-firstboot-resize.service").symlink_to(
+            "../kiddos-firstboot-resize.service")
+        (rootfs / "usr/libexec").mkdir(parents=True)
+        (rootfs / "usr/libexec/kiddos-firstboot-resize").write_text("obsolete\n")
+        BUILDER.remove_legacy_resize(rootfs)
+        for name in BUILDER.LEGACY_RESIZE_GATED_UNITS:
+            require(not (units / f"{name}.d/10-kiddos-firstboot.conf").exists(),
+                    f"legacy resize gate remains for {name}")
+        require(not (units / "kiddos-firstboot-resize.service").exists() and
+                not (rootfs / "usr/libexec/kiddos-firstboot-resize").exists(),
+                "obsolete on-device resize components remain")
 
 
 def verify_real_mounted_filesystem_behavior() -> None:

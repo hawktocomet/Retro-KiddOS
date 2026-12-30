@@ -24,6 +24,7 @@ struct Item {
 };
 
 using Slots = std::array<std::array<std::string, 4>, 4>;
+using CatalogItems = std::array<std::vector<Item>, 4>;
 
 enum class PlayMode { Direct = 0, Choose = 1 };
 
@@ -64,5 +65,10 @@ bool loadConfiguredItems(const fs::path& romRoot,
                          Category category,
                          std::vector<Item>& items,
                          const std::vector<fs::path>& coreRoots = {});
+bool loadConfiguredCatalogs(const fs::path& romRoot,
+                            const fs::path& slotsPath,
+                            const fs::path& experiencePath,
+                            CatalogItems& items,
+                            const std::vector<fs::path>& coreRoots = {});
 
 } // namespace KiddosLibrary

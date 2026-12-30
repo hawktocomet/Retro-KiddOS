@@ -107,7 +107,7 @@ EXPECTED = {
     "stock": "5239be9be3de5fe0cb41451de4ae478acb574f2e9e96420b3e956127e5504acd",
     "kernel": "3d93a7e8a2bd3e5b5a378ec8e0fcb841a85e9af1f95f62307bf41dc6629329be",
     "aircrack": os.environ.get("KIDDOS_EXPECTED_AIRCRACK_SHA256", "2c151d52a9cf120653cdd04e58cacaa497f5ce0c12cda22714771f4948d136cf"),
-    "dtb": os.environ.get("KIDDOS_EXPECTED_DTB_SHA256", "72a9e2edb56ddf5f1fb9d96c67278597683b1a5944fbdfa9462f0c3cfd1bd782"),
+    "dtb": os.environ.get("KIDDOS_EXPECTED_DTB_SHA256", "5f4036f72c614ecd93fe2b580c4a4143e244be9c3999b814d1f350878cd8d34c"),
     "ui": os.environ.get("KIDDOS_EXPECTED_UI_SHA256", "6ad86f3cc308569f6447a3f255d7a9bbe2ce03393617d689753aa29d76e5fcf0"),
     "hardware": os.environ.get("KIDDOS_EXPECTED_HARDWARE_SHA256", "16b2024033fd49fc8732922b5762914b8d43fcde914f563eb397b8431fd01587"),
 }
@@ -117,6 +117,14 @@ AIRCRACK_VERSION = os.environ.get("KIDDOS_EXPECTED_AIRCRACK_VERSION", "v5.3.9_28
 AIRCRACK_SRCVERSION = os.environ.get("KIDDOS_EXPECTED_AIRCRACK_SRCVERSION", "533BB7E5866E52F63B9ACCB")
 KERNEL_RELEASE = "4.4.189"
 DTB_NAME = "rk3326-rppocket_v6_0-linux.dtb"
+LOGO_PROFILES = {
+    "both": {"uboot": True, "kernel": True, "initramfs": True},
+    "bootloader-only": {"uboot": True, "kernel": False, "initramfs": False},
+    "kernel-only": {"uboot": False, "kernel": True, "initramfs": False},
+    "initramfs-only": {"uboot": False, "kernel": False, "initramfs": True},
+    "kernel-initramfs-only": {"uboot": False, "kernel": True, "initramfs": True},
+    "none": {"uboot": False, "kernel": False, "initramfs": False},
+}
 STORAGE_EXT4_FEATURES = frozenset({
     "has_journal", "ext_attr", "resize_inode", "dir_index", "filetype",
     "extent", "flex_bg", "sparse_super", "large_file", "huge_file",
@@ -239,12 +247,13 @@ def validate_inputs(*, development_intermediate: bool = False) -> None:
             raise ValueError("test game overlay must be an ARM64 shared object")
     if not development_intermediate and device_tree != EXPECTED_DEVICE_TREE:
         raise ValueError("release application source tree differs from its pinned baseline")
-    result = subprocess.run(
-        ["git", "-C", str(ROOT), "diff", "--quiet", "HEAD", "--", "device"],
-        check=False,
-    )
-    if result.returncode != 0:
-        raise ValueError("handheld application has uncommitted source changes")
+    if not development_intermediate:
+        result = subprocess.run(
+            ["git", "-C", str(ROOT), "diff", "--quiet", "HEAD", "--", "device"],
+            check=False,
+        )
+        if result.returncode != 0:
+            raise ValueError("handheld application has uncommitted source changes")
     if run(["modinfo", "-F", "vermagic", AIRCRACK], capture=True).strip() != \
             f"{KERNEL_RELEASE} SMP mod_unload aarch64":
         raise ValueError("Aircrack module vermagic is incompatible with the stock kernel")
@@ -751,10 +760,18 @@ def verify_host_provisioned_startup(rootfs: Path) -> None:
         text = (units / name).read_text(encoding="utf-8")
         if "kiddos-firstboot-resize" in text or "please_resize_me" in text:
             raise ValueError(f"{name} still depends on obsolete first-boot resizing")
-    for name in ("storage-roms.mount", "kiddos-runtime-integrity.service",
-                 "kiddos-hardware.service", "kiddos-home.service"):
+    for name in ("kiddos-hardware.service", "kiddos-home.service",
+                 "battery.service", "systemd-logind.service"):
         if not (units / "kiddos.target.wants" / name).is_symlink():
             raise ValueError(f"host-provisioned boot is missing enabled unit: {name}")
+    if not (units / "local-fs.target.wants/storage-roms.mount").is_symlink():
+        raise ValueError("GAMES mount is not started with its actual local-filesystem dependency")
+    if not (units / "sysinit.target.wants/kiddos-hardware.service").is_symlink():
+        raise ValueError("hardware service is not scheduled alongside early system initialization")
+    if not (units / "shutdown.target.wants/kiddos-shutdown-logo.service").is_symlink():
+        raise ValueError("KiddOS shutdown logo is not scheduled before system poweroff")
+    if not (units / "sysinit.target.wants/kiddos-runtime-integrity.service").is_symlink():
+        raise ValueError("runtime integrity is not scheduled with specific storage readiness")
 
 
 def mask_unit(rootfs: Path, unit: str) -> None:
@@ -853,6 +870,7 @@ def prepare_rootfs(rootfs: Path, storage: Path, games: Path,
         "storage.mount", "storage-roms.mount",
         "kiddos.target", "kiddos-runtime-integrity.service",
         "kiddos-hardware.service", "kiddos-home.service",
+        "kiddos-shutdown-logo.service",
         "kiddos-identity.service", "kiddos-wifi-policy.service",
         "kiddos-offline-network-recovery.service",
         "kiddos-storage-sync.service",
@@ -959,27 +977,28 @@ def prepare_rootfs(rootfs: Path, storage: Path, games: Path,
     (rootfs / "usr/lib/systemd/system/default.target").symlink_to("kiddos.target")
 
     clear_wants(rootfs, "multi-user.target.wants")
-    for unit in ("connman.service", "dbus.service", "systemd-logind.service",
-                 "sshd.service", "battery.service", "iptables.service",
-                 "systemd-ask-password-wall.path",
-                 "systemd-update-utmp-runlevel.service", "kiddos-identity.service"):
-        unit_link(rootfs, "multi-user.target.wants", unit)
     clear_wants(rootfs, "kiddos.target.wants")
+    (rootfs / "usr/lib/systemd/system/basic.target.wants" /
+     "kiddos-runtime-integrity.service").unlink(missing_ok=True)
     configure_deferred_swap(rootfs)
 
     for unit in (
-        "storage-roms.mount", "swap.service",
-        "kiddos-runtime-integrity.service", "kiddos-hardware.service",
-        "kiddos-home.service", "kiddos-wifi-policy.service",
+        "swap.service", "battery.service", "systemd-logind.service",
+        "kiddos-hardware.service",
+        "kiddos-home.service",
         "kiddos-offline-network-recovery.service",
         "rpp-wireless-consume.service",
         "kiddos-storage-sync.service",
-        "rpp-wireless-health.timer", "rpp-wireless-clean-shutdown.service",
+        "rpp-wireless-clean-shutdown.service",
         "tmp-assets.mount", "tmp-cores.mount", "tmp-database.mount",
         "tmp-joypads.mount", "tmp-overlays.mount", "tmp-shaders.mount",
     ):
         unit_link(rootfs, "kiddos.target.wants", unit)
+    unit_link(rootfs, "sysinit.target.wants", "kiddos-runtime-integrity.service")
+    unit_link(rootfs, "sysinit.target.wants", "kiddos-hardware.service")
+    unit_link(rootfs, "shutdown.target.wants", "kiddos-shutdown-logo.service")
     unit_link(rootfs, "local-fs.target.wants", "storage.mount")
+    unit_link(rootfs, "local-fs.target.wants", "storage-roms.mount")
 
     # All partitions are created/expanded on the host. Remove legacy device gates.
     remove_legacy_resize(rootfs)
@@ -1158,10 +1177,18 @@ def debugfs_root_owned(output: str) -> bool:
 
 
 def validate_units(rootfs: Path) -> None:
+    shutdown_unit = rootfs / "usr/lib/systemd/system/kiddos-shutdown-logo.service"
+    expected_shutdown_unit = SCRIPT_DIR / "system" / "kiddos-shutdown-logo.service"
+    if not shutdown_unit.is_file() or shutdown_unit.read_bytes() != expected_shutdown_unit.read_bytes():
+        raise ValueError("assembled shutdown branding service differs from its reviewed unit")
+    shutdown_logo = rootfs / "usr/share/kiddos-release/branding/kiddos-boot-logo-720.png"
+    if not shutdown_logo.is_file():
+        raise ValueError("assembled SYSTEM lacks the native-size KiddOS shutdown logo")
     names = (
         "storage.mount", "storage-roms.mount",
         "kiddos.target", "kiddos-runtime-integrity.service",
         "kiddos-hardware.service", "kiddos-home.service",
+        "kiddos-shutdown-logo.service",
         "kiddos-identity.service", "kiddos-wifi-policy.service",
         "kiddos-offline-network-recovery.service",
         "kiddos-storage-sync.service", "kiddos-journal-storage.service",
@@ -1179,6 +1206,7 @@ def validate_units(rootfs: Path) -> None:
     paths.extend([
         rootfs / "usr/lib/systemd/system" / "multi-user.target",
         rootfs / "usr/lib/systemd/system" / "sysinit.target",
+        rootfs / "usr/lib/systemd/system" / "shutdown.target",
         rootfs / "usr/lib/systemd/system" / "systemd-journal-flush.service",
     ])
     probe_root = rootfs / "storage/roms/.kiddos"
@@ -1469,25 +1497,109 @@ def verify_games_inventory(games_raw: Path, games_tree: Path, build: Path) -> No
         raise ValueError("temporary exFAT volume label remains in the production GAMES filesystem")
 
 
-def with_nosplash(config: bytes) -> bytes:
+def with_loglevel(config: bytes, *, nosplash: bool = False) -> bytes:
     lines = config.splitlines(keepends=True)
     indexes = [index for index, line in enumerate(lines) if line.startswith(b"  APPEND ")]
     if len(indexes) != 1:
         raise ValueError(f"expected one extlinux APPEND line, found {len(indexes)}")
     index = indexes[0]
-    if b"nofsck" in lines[index].split():
+    tokens = lines[index].split()
+    if b"nofsck" in tokens:
         raise ValueError("selected extlinux config disables filesystem integrity checking")
-    if b"nosplash" in lines[index].split():
+    if nosplash and b"nosplash" in tokens:
         raise ValueError("selected extlinux config already contains nosplash")
+    body_tokens = [token for token in tokens if not token.startswith(b"loglevel=")]
+    if b"loglevel=4" not in body_tokens:
+        body_tokens.append(b"loglevel=4")
+    if nosplash:
+        body_tokens.append(b"nosplash")
     ending = b"\r\n" if lines[index].endswith(b"\r\n") else \
         b"\n" if lines[index].endswith(b"\n") else b""
-    body = lines[index][:-len(ending)] if ending else lines[index]
-    lines[index] = body + b" nosplash" + ending
+    lines[index] = b"  APPEND " + b" ".join(body_tokens[1:]) + ending
     return b"".join(lines)
 
 
+def with_dtb_loglevel(dts: bytes) -> bytes:
+    text = dts.decode("utf-8")
+    pattern = re.compile(r'(?m)^([ \t]*bootargs[ \t]*=[ \t]*)"([^"\\\n]*)";[ \t]*$')
+    matches = list(pattern.finditer(text))
+    if len(matches) != 1:
+        raise ValueError(f"expected one plain DTS bootargs property, found {len(matches)}")
+    match = matches[0]
+    tokens = match.group(2).split()
+    tokens = [token for token in tokens if not token.startswith("loglevel=")]
+    tokens.append("loglevel=4")
+    replacement = match.group(1) + '"' + " ".join(tokens) + '";'
+    return (text[:match.start()] + replacement + text[match.end():]).encode("utf-8")
+
+
+def with_dtb_logo_profile(dts: bytes, profile: str) -> bytes:
+    settings = LOGO_PROFILES.get(profile)
+    if settings is None:
+        raise ValueError(f"unknown boot logo profile: {profile}")
+    text = dts.decode("utf-8")
+    route = re.search(r"(?m)^([ \t]*route_dsi:\s*route-dsi\s*\{)(.*?)(\n[ \t]*\};)",
+                      text, re.S)
+    if route is None:
+        raise ValueError("DTB has no recognized active DSI route_dsi node")
+    body = route.group(2)
+    for key, enabled, filename in (
+        ("logo,uboot", settings["uboot"], "logo.bmp"),
+        ("logo,kernel", settings["kernel"], "logo_kernel.bmp"),
+    ):
+        pattern = re.compile(rf"(?m)^([ \t]*){re.escape(key)}[ \t]*=[ \t]*\"[^\"\n]*\";[ \t]*\n?")
+        matches = list(pattern.finditer(body))
+        if len(matches) > 1:
+            raise ValueError(f"DSI route contains duplicate {key} properties")
+        if enabled:
+            property_line = f'{matches[0].group(1) if matches else "                "}{key} = "{filename}";\n'
+            if matches:
+                body = body[:matches[0].start()] + property_line + body[matches[0].end():]
+            else:
+                body += property_line
+        elif matches:
+            body = body[:matches[0].start()] + body[matches[0].end():]
+    return (text[:route.start(2)] + body + text[route.end(2):]).encode("utf-8")
+
+
+def validate_logo_dtb(dts: bytes, profile: str = "both") -> None:
+    settings = LOGO_PROFILES.get(profile)
+    if settings is None:
+        raise ValueError(f"unknown boot logo profile: {profile}")
+    text = dts.decode("utf-8")
+    route = re.search(r"route_dsi:\s*route-dsi\s*\{(.*?)\n\s*\};", text, re.S)
+    panel = re.search(r"panel@0\s*\{(.*?)\n\s*\};", text, re.S)
+    if not route or "logo,rotate = <0x03>;" not in route.group(1):
+        raise ValueError("DSI route no longer preserves the validated display rotation")
+    for key, enabled, filename in (
+        ("logo,uboot", settings["uboot"], "logo.bmp"),
+        ("logo,kernel", settings["kernel"], "logo_kernel.bmp"),
+    ):
+        property_value = re.search(rf'{re.escape(key)} = "([^\"]*)";', route.group(1))
+        if enabled and (property_value is None or property_value.group(1) != filename):
+            raise ValueError(f"DSI route does not name the expected {key} file")
+        if not enabled and property_value is not None:
+            raise ValueError(f"DSI route unexpectedly enables {key}")
+    if not panel or "hactive = <0x2d0>;" not in panel.group(1) or \
+            "vactive = <0x2d0>;" not in panel.group(1):
+        raise ValueError("accepted DSI panel is not the native 720x720 mode")
+
+
+def derive_dtb(source: Path, output: Path, work: Path, logo_profile: str = "both") -> None:
+    require_hash(source, "dtb")
+    dts = work / "bootargs.dts"
+    adjusted = work / "bootargs-loglevel.dts"
+    run(["dtc", "-I", "dtb", "-O", "dts", "-o", dts, source])
+    logo_adjusted = with_dtb_logo_profile(dts.read_bytes(), logo_profile)
+    adjusted.write_bytes(with_dtb_loglevel(logo_adjusted))
+    run(["dtc", "-I", "dts", "-O", "dtb", "-o", output, adjusted])
+    require_hash(source, "dtb")
+
+
 def check_boot_config(image: Path, stock: Path, build: Path,
-                      mtools_config: Path, branding: Path) -> dict[str, str]:
+                      mtools_config: Path, branding: Path,
+                      logo_profile: str = "both") -> dict[str, str]:
+    profile = LOGO_PROFILES[logo_profile]
     entries = (
         "rppocket-uboot.dtb", "boot.ini",
         "extlinux/extlinux.conf", "extlinux/rppocket-uboot.dtb.conf",
@@ -1510,12 +1622,20 @@ def check_boot_config(image: Path, stock: Path, build: Path,
                {"a": (image, SYSTEM_OFFSET)})
     mtools_run(["mcopy", f"b:{selected_config}", stock_config], mtools_config,
                {"b": (stock, SYSTEM_OFFSET)})
-    if final_config.read_bytes() != with_nosplash(stock_config.read_bytes()):
-        raise ValueError("selected extlinux config differs from stock by more than nosplash")
+    expected_config = with_loglevel(
+        stock_config.read_bytes(), nosplash=not profile["initramfs"])
+    if final_config.read_bytes() != expected_config:
+        raise ValueError("selected Extlinux config differs from stock outside the logo profile and loglevel=4")
     actual_dtb = build / "accepted-dtb"
     mtools_run(["mcopy", f"a:{DTB_NAME}", actual_dtb], mtools_config,
                {"a": (image, SYSTEM_OFFSET)})
-    require_hash(actual_dtb, "dtb")
+    expected_dtb = build / "accepted-dtb.expected"
+    derive_dtb(DTB, expected_dtb, build, logo_profile)
+    if actual_dtb.read_bytes() != expected_dtb.read_bytes():
+        raise ValueError("installed DTB differs from reproducible vendor DTB plus loglevel=4")
+    logo_dts = build / "logo-route.dts"
+    run(["dtc", "-I", "dtb", "-O", "dts", "-o", logo_dts, actual_dtb])
+    validate_logo_dtb(logo_dts.read_bytes(), logo_profile)
     original_kernel = build / "KERNEL.original"
     final_kernel = build / "KERNEL.final"
     for image_path, target in ((stock, original_kernel), (image, final_kernel)):
@@ -1533,11 +1653,33 @@ def check_boot_config(image: Path, stock: Path, build: Path,
     expected_kernel_md5 = hashlib.md5(final_bytes).hexdigest() + "  target/KERNEL"
     if kernel_md5 != expected_kernel_md5:
         raise ValueError("KERNEL.md5 does not match the installed stock KERNEL")
-    logo = build / "boot-logo.bmp"
-    mtools_run(["mcopy", "a:logo.bmp", logo], mtools_config,
-               {"a": (image, SYSTEM_OFFSET)})
-    if logo.read_bytes() != (branding / "kiddos-boot-logo-720.bmp").read_bytes():
-        raise ValueError("FAT bootloader logo differs from generated KiddOS branding")
+    def read_optional(name: str) -> Path | None:
+        target = build / f"optional-{name}"
+        target.unlink(missing_ok=True)
+        try:
+            mtools_run(["mcopy", f"a:{name}", target], mtools_config,
+                       {"a": (image, SYSTEM_OFFSET)})
+        except subprocess.CalledProcessError:
+            target.unlink(missing_ok=True)
+            return None
+        return target
+
+    expected_logo = (branding / "kiddos-boot-logo-720.bmp").read_bytes()
+    for name, enabled, description in (
+        ("logo.bmp", profile["uboot"], "U-Boot"),
+        ("logo_kernel.bmp", profile["kernel"], "kernel handoff"),
+    ):
+        asset = read_optional(name)
+        if enabled and (asset is None or asset.read_bytes() != expected_logo):
+            raise ValueError(f"{description} logo is missing or differs from KiddOS branding")
+        if not enabled and asset is not None:
+            raise ValueError(f"disabled {description} logo remains on RETROPIXEL")
+    post_sysroot = read_optional("post-sysroot.sh")
+    if profile["initramfs"] and (post_sysroot is None or
+                                  post_sysroot.read_bytes() != (SCRIPT_DIR / "post-sysroot.sh").read_bytes()):
+        raise ValueError("initramfs splash override differs from the approved KiddOS logo hook")
+    if not profile["initramfs"] and post_sysroot is not None:
+        raise ValueError("post-sysroot logo override remains in a profile with initramfs splash disabled")
     for name in ("extlinux/extlinux.conf", f"extlinux/{DTB_NAME}.conf"):
         path = build / "boot-file"
         path.unlink(missing_ok=True)
@@ -1548,6 +1690,8 @@ def check_boot_config(image: Path, stock: Path, build: Path,
         if f"boot=UUID={BOOT_UUID}" not in text_contents or \
                 f"disk=UUID={STORAGE_UUID}" not in text_contents:
             raise ValueError(f"boot command line does not reference the prebuilt UUIDs: {name}")
+        if name == f"extlinux/{DTB_NAME}.conf" and "loglevel=4" not in text_contents:
+            raise ValueError("selected Extlinux command line lacks loglevel=4")
     system_md5 = mtools_run(["mtype", "a:SYSTEM.MD5"], mtools_config,
                             {"a": (image, SYSTEM_OFFSET)}, capture=True).strip()
     system = build / "SYSTEM.verify.squashfs"
@@ -1573,6 +1717,7 @@ def check_boot_config(image: Path, stock: Path, build: Path,
     return {
         "kernel": sha256(final_kernel),
         "system": sha256(system),
+        "boot_dtb": sha256(actual_dtb),
     }
 
 
@@ -1677,6 +1822,30 @@ def verify_systemd_inventory(rootfs: Path) -> None:
     if (sysinit_wants / "rpp-wireless-consume.service").exists():
         raise ValueError("wireless diagnostic recorder must not gate early initialization")
     target_wants = rootfs / "usr/lib/systemd/system/kiddos.target.wants"
+    kiddos_unit_text = (rootfs / "usr/lib/systemd/system/kiddos.target").read_text()
+    if "multi-user.target" in kiddos_unit_text or \
+            "kiddos-wifi-policy.service" in kiddos_unit_text or \
+            "rpp-wireless-health.timer" in kiddos_unit_text:
+        raise ValueError("ordinary KiddOS startup still orders network services before Home")
+    for unit in ("connman.service", "dbus.service", "iptables.service",
+                 "sshd.service", "kiddos-identity.service"):
+        if (rootfs / "usr/lib/systemd/system/multi-user.target.wants" / unit).exists():
+            raise ValueError(f"network service remains enabled during normal multi-user startup: {unit}")
+    for unit in ("kiddos-wifi-policy.service", "rpp-wireless-health.timer"):
+        if (target_wants / unit).exists():
+            raise ValueError(f"Wi-Fi service is not Parent Center on-demand: {unit}")
+    if not (sysinit_wants / "kiddos-runtime-integrity.service").is_symlink():
+        raise ValueError("runtime integrity is not started with sysinit.target")
+    integrity_text = (rootfs / "usr/lib/systemd/system/kiddos-runtime-integrity.service").read_text()
+    if "RequiresMountsFor=/storage/roms" not in integrity_text or \
+            "Before=basic.target" not in integrity_text or \
+            "local-fs.target" in integrity_text:
+        raise ValueError("runtime integrity is not gated only by its required mounts")
+    basic_wants = rootfs / "usr/lib/systemd/system/basic.target.wants"
+    if (basic_wants / "kiddos-runtime-integrity.service").exists():
+        raise ValueError("runtime integrity still waits for basic.target")
+    if (target_wants / "kiddos-runtime-integrity.service").exists():
+        raise ValueError("runtime integrity is still deferred until KiddOS target startup")
     if (target_wants / "kiddos-boot-diagnostics.service").exists():
         raise ValueError("early diagnostics must be independent of the KiddOS target")
     if not (target_wants / "rpp-wireless-consume.service").is_symlink():
@@ -1684,20 +1853,21 @@ def verify_systemd_inventory(rootfs: Path) -> None:
     if not (target_wants / "kiddos-offline-network-recovery.service").is_symlink():
         raise ValueError("offline Wi-Fi/SSH recovery is not available without SSH access")
     local_fs_wants = rootfs / "usr/lib/systemd/system/local-fs.target.wants"
-    for required in ("storage.mount",):
+    for required in ("storage.mount", "storage-roms.mount"):
         if not (local_fs_wants / required).is_symlink():
             raise ValueError(f"compact-image local-filesystem unit is not enabled: {required}")
-    for required in ("storage-roms.mount",):
-        if not (target_wants / required).is_symlink():
-            raise ValueError(f"KiddOS target does not order its storage setup: {required}")
+    if (target_wants / "storage-roms.mount").exists():
+        raise ValueError("GAMES mount remains deferred until the KiddOS target")
     storage_mount = rootfs / "usr/lib/systemd/system/storage.mount"
     storage_mount_text = storage_mount.read_text() if storage_mount.is_file() else ""
     if f"What=/dev/disk/by-uuid/{STORAGE_UUID}" not in storage_mount_text or \
             "Where=/storage" not in storage_mount_text:
         raise ValueError("persistent STORAGE mount is not bound to the KiddOS EXT4 UUID")
     games_mount = rootfs / "usr/lib/systemd/system/storage-roms.mount"
-    if "After=local-fs.target storage.mount" not in games_mount.read_text():
-        raise ValueError("GAMES is not ordered after persistent STORAGE")
+    games_mount_text = games_mount.read_text()
+    if "After=storage.mount" not in games_mount_text or \
+            "After=local-fs.target" in games_mount_text:
+        raise ValueError("GAMES does not start directly after STORAGE becomes ready")
     if (rootfs / "storage/.please_resize_me").exists():
         raise ValueError("stock resize marker exists in SYSTEM")
     if any((rootfs / "usr/lib/systemd/system/multi-user.target.wants" / name).exists()
@@ -1781,13 +1951,37 @@ def verify_storage_defaults(storage: Path) -> None:
         raise ValueError("factory Wi-Fi preference is not readable by root")
 
 
-def verify_runtime_inventory(games: Path, inventory: dict[str, object]) -> None:
+def verify_runtime_inventory(games: Path, inventory: dict[str, object],
+                             fallback: Path | None = None) -> None:
     records = {entry["path"]: entry for entry in inventory["files"]}
     for relative, expected in ((".kiddos/kiddos-ui", EXPECTED["ui"]),
                                (".kiddos/retropixel-server", EXPECTED["hardware"])):
         path = games / relative
         if relative not in records or sha256(path) != expected:
             raise ValueError(f"accepted executable hash mismatch: {relative}")
+        record = records[relative]
+        source_mode = stat.S_IMODE(path.stat().st_mode)
+        if (record.get("sha256") != expected or record.get("size") != path.stat().st_size or
+                record.get("mode") != source_mode):
+            raise ValueError(f"runtime inventory does not describe the accepted executable: {relative}")
+    if fallback is not None:
+        inventory_path = fallback.parent / "runtime-inventory.json"
+        try:
+            fallback_inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise ValueError("SYSTEM runtime inventory is missing or invalid") from error
+        if fallback_inventory != inventory:
+            raise ValueError("SYSTEM and GAMES runtime inventories diverged")
+        for relative, record in records.items():
+            source = games / relative
+            embedded = fallback / relative
+            if (not embedded.is_file() or embedded.is_symlink() or
+                    embedded.stat().st_size != record.get("size") or
+                    stat.S_IMODE(embedded.stat().st_mode) != record.get("mode") or
+                    sha256(embedded) != record.get("sha256") or
+                    sha256(source) != sha256(embedded)):
+                raise ValueError(
+                    f"SYSTEM embedded runtime differs from GAMES inventory: {relative}")
     if TEST_GAME_OVERLAY:
         relative = ".kiddos/libkiddos-system-overlay.so"
         if relative not in records or sha256(games / relative) != TEST_GAME_OVERLAY_HASH:
@@ -1937,8 +2131,8 @@ def validate_assembled_diagnostics(system_root: Path, storage_final: Path) -> li
     if "Type=exec" not in service_text or "Before=basic.target" not in service_text or \
             "Requires=" in service_text or "RequiresMountsFor" in service_text:
         raise ValueError("assembled early diagnostics are not independent and best effort")
-    if "Requires=" in snapshot_text or "OnBootSec=12s" not in timer_text or \
-            "OnUnitActiveSec=30s" not in timer_text:
+    if "Requires=" in snapshot_text or "OnBootSec=60s" not in timer_text or \
+            "OnUnitActiveSec=60s" not in timer_text:
         raise ValueError("assembled periodic snapshots are gated or not bounded")
     if "After=var.mount local-fs.target storage.mount" not in journal_text or \
             "Before=systemd-journal-flush.service" not in journal_text or \
@@ -1970,8 +2164,8 @@ def validate_assembled_diagnostics(system_root: Path, storage_final: Path) -> li
         raise ValueError("assembled diagnostic destination is not private and root-owned")
     return [
         "PASS: early sysinit diagnostic and snapshot units exist in assembled SYSTEM and do not require KiddOS Home or STORAGE.",
-        "PASS: boot-start record includes kernel ring buffer, available initramfs log, and early systemd journal; later snapshots include failures, jobs, mount status, hardware readiness, and KiddOS exit state.",
-        "PASS: diagnostic and journal retention are bounded; diagnostic text is credential-filtered and fsynced after append.",
+        "PASS: deferred snapshots include the kernel ring buffer, available initramfs log, early systemd journal, failures, jobs, mount status, hardware readiness, and KiddOS exit state.",
+        "PASS: diagnostic and journal retention are bounded; diagnostic text is credential-filtered, with durable snapshot writes and lightweight event appends.",
         "PASS: if systemd starts without STORAGE, best-effort diagnostics persist to RETROPIXEL FAT independently of KiddOS Home.",
         "LIMIT: the stock initramfs is byte-for-byte retained and has no persistent FAT fallback. If boot stops before systemd diagnostics start, only visible output and volatile kernel messages remain.",
         "PASS: offline retrieval script reads the systemd-time FAT fallback and uses read-only debugfs for STORAGE; no mount or repair is required.",
@@ -2013,6 +2207,7 @@ def write_manifest(out: Path, image: Path, compressed: Path,
                    scratch: Path, source_commit: str | None = None,
                    validation_commit: str | None = None,
                    development_intermediate: bool = False,
+                   logo_profile: str = "both",
                    source_tree_hash: str | None = None,
                    source_snapshot_hash: str | None = None) -> None:
     current_commit = run(["git", "-C", ROOT, "rev-parse", "HEAD"], capture=True).strip()
@@ -2067,6 +2262,7 @@ def write_manifest(out: Path, image: Path, compressed: Path,
         "host_games_formatter=mkfs.exfat-label-GAMES-128KiB-clusters",
         f"kernel_sha256={hashes['kernel']}",
         f"linux_dtb_sha256={hashes['dtb']}",
+        f"boot_dtb_sha256={hashes['boot_dtb']}",
         f"aircrack_module_sha256={hashes['aircrack']}",
         f"accepted_ui_sha256={hashes['ui']}",
         f"device_source_tree={'working-tree-snapshot' if development_intermediate else EXPECTED_DEVICE_TREE}",
@@ -2087,7 +2283,9 @@ def write_manifest(out: Path, image: Path, compressed: Path,
         "bootloader_and_kernel_rebuilt=false",
         "kernel=byte-for-byte-pinned-stock",
         "initramfs_modified=false",
-        "secondary_splash=disabled-with-nosplash-boot-argument",
+        f"boot_logo_profile={logo_profile}",
+        f"initramfs_splash={'overridden-with-native-kiddos-logo' if LOGO_PROFILES[logo_profile]['initramfs'] else 'disabled-with-nosplash-boot-argument'}",
+        "shutdown_logo=720x720-kiddos-framebuffer-write-after-home-stop",
         "pre_systemd_fat_diagnostics=unavailable-stock-initramfs-unchanged",
         "diagnostics=systemd-persistent-storage-with-boot-fat-fallback",
         "storage_ext4_features=stock-checker-compatible-no-orphan_file",
@@ -2131,6 +2329,7 @@ def write_manifest(out: Path, image: Path, compressed: Path,
             if development_intermediate else None,
         },
         "inputs_sha256": input_hashes,
+        "boot_logo_profile": logo_profile,
         "partition_contract": {
             "table": "DOS/MBR",
             "image_partitions": [
@@ -2233,7 +2432,11 @@ def write_source_snapshot(output: Path) -> tuple[str, str]:
     return tree_hash, sha256(snapshot)
 
 
-def build(output_arg: Path, *, development_intermediate: bool = False) -> None:
+def build(output_arg: Path, *, development_intermediate: bool = False,
+          logo_profile: str = "both") -> None:
+    if logo_profile not in LOGO_PROFILES:
+        raise ValueError(f"unknown boot logo profile: {logo_profile}")
+    profile = LOGO_PROFILES[logo_profile]
     geometry_check()
     require_tools()
     validate_inputs(development_intermediate=development_intermediate)
@@ -2319,16 +2522,21 @@ def build(output_arg: Path, *, development_intermediate: bool = False) -> None:
                     create_wireless_state(storage_tree, AIRCRACK)
                     verify_storage_defaults(storage_tree)
                     inventory = runtime_manifest(games_tree, build_dir / "runtime-package")
-                    verify_runtime_inventory(games_tree, inventory)
+                    verify_runtime_inventory(
+                        games_tree, inventory, build_dir / "runtime-package")
                     shutil.copyfile(stock_kernel, kernel)
                     require_hash(kernel, "kernel")
                     root_inventory = prepare_rootfs(rootfs, storage_tree, games_tree, branding)
                     if root_inventory != inventory:
                         raise ValueError("SYSTEM and GAMES runtime inventories diverged")
+                    verify_runtime_inventory(
+                        games_tree, root_inventory,
+                        rootfs / "usr/share/kiddos-release/runtime/roms")
                     verify_storage_defaults(storage_tree)
                     verify_systemd_inventory(rootfs)
                     validate_units(rootfs)
                     build_runtime_inventory_test(rootfs, build_dir)
+                    run(["python3", SCRIPT_DIR / "tests/runtime-payload-coherence-test.py"])
                     run(["python3", SCRIPT_DIR / "tests/deferred-swap-order-test.py"])
                     run(["python3", SCRIPT_DIR / "tests/factory_audit_test.py"])
 
@@ -2383,25 +2591,35 @@ def build(output_arg: Path, *, development_intermediate: bool = False) -> None:
                         encoding="ascii",
                     )
                     accepted_dtb = build_dir / DTB_NAME
-                    shutil.copyfile(DTB, accepted_dtb)
-                    staged = (system, system_md5, kernel, kernel_md5,
-                              branding / "kiddos-boot-logo-720.bmp", accepted_dtb)
+                    derive_dtb(DTB, accepted_dtb, build_dir, logo_profile)
+                    staged = [system, system_md5, kernel, kernel_md5, accepted_dtb]
+                    if profile["uboot"] or profile["kernel"]:
+                        staged.append(branding / "kiddos-boot-logo-720.bmp")
+                    if profile["initramfs"]:
+                        staged.append(SCRIPT_DIR / "post-sysroot.sh")
                     for path in staged:
                         os.utime(path, (SOURCE_DATE_EPOCH, SOURCE_DATE_EPOCH))
-                    for source, target in (
+                    boot_files = [
                         (system, "a:SYSTEM"), (system_md5, "a:SYSTEM.MD5"),
                         (kernel, "a:KERNEL"), (kernel_md5, "a:KERNEL.md5"),
-                        (branding / "kiddos-boot-logo-720.bmp", "a:logo.bmp"),
                         (accepted_dtb, f"a:{DTB_NAME}"),
-                    ):
+                    ]
+                    if profile["uboot"]:
+                        boot_files.append((branding / "kiddos-boot-logo-720.bmp", "a:logo.bmp"))
+                    if profile["kernel"]:
+                        boot_files.append((branding / "kiddos-boot-logo-720.bmp", "a:logo_kernel.bmp"))
+                    if profile["initramfs"]:
+                        boot_files.append((SCRIPT_DIR / "post-sysroot.sh", "a:post-sysroot.sh"))
+                    for source, target in boot_files:
                         mtools_run(["mcopy", "-o", source, target], mtools_config,
                                    {"a": (image, SYSTEM_OFFSET)})
                     selected_config = f"extlinux/{DTB_NAME}.conf"
                     config_source = build_dir / "selected-boot-config.stock"
-                    config_target = build_dir / "selected-boot-config.nosplash"
+                    config_target = build_dir / "selected-boot-config.splash"
                     mtools_run(["mcopy", f"a:{selected_config}", config_source],
                                mtools_config, {"a": (image, SYSTEM_OFFSET)})
-                    config_target.write_bytes(with_nosplash(config_source.read_bytes()))
+                    config_target.write_bytes(with_loglevel(
+                        config_source.read_bytes(), nosplash=not profile["initramfs"]))
                     mtools_run(["mcopy", "-o", config_target, f"a:{selected_config}"],
                                mtools_config, {"a": (image, SYSTEM_OFFSET)})
                     run([
@@ -2426,7 +2644,7 @@ def build(output_arg: Path, *, development_intermediate: bool = False) -> None:
                     if sha256(boot_raw) != sha256(build_dir / "RETROPIXEL.final.fat"):
                         raise ValueError("final boot FAT read-back checksum changed")
                     boot_hashes = check_boot_config(
-                        image, STOCK, build_dir, mtools_config, branding
+                        image, STOCK, build_dir, mtools_config, branding, logo_profile
                     )
                     if boot_hashes["kernel"] != sha256(kernel):
                         raise ValueError("repacked kernel differs after FAT32 installation")
@@ -2478,7 +2696,7 @@ def build(output_arg: Path, *, development_intermediate: bool = False) -> None:
                         f"Host provisioning: STORAGE stays at {P2_SIZE} sectors; GAMES starts at sector {P3_START} and may grow to fill actual card capacity.",
                         f"Capacity range: {MIN_CARD_BYTES} bytes minimum through {0xFFFFFFFF * SECTOR} bytes MBR limit.",
                         "Kernel: KERNEL is byte-for-byte identical to the pinned stock file; initramfs is untouched.",
-                        "Boot configuration, nosplash selection, bootloader pre-partition bytes, and accepted DTB validated.",
+                        "Boot configuration, initramfs splash handoff, bootloader pre-partition bytes, and accepted DTB validated.",
                         "EXT4: feature set exactly matches the stock filesystem's supported baseline; orphan_file is excluded and fsck remains enabled.",
                         "SYSTEM and STORAGE contents are validated in the raw image; GAMES runtime is recoverable from immutable SYSTEM and the separate validation template has no entertainment content.",
                         "Host-provisioned startup: no on-device expansion helper, dependencies or startup gates.",
@@ -2508,6 +2726,7 @@ def build(output_arg: Path, *, development_intermediate: bool = False) -> None:
                         "image": sha256(image), "compressed": "",
                         "kernel": boot_hashes["kernel"],
                         "system": boot_hashes["system"],
+                        "boot_dtb": boot_hashes["boot_dtb"],
                         "storage": p2_hash,
                         "dtb": EXPECTED["dtb"], "aircrack": EXPECTED["aircrack"],
                         "ui": EXPECTED["ui"], "hardware": EXPECTED["hardware"],
@@ -2548,6 +2767,7 @@ def build(output_arg: Path, *, development_intermediate: bool = False) -> None:
                     write_manifest(out, image, compressed_image, games_template,
                                    hashes, inventory, scratch,
                                    development_intermediate=development_intermediate,
+                                   logo_profile=logo_profile,
                                    source_tree_hash=source_tree_hash,
                                    source_snapshot_hash=source_snapshot_hash)
                     checksum = out / "SHA256SUMS"
@@ -2594,12 +2814,15 @@ def main() -> int:
                         help="build a separate content-free development image from the current worktree")
     parser.add_argument("--ui-binary", type=Path,
                         help="AArch64 KiddOS UI executable input for this build")
+    parser.add_argument("--logo-profile", choices=tuple(LOGO_PROFILES), default="both",
+                        help="boot logo stages to retain; the default preserves all stages")
     args = parser.parse_args()
     global UI
     if args.ui_binary is not None:
         UI = args.ui_binary.resolve()
     try:
-        build(args.output, development_intermediate=args.development_intermediate)
+        build(args.output, development_intermediate=args.development_intermediate,
+              logo_profile=args.logo_profile)
         return 0
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"factory image build failed: {error}", file=sys.stderr)

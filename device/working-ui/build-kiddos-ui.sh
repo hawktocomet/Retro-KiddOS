@@ -4,7 +4,7 @@
 
 build_kiddos() {
     local SCRIPT_DIR PROJECT_ROOT WORKSPACE
-    local BUILD SDL CONFIG SYS OUT GENERATED
+    local BUILD SDL CONFIG SYS OUT
     local BEZEL_MANIFEST BEZEL_GENERATOR
     local -a SOURCES
     local STAMP TMP NEXT BACKUP
@@ -43,6 +43,7 @@ build_kiddos() {
         "$SCRIPT_DIR/screens/ParentScreen.cpp"
         "$SCRIPT_DIR/screens/WifiScreen.cpp"
         "$SCRIPT_DIR/services/GameCatalog.cpp"
+        "$SCRIPT_DIR/services/CatalogLoader.cpp"
         "$SCRIPT_DIR/services/LibraryData.cpp"
         "$SCRIPT_DIR/services/MovieCatalog.cpp"
         "$SCRIPT_DIR/services/TVShowCatalog.cpp"
@@ -70,7 +71,6 @@ build_kiddos() {
         "$SCRIPT_DIR/services/PowerService.cpp"
     )
     BUILD="$WORKSPACE/build/arm64"
-    GENERATED="$BUILD/generated"
     SDL="$WORKSPACE/build/deps/SDL2-2.30.3"
     CONFIG="$BUILD/sdl2-config/include-config-release/SDL2"
     SYS="$WORKSPACE/build/device-sysroot/usr/lib"
@@ -102,7 +102,7 @@ build_kiddos() {
         return 1
     fi
 
-    if ! mkdir -p "$BUILD" "$GENERATED"; then
+    if ! mkdir -p "$BUILD"; then
         echo "ERROR: Cannot create build directory."
         return 1
     fi
@@ -119,7 +119,6 @@ build_kiddos() {
         -DKIDDOS_VERSION=\"0.1.0\" \
         -I"$SDL/include" \
         -I"$CONFIG" \
-        -I"$GENERATED" \
         -I/usr/include/SDL2 \
         "${SOURCES[@]}" \
         -L"$SYS" \

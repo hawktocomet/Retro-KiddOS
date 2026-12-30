@@ -4,6 +4,7 @@
 #pragma once
 
 #include "../models/Models.hpp"
+#include "../services/WifiOnDemandFlow.hpp"
 #include "../services/WifiService.hpp"
 
 #include <cstdint>
@@ -34,7 +35,21 @@ struct WifiState {
     std::string macAddress;
     bool powered = false;
     bool powerKnown = false;
+    bool statusProbeLogged = false;
+    KiddosServices::WifiReading lastReading;
     bool commandError = false;
+    KiddosServices::WifiPagePhase pagePhase =
+        KiddosServices::WifiPagePhase::Uninitialized;
+    KiddosServices::WifiOperation serviceStartup;
+    KiddosServices::WifiOperation powerChange;
+    bool pendingPowerRequest = false;
+    bool pendingPowerEnabled = false;
+    bool powerCommandIssued = false;
+    bool powerVerificationPending = false;
+    std::uint32_t serviceStatusDeadline = 0;
+    std::uint32_t nextServiceStatusPoll = 0;
+    std::uint32_t powerVerificationDeadline = 0;
+    std::uint32_t nextPowerStatusPoll = 0;
     KiddosServices::WifiConnection connection;
 };
 

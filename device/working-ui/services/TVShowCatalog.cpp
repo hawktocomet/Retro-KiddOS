@@ -25,6 +25,10 @@ bool loadTVShows() {
         std::fprintf(stderr, "KiddOS: unable to load configured TV seasons\n");
         return false;
     }
+    return loadTVShows(items);
+}
+
+bool loadTVShows(const std::vector<KiddosLibrary::Item>& items) {
     std::vector<TVShow> next;
     next.reserve(items.size());
     for (const auto& item : items) {

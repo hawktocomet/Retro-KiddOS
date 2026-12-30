@@ -1,51 +1,107 @@
-# KiddOS compact expandable factory image
+# KiddOS appliance boot architecture
 
-Factory output contains the validated KiddOS payload from main `e6331384cd854bb4aff32da4c53098c76fc8af05` in a raw image that ends at the initial STORAGE partition. No physical SD capacity is embedded in the image. The host build retains the accepted stock U-Boot, KERNEL, initramfs, device tree, platform libraries, RetroArch and emulator support; it does not rebuild those binaries.
+KiddOS is a dedicated gaming and media appliance built on the pinned vendor
+platform. The image builder keeps the accepted U-Boot, kernel, initramfs,
+device tree, system libraries, emulator and media binaries. Pass 8 changes
+systemd configuration and the KiddOS UI service request path; it does not
+replace the kernel or bootloader.
 
 ## Startup sequence
 
 ```text
-Boot ROM and retained U-Boot
-  → retained Linux 4.4.189 kernel, initramfs and accepted Linux DTB
-  → RETROPIXEL and compact STORAGE mount
-  → first boot only: expand STORAGE, create and verify GAMES, reboot once
-  → later boot: mount capacity-sized GAMES at /storage/roms
-  → systemd machine identity and essential platform initialization
-  → checksum-verified runtime recovery from immutable SYSTEM to GAMES
-  → KiddOS hardware service
-  → KiddOS Home
+Retained U-Boot and native KiddOS boot logo
+  → retained kernel, initramfs and accepted DTB with loglevel=4 / nosplash
+  → STORAGE mount
+  → GAMES mount after STORAGE, as part of local-fs.target
+  → runtime integrity starts with STORAGE and GAMES ready, parallel to other local mounts
+  → udev completes, then KiddOS hardware service applies hardware policy
+  → KiddOS UI starts after the verified runtime, hardware and mount gates
+  → catalog batch and SDL setup overlap before a real interactive Home frame
 ```
 
-`storage.mount` mounts the established STORAGE UUID during local-filesystem setup. `kiddos-firstboot-resize.service` runs after local mounts and before KiddOS startup and the GAMES mount. The persistent resize marker gates KiddOS writers and launchers while provisioning runs; a volatile per-boot gate keeps the current boot held if the requested reboot fails. The service only runs while the marker exists. It verifies RETROPIXEL/STORAGE geometry and UUIDs, STORAGE EXT4 identity, 512-byte sectors and supported card bounds before changing partitions. STORAGE grows to its established 2,064,385-sector partition size. GAMES starts at sector 6,324,224 and consumes the remaining card sectors. The service preserves a small recovery-state file, resumes if STORAGE growth or GAMES creation was interrupted, and formats only a blank GAMES partition with the expected geometry. It will not reformat a valid GAMES filesystem. After verifying GAMES, it removes the resize marker and state, syncs and requests the one-time reboot. Later boots skip the service.
+The partitions are prepared by the host image workflow. Pass 8 does not run
+an on-device partition resize, format media, or change the existing three
+partition layout. `storage.mount` uses the established STORAGE UUID.
+`storage-roms.mount` uses the GAMES label, depends on STORAGE, and no longer
+waits for `local-fs.target` before mounting. Both mounts remain members of
+`local-fs.target`.
 
-Every service that can write to STORAGE is gated by both the persistent first-boot marker and the volatile in-progress marker. This includes `kiddos-journal-storage.service`, which runs from `sysinit.target` before journal flush on normal boots. During the provisioning boot, journald stays on volatile storage and cannot hold `/storage` busy while the partition helper performs its checked offline EXT4 resize. Persistent journal storage is enabled on the reboot after expansion.
+Runtime integrity is mandatory. `RequiresMountsFor=/storage/roms` supplies
+the exact persistent mount dependencies; the service is wanted by
+`sysinit.target` and remains `Before=basic.target`. This lets verification
+run as soon as its own data is mounted while independent local filesystem
+work continues. Hardware still requires completed udev triggers and runtime
+integrity. Home still requires the hardware service and GAMES mount. The
+existing deferred swap dependency remains after Home; the Pass 3 regression
+test continues to reject an edge back to early `swap.target`.
 
-The supported MBR capacity is 4,311,744,512 bytes through 0xFFFFFFFF 512-byte sectors; capacities below that limit are rejected before unmounting STORAGE. An 8 GB or larger SD card is the practical choice. Partition starts and filesystem identifiers remain part of the KiddOS storage contract; only the card-dependent GAMES length varies.
+Startup catalog setup discovers Games, Movies, Music and TV Shows in one
+shared pass. Parent Center and Home use the resolved catalog snapshot while
+SDL initialization runs in parallel. Home continues to wait for actual
+catalog data and artwork before its first interactive frame.
 
-The retained KERNEL and U-Boot are byte-for-byte pinned. No initramfs bytes or metadata are repacked. The selected extlinux APPEND line adds the initramfs-supported `nosplash` argument; the custom U-Boot FAT logo remains in place and the stock secondary splash renderer is skipped.
+## Wireless
 
-## Filesystem contract
+Wi-Fi defaults to disabled. Ordinary KiddOS startup no longer requires or
+follows `multi-user.target`; ConnMan, firewall, policy, SSH and wireless
+health checks remain dormant until the Wi-Fi page opens in Parent Center.
+The UI starts the firewall first, then the network services. The policy
+preserves the saved preference, waits for ConnMan's Wi-Fi technology, and
+confirms the requested radio state before the UI lists or scans networks.
+While Wi-Fi is off, the UI lists saved networks without requesting a scan.
+SSH still requires the vendor authorization conditions. A marker on
+RETROPIXEL is the only boot-time network recovery request. Successful
+recovery records its request ID, removes the consumed marker, and returns
+RETROPIXEL to read-only.
 
-- **RETROPIXEL (FAT32):** retained bootloader files, boot configuration, byte-identical stock KERNEL and accepted device trees, `SYSTEM`, generated boot logo, and a `KIDDOS-DIAGNOSTICS` fallback directory for systemd-time STORAGE failures.
-- **STORAGE (EXT4):** begins as 512 MiB and expands to the existing 2,064,385-sector geometry. The compact partition has enough room for the preserved Factory defaults, empty KiddOS catalogs, fonts, logs, runtime-overlay work directories, a generated-on-device identity layout, the disabled Wi-Fi preference, and the first-boot marker/recovery state. It contains no cloned credentials or host keys. The empty `roms` directory is the GAMES mount point.
-- **GAMES (exFAT):** created at first boot with label `GAMES` by the legacy `mkfs.exfat` utility inherited from stock firmware (`-n GAMES -s 256`, or 128 KiB clusters). It spans from sector 6,324,224 to the actual card end. The raw image does not contain this partition. The firmware formatter assigns its volume serial; systemd mounts by label and does not require the host template's deterministic volume GUID. The immutable SYSTEM runtime inventory repairs `.kiddos` executables, cores, cheat data and UI assets after GAMES mounts. tmpfiles recreates empty game and media categories. No personal media, saves, settings or artwork are included.
+Factory STORAGE selects the alternative Aircrack RTL8188EU module. Pass 8
+retains its overlay selector, health monitor and fallback because Green's
+loaded module and stock driver reliability were not observable during this
+pass. See [WIRELESS-ARCHITECTURE.md](../../docs/WIRELESS-ARCHITECTURE.md)
+for details and the required Green validation.
 
-The standalone 128 MiB `GAMES.template.exfat` is for filesystem inventory and exFAT validation only. It is not included in the raw image and is not a flash source.
+## Display and branding
 
-## Diagnostics and recovery
+The pinned kernel and initramfs are unchanged. The initramfs contains the
+vendor `splash-640.png`; Pass 6 keeps the U-Boot KiddOS logo only, derives a
+DTB without `logo,kernel`, and uses Extlinux `nosplash` while retaining
+`loglevel=4`. SDL does not decode a duplicate splash on the Home path. The
+shutdown oneshot writes the native KiddOS logo through the framebuffer after
+Home stops and does not take DRM ownership.
 
-The early diagnostic service starts from `sysinit.target`, independently of KiddOS Home. It records the boot ID, kernel ring buffer, initramfs log, mount status, systemd failed units and pending jobs, essential service results, hardware readiness, recent journal output, and wireless state. KiddOS processes write directly to journald; diagnostic snapshots include their exit codes and captured output. Journal and diagnostic files are bounded and credential-filtered. Writes are best effort and do not gate the Home executable after first-boot expansion completes.
+Pass 6 physical validation reported no Retro Pixel Pocket logo, correct
+KiddOS shutdown branding, a black interval of about 5–6 seconds and a brief
+KiddOS logo before Home. Pass 8 preserves those boot payloads and shutdown
+branding. It does not change splash durations or display ownership.
 
-After first-boot expansion, logs live under `/storage/.kiddos-diagnostics` and the journal under `/storage/.cache/log/journal`. During that one provisioning boot, persistent journal setup is skipped so STORAGE can be safely unmounted for the offline filesystem check and resize. If systemd starts without usable STORAGE, the diagnostic service uses `RETROPIXEL:/KIDDOS-DIAGNOSTICS/` as a best-effort fallback. The stock initramfs remains unchanged and does not persist a FAT diagnostic before systemd. If boot stops before the systemd diagnostic service starts, evidence is limited to visible output and the volatile kernel buffer.
+## Data, integrity and diagnostics
 
-The runtime integrity service keeps the immutable factory inventory and recovery payload in `SYSTEM` as its baseline. A private, root-owned update manifest on STORAGE may authorize a complete generation staged under `.kiddos-runtime-updates` on GAMES. Entries may replace factory-inventoried runtime files or add UI assets in `.kiddos-ui-assets`; paths, generation IDs, permissions and hashes are validated before use. Other content paths cannot be authorized through this mechanism.
+- **RETROPIXEL:** bootloader data, Extlinux, byte-identical pinned KERNEL,
+  accepted DTB, SYSTEM, KiddOS boot logo and the FAT diagnostics directory.
+- **STORAGE:** persistent saves, settings, ConnMan profiles, machine
+  identity, Wi-Fi preference, logs, recovery records and the GAMES mount
+  point. Pass 8 does not write or reformat the user's STORAGE volume.
+- **GAMES:** media, games, runtime executables and generated UI assets.
+  Runtime repair copies only checksum-verified factory files or authorized
+  update generations from immutable SYSTEM.
 
-Development deployment stages every payload first, verifies it, renames the finished generation into place, then atomically promotes the manifest on STORAGE. The boot verifier validates the whole generation before applying any override. Corrupt or incomplete update data is ignored and the immutable factory payload repairs the baseline. Each live-file repair uses a same-directory temporary file, flush, checksum verification and atomic rename. Home remains ordered after integrity verification. The activation command retains the prior manifest (or records the initial absent state) for rollback.
+The runtime inventory keeps same-size tampering detection, safe path checks,
+atomic repairs, authorized updates and rollback. Pass 8 changes only when
+verification starts; it does not reduce the verification set or trust model.
+Persistent diagnostics and bounded journal snapshots remain enabled. The
+expensive journal, mount, unit and hardware snapshot begins at 60 seconds,
+outside the Home critical path. The explicit network recovery marker remains
+available when SSH cannot be reached.
 
-For offline Arch retrieval, see [`retrieve-boot-diagnostics.sh`](retrieve-boot-diagnostics.sh). It is read-only and does not mount, repair or write to the card.
+The non-destructive update ZIP contains file payloads only. It has no raw
+image, partition table, STORAGE, GAMES media, saves or settings. Kernel and
+bootloader payloads are retained byte-for-byte.
 
-## Factory defaults and acceptance
+## Physical acceptance
 
-Wi-Fi is off by default. No network credential is included. The accepted Aircrack driver is selected from its already-present module overlay after first boot; no bootstrap reboot is required. The machine ID, SSH host keys and hostname are generated on the handheld and persist on STORAGE.
-
-Host validation covers the compact raw image, its FAT32/EXT4 filesystems, the separate exFAT validation template, systemd ordering, first-boot capacity simulations, checksums and a full compressed-image round trip. It does not establish physical bootability. Flashing, first boot, normal shutdown, cold boot and media playback remain hardware acceptance checks. The current image has not been flashed or booted on Green.
+Pass 8 has not been installed on Green. SSH to Green was reachable but
+authentication was denied. The new unit graph and UI service-start code can
+be checked offline, but actual startup timing, five cold boots, Wi-Fi and
+SSH behavior, shutdown/power-on, all media categories, games, controller
+operation, save/resume behavior and visual branding still require physical
+Green validation. Blue and Purple are not part of this work.

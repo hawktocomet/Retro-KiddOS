@@ -186,7 +186,7 @@ class FirstBootResizeTests(unittest.TestCase):
                 sim.invoke()
             self.assertFalse(any(command[0] == "umount" for command in sim.commands))
 
-    def test_service_orders_resize_before_games_mount_and_kiddos(self):
+    def test_host_provisioned_boot_removes_resize_ordering_edges(self):
         service = (Path(__file__).parents[1] /
                    "system/kiddos-firstboot-resize.service").read_text()
         storage = (Path(__file__).parents[1] / "system/storage.mount").read_text()
@@ -197,8 +197,13 @@ class FirstBootResizeTests(unittest.TestCase):
         self.assertIn("Before=storage-roms.mount kiddos.target", service)
         self.assertIn(f"What=/dev/disk/by-uuid/{RESIZE.STORAGE_UUID}", storage)
         self.assertIn("Where=/storage", storage)
-        self.assertIn("After=local-fs.target storage.mount kiddos-firstboot-resize.service", mount)
-        self.assertIn("Requires=kiddos-firstboot-resize.service", target)
+        self.assertIn("After=storage.mount", mount)
+        self.assertNotIn("After=local-fs.target", mount)
+        self.assertIn("WantedBy=local-fs.target", mount)
+        self.assertNotIn("kiddos-firstboot-resize", mount)
+        self.assertNotIn("please_resize_me", mount)
+        self.assertNotIn("kiddos-firstboot-resize", target)
+        self.assertNotIn("please_resize_me", target)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,8 @@
 [Unit]
 Description=Verify and repair mandatory KiddOS runtime files
+DefaultDependencies=no
 RequiresMountsFor=/storage/roms
-After=local-fs.target storage.mount
+Before=basic.target
 
 [Service]
 Type=oneshot
@@ -10,4 +11,4 @@ TimeoutStartSec=120s
 RemainAfterExit=yes
 
 [Install]
-WantedBy=kiddos.target
+WantedBy=sysinit.target

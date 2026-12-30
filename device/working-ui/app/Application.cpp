@@ -22,11 +22,15 @@
 #include <array>
 #include <chrono>
 #include <cstdio>
+#include <future>
+#include <string>
+#include <time.h>
 
 #include "../ui/UI.hpp"
 #include "../security/PinWorkflow.hpp"
 #include "../security/pin_store.h"
 #include "../services/GameCatalog.hpp"
+#include "../services/CatalogLoader.hpp"
 #include "../services/GameLauncher.hpp"
 #include "../services/MovieCatalog.hpp"
 #include "../services/TVShowCatalog.hpp"
@@ -35,8 +39,26 @@
 #include "../services/MusicWorkflow.hpp"
 #include "../services/PowerService.hpp"
 #include "../services/LibraryData.hpp"
+#include "../services/WifiService.hpp"
 #include <filesystem>
 #include <vector>
+
+namespace {
+
+long long bootMonotonicMilliseconds() {
+    timespec now{};
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return -1;
+    return static_cast<long long>(now.tv_sec) * 1000LL +
+        static_cast<long long>(now.tv_nsec / 1000000L);
+}
+
+void logBootTiming(const char* phase) {
+    std::fprintf(stderr,
+        "KiddOS: boot-timing phase=%s monotonic_ms=%lld\n",
+        phase, bootMonotonicMilliseconds());
+}
+
+} // namespace
 
 Application::Application()
     : pinWorkflow_(std::make_unique<KiddosPin::PinWorkflow>(
@@ -48,6 +70,7 @@ Application::~Application() = default;
 
 int Application::run() {
     using namespace KiddosNavigation;
+    logBootTiming("application-entry");
 
     KiddosUI::LibraryGrid& gameGrid = library_.grid();
     KiddosUI::LibraryGrid& homeGrid = homeGrid_;
@@ -101,11 +124,6 @@ int Application::run() {
     KiddosControl::HardwareControlChannel hardwareControls;
     if (!hardwareControls.open())
         std::fprintf(stderr, "KiddOS: hardware control events unavailable.\n");
-    if (!parentCenter.initialize())
-        std::fprintf(stderr, "KiddOS: native Parent Center slots unavailable or invalid.\n");
-    musicPlaybackController.setLegacyPlaybackDefaults(
-        parentCenter.musicShuffle());
-
     if (!KiddosPin::initializePinStore("/storage/.config/kiddos")) {
         std::fprintf(stderr,
                      "KiddOS: PIN store initialization failed; refusing to start.\n");
@@ -115,34 +133,50 @@ int Application::run() {
     // Catalogs outlive the SDL renderer; do not rescan the SD card on every
     // return from a full-screen player. The refresh controller below still
     // reloads all categories when the slot or experience config changes.
-    {
-        if (!KiddosServices::loadGameSlots()) {
-            std::fprintf(stderr,
-                         "KiddOS: game catalog load failed; refusing to open carousel.\n");
-            return 1;
-        }
-        syncGameGrid();
-        if (!KiddosServices::loadMusic()) {
-            std::fprintf(stderr, "KiddOS: music catalog unavailable; continuing without music.\\n");
-        }
-        if (!KiddosServices::loadMovies()) {
-            std::fprintf(stderr,
-                         "KiddOS: movie catalog unavailable; continuing without movies.\n");
-        }
-        if (!KiddosServices::loadTVShows()) {
-            std::fprintf(stderr,
-                         "KiddOS: TV catalog unavailable; continuing without TV shows.\\n");
-        }
-        syncMediaSelections();
-    }
     KiddosApp::CatalogRefreshController catalogRefreshController;
     auto homeReturnStarted = std::chrono::steady_clock::time_point{};
+    bool firstInteractiveHomeFrame = true;
     while (running && !KiddosApp::terminationRequested) {
         UI ui;
-        if (!openUI(ui, false)) return 1;
+        const bool initialUI = firstInteractiveHomeFrame;
+        if (initialUI) {
+            logBootTiming("catalog-work-start");
+            auto catalogScan = std::async(std::launch::async, [&parentCenter] {
+                logBootTiming("catalog-batch-start");
+                if (parentCenter.initialize())
+                    logBootTiming("catalog-batch-complete");
+                else
+                    std::fprintf(stderr,
+                        "KiddOS: native Parent Center slots unavailable or invalid.\n");
+                logBootTiming("catalog-publish-start");
+                const bool loaded = parentCenter.ready()
+                    ? KiddosServices::loadAllCatalogs(
+                        parentCenter.initialCatalogs())
+                    : KiddosServices::loadAllCatalogs();
+                logBootTiming("catalog-work-complete");
+                return loaded;
+            });
+            logBootTiming("ui-initialization-start");
+            if (!openUI(ui, false, initialUI)) return 1;
+            logBootTiming("ui-initialization-complete");
+            if (!catalogScan.get()) {
+                std::fprintf(stderr,
+                    "KiddOS: game catalog load failed; refusing to open carousel.\n");
+                closeUI(ui);
+                return 1;
+            }
+            musicPlaybackController.setLegacyPlaybackDefaults(
+                parentCenter.musicShuffle());
+            syncGameGrid();
+            syncMediaSelections();
+        } else if (!openUI(ui, false)) {
+            return 1;
+        }
         ui.mediaBrowser = &mediaBrowser_;
-        refreshGameArtwork(ui);
-        refreshMediaArtwork(ui);
+        // Home needs one image per category; build gallery textures on entry.
+        if (initialUI) logBootTiming("home-artwork-start");
+        refreshHomeArtwork(ui);
+        if (initialUI) logBootTiming("home-artwork-complete");
         updateSelectedGameText(ui, selected);
 
         // Restore Now Playing resources after UI recreation.
@@ -272,6 +306,13 @@ int Application::run() {
                         parentLastActivity = SDL_GetTicks();
                     const KiddosInput::Action inputAction =
                         KiddosInput::fromJoystickButton(event.jbutton.button);
+                    if (screen == WifiSettings) {
+                        KiddosServices::recordWifiDiagnostic(
+                            "controller-raw event=joystick-button-down button=" +
+                            std::to_string(event.jbutton.button) +
+                            " mapped-action=" +
+                            std::to_string(static_cast<int>(inputAction)));
+                    }
                     switch (navigationController.handleAction(inputAction)) {
                         case KiddosApp::NavigationCommand::LaunchGame:
                             launch = true;
@@ -378,6 +419,7 @@ int Application::run() {
             if (running && !launch && !launchMovie && !launchTVShow) {
                 updateBattery(ui);
                 pollWifiConnection(ui);
+                pollWifiServices(ui);
                 if (ui.wifi.needsPassword) {
                     ui.wifi.needsPassword = false;
                     if (screen == WifiSettings) {
@@ -412,6 +454,10 @@ int Application::run() {
                     musicPlaybackController.shuffleEnabled();
                 if (screen == Home) {
                     drawHome(ui, homeSelected);
+                    if (firstInteractiveHomeFrame) {
+                        logBootTiming("first-interactive-home-frame");
+                        firstInteractiveHomeFrame = false;
+                    }
                     if (homeReturnStarted != std::chrono::steady_clock::time_point{}) {
                         const auto elapsed = std::chrono::duration_cast<
                             std::chrono::milliseconds>(
@@ -484,6 +530,7 @@ int Application::run() {
         }
 
         cancelWifiConnection(ui);
+        cancelWifiServices(ui);
         std::fill(ui.wifi.password.begin(), ui.wifi.password.end(), '\0');
 
         if (!running || KiddosApp::terminationRequested) {

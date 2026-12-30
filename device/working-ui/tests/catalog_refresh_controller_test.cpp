@@ -13,10 +13,7 @@
 
 namespace {
 bool catalogsLoad = true;
-int gameLoads = 0;
-int movieLoads = 0;
-int musicLoads = 0;
-int tvLoads = 0;
+int catalogLoads = 0;
 
 void writeFile(const std::string& path, const std::string& contents) {
     std::ofstream file(path);
@@ -34,10 +31,7 @@ void replaceFile(const std::string& path, const std::string& contents) {
 }
 
 namespace KiddosServices {
-bool loadGameSlots() { ++gameLoads; return catalogsLoad; }
-bool loadMovies() { ++movieLoads; return catalogsLoad; }
-bool loadMusic() { ++musicLoads; return catalogsLoad; }
-bool loadTVShows() { ++tvLoads; return catalogsLoad; }
+bool loadAllCatalogs() { ++catalogLoads; return catalogsLoad; }
 }
 
 int main() {
@@ -68,52 +62,44 @@ int main() {
 
         check(!controller.poll(1099), "does not poll before one-second interval");
         check(!controller.poll(1100), "unchanged file does not reload");
-        check(gameLoads == 0 && movieLoads == 0 &&
-              musicLoads == 0 && tvLoads == 0,
-              "unchanged file does not load catalogs");
+        check(catalogLoads == 0, "unchanged file does not load catalogs");
 
         replaceFile(path, "updated");
         check(controller.poll(2100), "atomic replacement triggers reload");
-        check(gameLoads == 1 && movieLoads == 1 &&
-              musicLoads == 1 && tvLoads == 1,
-              "successful refresh loads all four catalogs");
+        check(catalogLoads == 1,
+              "successful refresh runs one shared catalog load");
 
         replaceFile(path, "failed update");
         catalogsLoad = false;
         check(!controller.poll(3100), "failed catalog load is reported as no refresh");
-        check(gameLoads == 2 && movieLoads == 1 &&
-              musicLoads == 1 && tvLoads == 1,
-              "catalog loading preserves short-circuit order");
+        check(catalogLoads == 2,
+              "failed shared catalog load is attempted once");
 
         catalogsLoad = true;
         check(controller.poll(4100), "failed refresh is retried successfully");
-        check(gameLoads == 3 && movieLoads == 2 &&
-              musicLoads == 2 && tvLoads == 2,
-              "retry reloads all four catalogs");
+        check(catalogLoads == 3,
+              "retry reruns the shared catalog pass once");
 
         check(!controller.poll(5100), "successful retry records the new file version");
 
         replaceFile(experiencePath, "choose mode update");
         check(controller.poll(6100),
               "experience mode replacement triggers catalog reload");
-        check(gameLoads == 4 && movieLoads == 3 &&
-              musicLoads == 3 && tvLoads == 3,
-              "experience refresh reloads every category catalog");
+        check(catalogLoads == 4,
+              "experience refresh reruns one shared catalog pass");
         check(!controller.poll(7100),
               "experience refresh records the new file version");
 
         // SDL is torn down during media playback. Its tick counter may reset.
         controller.resume(10);
         check(!controller.poll(1010), "return from media does not reload unchanged catalogs");
-        check(gameLoads == 4 && movieLoads == 3 &&
-              musicLoads == 3 && tvLoads == 3,
+        check(catalogLoads == 4,
               "return from media retains the catalog snapshot");
         replaceFile(path, "changed during playback");
         controller.resume(0);
         check(controller.poll(1000), "changes during media playback are not lost");
-        check(gameLoads == 5 && movieLoads == 4 &&
-              musicLoads == 4 && tvLoads == 4,
-              "return refresh still loads all categories after a real change");
+        check(catalogLoads == 5,
+              "return refresh shares one load across all categories");
     }
 
     {

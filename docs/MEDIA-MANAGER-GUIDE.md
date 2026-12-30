@@ -27,7 +27,7 @@ losing saves, watch progress, or settings.
 
 ## Step 2: Send to Handheld (Load Any SD Card)
 
-1. Insert any KiddOS SD card (`GAMES` partition) into your computer and click **Scan for SD Card**.
+1. Insert a KiddOS SD card with the expected RETROPIXEL, STORAGE, and GAMES layout, then click **Scan for SD Card**. Linux ignores loop-backed image templates; cards with duplicate GAMES labels are withheld as ambiguous.
 2. Click items in **Games** (with optional **System** filter), **Movies**, **TV Shows**, or **Music** to select or unselect them.
 3. Optionally check **Clear old media first** when rotating a spare SD card (this removes old media while keeping `.kiddos` system files and `STORAGE` saves/settings intact).
 4. Click **Send Selected to SD Card**.

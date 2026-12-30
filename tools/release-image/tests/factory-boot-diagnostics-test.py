@@ -65,16 +65,19 @@ def test_runtime() -> None:
         DIAG.MONITOR_WINDOW = 35 * 60
         require(DIAG.begin() == 0, "early boot diagnostic initializer returned failure")
         early = (log_dir / "factory-boot.log").read_text()
-        require("early-kernel-probe-failure" in early and
-                "early-initramfs-mount-event" in early and
-                "early-systemd-journal=kiddos-ui error password=[REDACTED]" in early,
-                "earliest userspace diagnostics omitted kernel, initramfs, or journal evidence")
+        require("early-kernel-probe-failure" not in early and
+                "early-initramfs-mount-event" not in early,
+                "expensive snapshot work ran in the early boot initializer")
         require(DIAG.snapshot() == 0, "systemd snapshot returned failure")
         text = "\n".join(path.read_text() for path in log_dir.glob("factory-boot.log*"))
         require("synthetic.service" in text and "job=kiddos-home.service" in text,
                 "failed units or pending jobs were not retained")
         require("games=unmounted" in text and "drm=card0" in text,
                 "mount or hardware readiness was not retained")
+        require("early-kernel-probe-failure" in text and
+                "early-initramfs-mount-event" in text and
+                "journal-tail=kiddos-ui error password=[REDACTED]" in text,
+                "deferred diagnostics omitted kernel, initramfs, or journal evidence")
         require("kiddos-ui error password=[REDACTED]" in text and "password=hidden" not in text,
                 "journal text was not credential-filtered")
 
@@ -141,9 +144,9 @@ def test_units() -> None:
             "diagnostics are gated on STORAGE or KiddOS startup")
     require("Requires=kiddos-boot-diagnostics.service" not in snapshot,
             "periodic snapshots require successful diagnostic initialization")
-    require("OnBootSec=12s" in timer and "OnUnitActiveSec=30s" in timer and
+    require("OnBootSec=60s" in timer and "OnUnitActiveSec=60s" in timer and
             "WantedBy=sysinit.target" in timer,
-            "bounded systemd monitoring is not independent of KiddOS Home")
+            "deferred systemd monitoring is not independent of KiddOS Home")
     require("ExecStart=/storage/roms/.kiddos/kiddos-ui" in home and
             "kiddos-boot-diagnostics" not in home,
             "diagnostic code can gate or replace the KiddOS executable")
@@ -158,7 +161,9 @@ def test_units() -> None:
             "diagnostics still depend on findmnt, which is absent from the shipped system")
     require('"mount status": "describe_mount("' in builder,
             "assembled diagnostics validation does not match the mount-status implementation")
-    require("After=multi-user.target kiddos-runtime-integrity.service connman.service" in recovery and
+    require("After=kiddos-runtime-integrity.service" in recovery and
+            "multi-user.target" not in recovery and "connman.service" not in recovery and
+            "ConditionPathExists=/flash/KIDDOS-DIAGNOSTICS/RESTORE-NETWORK" in recovery and
             "ExecStart=/usr/libexec/kiddos-offline-network-recovery" in recovery and
             "kiddos-offline-network-recovery.service" in builder,
             "offline recovery is not installed after network services and runtime verification")

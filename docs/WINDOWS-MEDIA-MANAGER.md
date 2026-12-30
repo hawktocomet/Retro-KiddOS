@@ -17,7 +17,13 @@ Insert a preformatted KiddOS SD card. Windows must expose the exFAT **GAMES**
 partition with a drive letter; the FAT32 **RETROPIXEL** partition must also be
 recognizable. If Windows offers to format the unreadable Linux STORAGE
 partition, **cancel**. The scan only accepts non-system USB/SD/MMC MBR disks
-with the three expected partitions and a KiddOS runtime marker on GAMES.
+with exactly three partitions in order: FAT32 RETROPIXEL, Linux-type STORAGE,
+and exFAT GAMES. STORAGE is checked by its partition type and nonzero size
+because Windows cannot read its EXT4 label. The GAMES volume must have a
+KiddOS runtime marker. Cards are hidden if more than one detected disk has a
+GAMES label, since that makes volume-label mounting ambiguous. Linux discovery
+also excludes loop devices and non-removable virtual disks, including mounted
+build image templates.
 Select the card, scan its contents, select media to add or remove, then Apply
 Changes. Finish & Eject requests native Windows hardware ejection. If Windows
 refuses, close any open card files and use the taskbar's Safely Remove Hardware;

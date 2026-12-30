@@ -6,12 +6,22 @@
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
+#include <ctime>
+#include <cstdlib>
 #include <fcntl.h>
+#include <initializer_list>
 #include <signal.h>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <poll.h>
 #include <sstream>
+#include <string>
 #include <utility>
+#include <vector>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <syslog.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <thread>
@@ -23,6 +33,294 @@
 #include <unistd.h>
 
 namespace KiddosServices {
+
+namespace {
+
+std::string safeDiagnosticText(const std::string& message) {
+    std::string result;
+    result.reserve(std::min<std::size_t>(message.size(), 480));
+    for (const unsigned char character : message) {
+        if (result.size() >= 480) break;
+        result.push_back(character < 0x20 || character == 0x7f
+            ? ' ' : static_cast<char>(character));
+    }
+    return result;
+}
+
+std::string currentBootId() {
+    std::ifstream input("/proc/sys/kernel/random/boot_id");
+    std::string value;
+    if (!(input >> value)) return "unavailable";
+    return value;
+}
+
+void appendPersistentWifiEvent(const std::string& message) {
+    const char* configuredDirectory =
+        std::getenv("KIDDOS_WIFI_DIAGNOSTICS_DIR");
+    const std::string directory = configuredDirectory && *configuredDirectory
+        ? configuredDirectory : "/storage/.kiddos-diagnostics";
+    if (mkdir(directory.c_str(), 0700) != 0 && errno != EEXIST) return;
+
+    const int directoryFd = open(directory.c_str(),
+        O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+    if (directoryFd < 0) return;
+    (void)fchmod(directoryFd, 0700);
+    const int lockFd = openat(directoryFd, ".wifi-control.lock",
+        O_WRONLY | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (lockFd < 0) {
+        close(directoryFd);
+        return;
+    }
+    if (flock(lockFd, LOCK_EX) != 0) {
+        close(lockFd);
+        close(directoryFd);
+        return;
+    }
+
+    int logFd = openat(directoryFd, "wifi-control.log",
+        O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (logFd >= 0) {
+        (void)fchmod(logFd, 0600);
+        struct stat info{};
+        if (fstat(logFd, &info) == 0 && info.st_size >= 64 * 1024) {
+            close(logFd);
+            (void)unlinkat(directoryFd, "wifi-control.log.1", 0);
+            if (renameat(directoryFd, "wifi-control.log", directoryFd,
+                         "wifi-control.log.1") == 0) {
+                (void)fsync(directoryFd);
+            }
+            logFd = openat(directoryFd, "wifi-control.log",
+                O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+            if (logFd >= 0) (void)fchmod(logFd, 0600);
+        }
+    }
+
+    if (logFd >= 0) {
+        timespec monotonic{};
+        (void)clock_gettime(CLOCK_MONOTONIC, &monotonic);
+        const auto monotonicMs =
+            static_cast<long long>(monotonic.tv_sec) * 1000LL +
+            monotonic.tv_nsec / 1000000LL;
+        const std::time_t now = std::time(nullptr);
+        std::tm utc{};
+        (void)gmtime_r(&now, &utc);
+        char timestamp[32]{};
+        (void)std::strftime(timestamp, sizeof(timestamp),
+                            "%Y-%m-%dT%H:%M:%SZ", &utc);
+        const std::string line = std::string(timestamp) +
+            " mono_ms=" + std::to_string(monotonicMs) +
+            " boot=" + currentBootId() + " " + message + "\n";
+        const char* cursor = line.data();
+        std::size_t remaining = line.size();
+        while (remaining > 0) {
+            const ssize_t written = write(logFd, cursor, remaining);
+            if (written > 0) {
+                cursor += written;
+                remaining -= static_cast<std::size_t>(written);
+                continue;
+            }
+            if (written < 0 && errno == EINTR) continue;
+            break;
+        }
+        (void)fsync(logFd);
+        close(logFd);
+    }
+    (void)flock(lockFd, LOCK_UN);
+    close(lockFd);
+    close(directoryFd);
+}
+
+std::string childExitDescription(int status) {
+    if (WIFEXITED(status))
+        return "exit=" + std::to_string(WEXITSTATUS(status));
+    if (WIFSIGNALED(status))
+        return "signal=" + std::to_string(WTERMSIG(status));
+    return "status=unavailable";
+}
+
+bool startSystemdUnitsAsync(const char* systemctl,
+                            std::initializer_list<const char*> units,
+                            pid_t& child) {
+    std::vector<char*> arguments;
+    arguments.reserve(units.size() + 3);
+    arguments.push_back(const_cast<char*>(systemctl));
+    arguments.push_back(const_cast<char*>("--quiet"));
+    arguments.push_back(const_cast<char*>("start"));
+    for (const auto* unit : units)
+        arguments.push_back(const_cast<char*>(unit));
+    arguments.push_back(nullptr);
+
+    child = fork();
+    if (child < 0) return false;
+    if (child == 0) {
+        (void)setpgid(0, 0);
+        execv(systemctl, arguments.data());
+        _exit(127);
+    }
+    (void)setpgid(child, child);
+    return true;
+}
+
+void resetOperation(WifiOperation& operation) {
+    operation.pid = -1;
+    operation.startsNetworkServices = false;
+    operation.stage = 0;
+    operation.executable.clear();
+}
+
+void stopOperation(WifiOperation& operation) {
+    if (operation.pid <= 0) return;
+    // Startup commands may have spawned systemctl children. Kill the process
+    // group so a timed out or abandoned request cannot keep running unseen.
+    (void)kill(-operation.pid, SIGKILL);
+    (void)kill(operation.pid, SIGKILL);
+    int status = 0;
+    while (waitpid(operation.pid, &status, 0) < 0 && errno == EINTR) {}
+    operation.pid = -1;
+}
+
+} // namespace
+
+void recordWifiDiagnostic(const std::string& message) {
+    const std::string safe = safeDiagnosticText(message);
+    if (safe.empty()) return;
+    openlog("kiddos-ui", LOG_PID, LOG_USER);
+    syslog(LOG_NOTICE, "wifi-control %s", safe.c_str());
+    appendPersistentWifiEvent(safe);
+}
+
+bool startWifiServicesAsync(WifiOperation& operation,
+                            std::chrono::seconds timeout) {
+    if (operation.pid > 0) {
+        recordWifiDiagnostic("service-start rejected reason=operation-busy");
+        return false;
+    }
+    const char* systemctl = std::getenv("KIDDOS_WIFI_SYSTEMCTL");
+    if (!systemctl || !*systemctl) systemctl = "/usr/bin/systemctl";
+    operation.executable = systemctl;
+    operation.startsNetworkServices = true;
+    operation.stage = 0;
+    operation.deadline = std::chrono::steady_clock::now() + timeout;
+    recordWifiDiagnostic(std::string("service-start request stage=firewall") +
+                         " executable=" + systemctl +
+                         " unit=iptables.service");
+    if (!startSystemdUnitsAsync(systemctl, {"iptables.service"},
+                                operation.pid)) {
+        recordWifiDiagnostic(std::string("service-start spawn-failed stage=firewall errno=") +
+                             std::to_string(errno));
+        resetOperation(operation);
+        return false;
+    }
+    recordWifiDiagnostic("service-start spawned stage=firewall pid=" +
+                         std::to_string(operation.pid));
+    return true;
+}
+
+bool setWifiPowerAsync(bool enabled, WifiOperation& operation,
+                       std::chrono::seconds timeout) {
+    if (operation.pid > 0) {
+        recordWifiDiagnostic("radio-command rejected reason=operation-busy");
+        return false;
+    }
+    const char* command = std::getenv("KIDDOS_WIFI_CONNMANCTL");
+    if (!command || !*command) command = "/usr/bin/connmanctl";
+    operation.executable = command;
+    operation.startsNetworkServices = false;
+    operation.stage = 0;
+    recordWifiDiagnostic(std::string("radio-command request command=") +
+        command + (enabled ? " enable wifi" : " disable wifi"));
+    const pid_t pid = fork();
+    if (pid < 0) {
+        recordWifiDiagnostic("radio-command spawn-failed errno=" +
+                             std::to_string(errno));
+        return false;
+    }
+    if (pid == 0) {
+        (void)setpgid(0, 0);
+        execl(command, command, enabled ? "enable" : "disable", "wifi",
+              static_cast<char*>(nullptr));
+        _exit(127);
+    }
+    (void)setpgid(pid, pid);
+    operation.pid = pid;
+    operation.deadline = std::chrono::steady_clock::now() + timeout;
+    recordWifiDiagnostic("radio-command spawned pid=" + std::to_string(pid));
+    return true;
+}
+
+WifiOperationResult pollWifiOperation(WifiOperation& operation) {
+    if (operation.pid <= 0) return WifiOperationResult::Idle;
+    int status = 0;
+    pid_t result = waitpid(operation.pid, &status, WNOHANG);
+    if (result == operation.pid) {
+        const bool isServiceStart = operation.startsNetworkServices;
+        const int completedStage = operation.stage;
+        const std::string command = operation.executable;
+        recordWifiDiagnostic(std::string(isServiceStart ? "systemd-start" :
+                                         "radio-command") +
+            " child-exit stage=" + std::to_string(completedStage) + " " +
+            childExitDescription(status));
+        operation.pid = -1;
+        const bool succeeded = WIFEXITED(status) && WEXITSTATUS(status) == 0;
+        if (!succeeded) {
+            resetOperation(operation);
+            return WifiOperationResult::Failed;
+        }
+        if (isServiceStart && completedStage == 0) {
+            if (std::chrono::steady_clock::now() >= operation.deadline) {
+                recordWifiDiagnostic("service-start failed stage=network reason=deadline");
+                resetOperation(operation);
+                return WifiOperationResult::Failed;
+            }
+            recordWifiDiagnostic(
+                "service-start request stage=network "
+                "units=dbus.service,network-base.service,connman.service,"
+                "kiddos-wifi-policy.service,rpp-wireless-health.timer,"
+                "kiddos-identity.service,sshd.service");
+            if (!startSystemdUnitsAsync(command.c_str(), {
+                    "dbus.service", "network-base.service", "connman.service",
+                    "kiddos-wifi-policy.service", "rpp-wireless-health.timer",
+                    "kiddos-identity.service", "sshd.service",
+                }, operation.pid)) {
+                recordWifiDiagnostic("service-start spawn-failed stage=network errno=" +
+                                     std::to_string(errno));
+                resetOperation(operation);
+                return WifiOperationResult::Failed;
+            }
+            operation.stage = 1;
+            recordWifiDiagnostic("service-start spawned stage=network pid=" +
+                                 std::to_string(operation.pid));
+            return WifiOperationResult::Running;
+        }
+        resetOperation(operation);
+        return WifiOperationResult::Succeeded;
+    }
+    if (result < 0 && errno != EINTR) {
+        recordWifiDiagnostic(std::string(operation.startsNetworkServices
+            ? "systemd-start" : "radio-command") +
+            " wait-failed errno=" + std::to_string(errno));
+        resetOperation(operation);
+        return WifiOperationResult::Failed;
+    }
+    if (std::chrono::steady_clock::now() < operation.deadline)
+        return WifiOperationResult::Running;
+    recordWifiDiagnostic(std::string(operation.startsNetworkServices
+        ? "systemd-start" : "radio-command") +
+        " timed-out stage=" + std::to_string(operation.stage));
+    stopOperation(operation);
+    resetOperation(operation);
+    return WifiOperationResult::TimedOut;
+}
+
+void cancelWifiOperation(WifiOperation& operation) {
+    if (operation.pid > 0) {
+        recordWifiDiagnostic(std::string(operation.startsNetworkServices
+            ? "systemd-start" : "radio-command") +
+            " cancelled stage=" + std::to_string(operation.stage));
+    }
+    stopOperation(operation);
+    resetOperation(operation);
+}
 
 WifiReading readWifiStatus() {
     WifiReading reading;
@@ -38,6 +336,7 @@ WifiReading readWifiStatus() {
     }
 
     if (pid == 0) {
+        (void)setpgid(0, 0);
         close(pipefd[0]);
         if (dup2(pipefd[1], STDOUT_FILENO) < 0) _exit(127);
         close(pipefd[1]);
@@ -47,25 +346,67 @@ WifiReading readWifiStatus() {
     }
 
     close(pipefd[1]);
+    (void)setpgid(pid, pid);
+    const int oldFlags = fcntl(pipefd[0], F_GETFL, 0);
+    if (oldFlags >= 0)
+        (void)fcntl(pipefd[0], F_SETFL, oldFlags | O_NONBLOCK);
     char output[4096];
     size_t used = 0;
-    while (used + 1 < sizeof(output)) {
-        ssize_t n = read(pipefd[0], output + used,
-                         sizeof(output) - used - 1);
-        if (n <= 0) break;
-        used += static_cast<size_t>(n);
+    bool finished = false;
+    const auto deadline = std::chrono::steady_clock::now() +
+        std::chrono::milliseconds(300);
+    while (!finished && used + 1 < sizeof(output)) {
+        pollfd descriptor{pipefd[0], POLLIN | POLLHUP, 0};
+        const int remaining = static_cast<int>(std::chrono::duration_cast<
+            std::chrono::milliseconds>(deadline -
+                                      std::chrono::steady_clock::now()).count());
+        if (remaining <= 0) break;
+        const int ready = poll(&descriptor, 1, std::min(remaining, 100));
+        if (ready < 0 && errno == EINTR) continue;
+        if (ready < 0) break;
+        if (ready > 0) {
+            for (;;) {
+                ssize_t n = read(pipefd[0], output + used,
+                                 sizeof(output) - used - 1);
+                if (n > 0) {
+                    used += static_cast<size_t>(n);
+                    if (used + 1 >= sizeof(output)) finished = true;
+                } else if (n == 0) {
+                    finished = true;
+                    break;
+                } else if (errno == EINTR) {
+                    continue;
+                } else {
+                    if (errno != EAGAIN && errno != EWOULDBLOCK)
+                        finished = true;
+                    break;
+                }
+            }
+        }
     }
     close(pipefd[0]);
     output[used] = '\0';
 
     int status = 0;
-    if (waitpid(pid, &status, 0) < 0 ||
-        !WIFEXITED(status) || WEXITSTATUS(status) != 0)
+    if (!finished) {
+        reading.commandTimedOut = true;
+        (void)kill(-pid, SIGKILL);
+        (void)kill(pid, SIGKILL);
+    }
+    pid_t waited;
+    do {
+        waited = waitpid(pid, &status, 0);
+    } while (waited < 0 && errno == EINTR);
+    if (waited != pid) return reading;
+    if (WIFEXITED(status)) reading.commandExitCode = WEXITSTATUS(status);
+    reading.commandSucceeded = WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    if (!reading.commandSucceeded)
         return reading;
 
     const char* wifi = std::strstr(
         output, "/net/connman/technology/wifi");
     if (!wifi) return reading;
+    reading.technologyFound = true;
 
     const char* nextTechnology = std::strstr(wifi + 1, "\n/");
     const char* sectionEnd = nextTechnology ? nextTechnology : output + used;
@@ -389,22 +730,6 @@ void cancelWifiConnection(WifiConnection& connection) {
         connection.outputFd = -1;
     }
     connection.outputText.clear();
-}
-
-bool setWifiPower(bool enabled) {
-    pid_t pid = fork();
-    if (pid < 0) return false;
-
-    if (pid == 0) {
-        execl("/usr/bin/connmanctl", "connmanctl",
-              enabled ? "enable" : "disable", "wifi",
-              static_cast<char*>(nullptr));
-        _exit(127);
-    }
-
-    int status = 0;
-    return waitpid(pid, &status, 0) >= 0 &&
-           WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
 } // namespace KiddosServices

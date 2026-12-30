@@ -5,7 +5,8 @@ After=connman.service local-fs.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/libexec/kiddos-wifi-policy
+ExecStart=/usr/libexec/kiddos-wifi-policy --apply
+TimeoutStartSec=20s
 RemainAfterExit=yes
 
 [Install]

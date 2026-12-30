@@ -111,6 +111,13 @@ def main() -> None:
 
         output = run([], env)
         assert "factory runtime files; authorized updates 0; recovered 0" in output
+        assert "fast-verified" in run([], env)
+        unchanged_length_tamper = live / ".kiddos/retropixel-server"
+        pristine = unchanged_length_tamper.read_bytes()
+        unchanged_length_tamper.write_bytes(b"X" + pristine[1:])
+        output = run([], env)
+        assert "recovered 1" in output
+        assert unchanged_length_tamper.read_bytes() == pristine
         damaged_factory_file = live / ".kiddos/retropixel-server"
         damaged_factory_file.write_bytes(b"corrupted factory file")
         run([], env)
