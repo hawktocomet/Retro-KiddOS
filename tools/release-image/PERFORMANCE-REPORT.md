@@ -805,3 +805,81 @@ validation.
 - Pass 10.2 checkpoint ZIP SHA-256: `90511df13a751a55af8e3e64b151fa7c6a76e9efefe5dc46dd932641ca86eef8`
 - Bundle format and payload set: v3, 9 boot payloads plus manifest; no GAMES runtime copies.
 - No kernel, bootloader, DTB, systemd, integrity-verifier, or UI payload changed.
+
+## Pass 12 — Green hardware experiments
+
+A Green boot captured during this pass reached the first genuinely interactive
+Home frame at **9.543 s** from kernel startup. `systemd-analyze time` reported
+kernel **3.555 s**, userspace **6.264 s**, total **9.820 s**, with `kiddos.target`
+reached at 9.483 s. The single 9.543 s sample is 212 ms below the Pass 10.2
+reported 9.755 s, but does not establish a repeatable improvement. No reboot
+was performed during the experiments.
+
+Measured critical chain:
+
+```text
+kiddos-home.service                 +23 ms
+└─kiddos-hardware.service @3.012 s +15 ms
+  └─systemd-udev-trigger.service @2.275 s +729 ms
+```
+
+Runtime integrity was not on this displayed Home chain. Its actual service
+window was 4.499–6.511 s after kernel startup (**2.012 s**), while the
+verifier operation timer reported **184 ms**. A five-run Green microbenchmark
+of Python startup with the verifier standard-library imports took
+**350.76–361.26 ms** (median **357.33 ms**). That does not explain the entire
+service interval. The service had completed about 3.0 s before the first Home
+frame. Integrity checks remain mandatory and unchanged.
+
+### SDL KMSDRM experiments
+
+Five warm Home service restarts were measured for each setting. Both automatic
+and forced selection used KMSDRM; these are not cold-boot samples.
+
+| Setting | SDL_Init samples | min / median / max | Application entry to interactive Home samples | min / median / max |
+|---|---|---:|---|---:|
+| Automatic | 141, 135, 118, 146, 148 ms | 118 / 141 / 148 ms | 838, 831, 812, 864, 891 ms | 812 / 838 / 891 ms |
+| Forced KMSDRM | 153, 139, 134, 128, 144 ms | 128 / 139 / 153 ms | 897, 846, 827, 838, 838 ms | 827 / 838 / 897 ms |
+
+SDL medians differ by 2 ms and Home medians are equal, with overlapping
+ranges. The explicit override was removed and automatic selection restored.
+The one cold sample had SDL initialization at **1.388 s**; it does not show
+that backend selection can reliably remove that cost.
+
+A bounded warm syscall trace opened `/dev/dri/card0` and observed repeated
+DRM resource, connector and property queries during probing and video setup.
+Recorded DRM ioctls completed in tens to hundreds of microseconds. A separate
+selected-syscall summary counted 53 ioctls totaling 2.128 ms; file opens
+totaled 33.935 ms and metadata calls 17.560 ms. No long DRM ioctl or polling
+wait appeared. Tracing perturbed startup (traced SDL_Init was 664 ms), so
+trace timings are diagnostic only. The evidence does not isolate the cold
+1.388 s interval to connector enumeration; library/driver initialization and
+cold file-cache effects remain unresolved.
+
+### Home first-frame measurements
+
+The boot entered the application at **6.741 s** and presented the first
+interactive frame at **9.543 s**. Cold phases: SDL video **1.388 s**, joystick
+**81 ms**, window **61 ms**, renderer **76 ms**, Home controls **111 ms**, fonts
+**20 ms**, text/theme **254 ms**, and Home artwork **316 ms**. Catalog work was
+about **1.45 s** and overlapped UI initialization.
+
+The first loop took **91 ms** from loop-ready to input-poll-ready. Drawing
+started 96 ms after loop readiness and completed **360 ms** later; warm first
+draws were about 120 ms. No Home work was removed and no incomplete screen
+was counted as interactive.
+
+### Decision
+
+No source or service optimization passed the evidence threshold. Explicit
+KMSDRM selection had no measured gain, runtime integrity finished outside the
+displayed Home critical chain, and the cold draw cost is not tied to a
+specific blocking operation. No system payload changed, so no new update ZIP
+was built. The Pass 10.2 recovery ZIP remains the rollback checkpoint at
+SHA-256 `90511df13a751a55af8e3e64b151fa7c6a76e9efefe5dc46dd932641ca86eef8`.
+
+Outstanding work: repeated physical cold-boot samples and a trace that
+isolates cold SDL/EGL initialization and first texture upload without
+materially perturbing them. Overlay, media, Wi-Fi, save and shutdown were not
+retested because no functional changes were made; Pass 10.2 Green validation
+remains the applicable checkpoint.

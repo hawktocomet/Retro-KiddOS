@@ -307,3 +307,23 @@ is not newly reported for Pass 10.2.
 No Pass 11 service or unit was removed, deferred, or added.
 `systemd-analyze verify` passed against the assembled Pass 10.2 SYSTEM; there
 are no new startup jobs or ordering changes in this audit-only pass.
+
+## Pass 12 Green startup evidence
+
+| Component | Decision | Green evidence |
+|---|---|---|
+| `kiddos-runtime-integrity.service` | Keep, mandatory and unchanged | One boot measured a 2.012 s service window; the verifier operation timer reported 184 ms. It completed before Home and is absent from the displayed Home chain. The 19-file SHA-256 checks and authorized override validation remain required. |
+| `systemd-udev-trigger.service` | Keep | It was the measured Home-chain predecessor through hardware at 729 ms; deferring it was not tested and could risk device readiness. |
+| `kiddos-hardware.service` | Keep | It took 15 ms after udev and remains required before Home. |
+| `kiddos-home.service` | Keep | One boot sample reached the first interactive frame at 9.543 s. |
+| SDL video backend | Keep automatic selection | Five warm automatic runs had 141 ms median SDL_Init and 838 ms median application-entry-to-Home. Forced KMSDRM measured 139 ms and 838 ms; no meaningful gain was found and the override was removed. |
+| ConnMan, firewall and on-demand Wi-Fi services | Keep unchanged | No networking state or activation policy was changed. |
+| Pass 10.2 gameplay overlay injection | Keep unchanged | SYSTEM library, production LD_PRELOAD injection and overlay IPC were not changed. |
+| Kernel, initramfs, bootloader, mounts and remaining services | Keep unchanged | No package or dependency change was justified by the measured critical path. |
+
+Temporary systemd drop-ins and trace files were removed. The normal
+`kiddos-home.service` command was restored and Green was confirmed active with
+`/usr/libexec/kiddos-ui-launch`. No reboot, Wi-Fi toggle, image rebuild or
+update installation was performed. Since SYSTEM was not changed, there is no
+new systemd graph to verify; the previous assembled SYSTEM verification
+remains applicable.
