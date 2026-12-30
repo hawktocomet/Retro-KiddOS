@@ -716,12 +716,11 @@ Rollback to the previous Pass 10.1 package:
 sudo ./tools/kiddos-update /dev/mmcblk0 /home/hawk/Projects/Retro-Pixel-Pocket/Build-Workspace/kiddos-boot-optimization-pass10.1-green/kiddos-os-update.zip
 ```
 
-Physical validation still needs to confirm the production RetroArch process
-contains the SYSTEM path in `LD_PRELOAD` and `/proc/<pid>/maps`, has
-`KIDDOS_CONTROL_CARD` pointing to the published themed RGBA card, visibly
-renders volume and brightness cards, preserves Hold Select, and keeps game
-save/resume, Wi-Fi, cold boot and shutdown working. SSH authentication to
-Green was denied during this pass, so those results are outstanding.
+The user subsequently confirmed on Green that the production RetroArch
+process uses the SYSTEM hook and overlay IPC, and that themed volume and
+brightness cards are visible. This session could not independently inspect
+Green because SSH authentication was denied. Save/resume, Wi-Fi, cold boot,
+and shutdown results were not newly supplied for this checkpoint.
 
 ## Pass 11 integrity and graphics audit
 
