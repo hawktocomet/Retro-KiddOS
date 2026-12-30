@@ -264,7 +264,7 @@ control overlay hook, system Gambatte fallback and 13 UI artwork/license files. 
 controls, saves, playback state and diagnostics remain on STORAGE; media and
 user-provided artwork remain on GAMES.
 
-The verifier hashes those 18 direct SYSTEM files at boot; it does not cache
+The verifier hashes those 19 direct SYSTEM files at boot; it does not cache
 their hashes or weaken same-size change detection. A broken authorized
 override falls back to the SYSTEM UI. A corrupted SYSTEM dependency fails
 closed with persistent diagnostics and requires applying a verified OS update
@@ -291,3 +291,19 @@ that Green confirmed direct SYSTEM execution, non-destructive updating, visible
 volume and brightness overlays, and the expected RetroArch preload and IPC.
 This session did not independently repeat hardware checks; shutdown validation
 is not newly reported for Pass 10.2.
+
+## Pass 11 audit decisions
+
+| Component | Pass 11 decision | Evidence and reason |
+|---|---|---|
+| `kiddos-runtime-integrity.service` | Keep | The retained initramfs mounts SYSTEM but does not verify the installed image on normal boot. Its update MD5 path only checks staged updates. SquashFS is not a cryptographic trust root. The existing 19-file SHA-256 check remains the on-device corruption and unauthorized-change detector for mandatory components. |
+| Authorized UI overrides | Keep verification before use | The root-owned, private STORAGE manifest constrains UI and artwork update paths and hashes each staged file. The UI launcher receives an override only after this validation. Package checks alone do not validate a later mutable override. |
+| `kiddos-home.service` | Keep current startup behavior | First-frame markers already isolate input, catalog, playback, status, state publication and drawing. Green phase timings are unavailable; no Home work was removed based on source-level guesses. |
+| SDL2 KMSDRM backend | Keep; no explicit override | Production SDL includes KMSDRM and offscreen; Green reports KMSDRM in use. SDL initializes video only in `SDL_Init`; joystick is initialized separately. Forced KMSDRM selection has no measured Green benefit and may narrow fallback behavior. |
+| SDL GBM/EGL window setup | Keep | Source places GBM/EGL surface setup in window creation rather than the full `SDL_Init` interval. Existing measured window and renderer creation were 41 ms and 76 ms; no renderer rewrite is justified. |
+| Pass 10.2 overlay hook and launch environment | Keep unchanged | Production injection, inherited preload retention, themed IPC, and native fallback remain as validated in Pass 10.2. No legacy GAMES copy is added. |
+| Kernel, initramfs, bootloader and systemd graph | Keep unchanged | Changing integrity trust anchoring would need a separate signed-boot or verity architecture. Pass 11 retains the validated startup graph and pinned boot payloads. |
+
+No Pass 11 service or unit was removed, deferred, or added.
+`systemd-analyze verify` passed against the assembled Pass 10.2 SYSTEM; there
+are no new startup jobs or ordering changes in this audit-only pass.

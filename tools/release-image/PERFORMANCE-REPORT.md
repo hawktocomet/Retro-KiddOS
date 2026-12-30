@@ -722,3 +722,87 @@ contains the SYSTEM path in `LD_PRELOAD` and `/proc/<pid>/maps`, has
 renders volume and brightness cards, preserves Hold Select, and keeps game
 save/resume, Wi-Fi, cold boot and shutdown working. SSH authentication to
 Green was denied during this pass, so those results are outstanding.
+
+## Pass 11 integrity and graphics audit
+
+### Baseline and result
+
+The supplied best Home result remains **9.755 s** from kernel startup. The
+supplied kernel result is approximately **3.55 s**, runtime integrity is
+**1.985 s**, and SDL KMSDRM initialization is approximately **1.4 s**. This
+pass produced no new hardware timing and claims no performance improvement.
+Pass 10.2 was checkpointed on `main` at `9f17d42`; its recovery ZIP remains
+unchanged.
+
+### Runtime integrity decision
+
+The pinned kernel contains a gzip-compressed initramfs. I extracted its cpio
+archive and inspected the `init` script. Normal startup mounts `/flash/SYSTEM`
+as the loop-mounted SquashFS root. The initramfs does not hash the installed
+SYSTEM on normal startup and does not configure dm-verity. Its `md5sum` checks
+apply to staged update KERNEL and SYSTEM files when an update is present.
+
+The v3 updater validates the ZIP manifest and each payload before writing,
+backs up required state, and checks installed readback. That protects the
+update transaction. It does not protect against later bit corruption or
+unauthorized edits to the FAT-resident SYSTEM image. SquashFS is read-only
+after mount and catches structural or decompression failures, but it is not a
+cryptographic authenticity check or a per-block hash tree. The boot path has
+no trusted signed root hash.
+
+The runtime verifier therefore keeps SHA-256 checking all 19 mandatory SYSTEM
+runtime files before hardware and Home can execute. It also validates the
+private STORAGE authorization manifest and hashes each allowed UI override
+before exporting its path to the UI launcher. The override check remains
+necessary even though normal UI execution uses SYSTEM. Metadata-only stamps
+would miss same-size changes to SYSTEM contents while preserving SquashFS
+metadata, so Pass 11 did not add one or remove any checks. Lower-cost
+cryptographic verification needs a trusted boot root, such as signed boot
+artifacts or dm-verity with a root hash anchored outside writable FAT. That
+would change the pinned boot architecture and needs a separate design and
+recovery plan.
+
+### SDL KMSDRM and first-frame findings
+
+The production SDL library contains KMSDRM and offscreen backend code; a
+string scan found no X11 or Wayland backend markers. Green's measured backend
+is KMSDRM. `openUI()` calls `SDL_Init(SDL_INIT_VIDEO)`; joystick initialization
+is a separate later call, and audio is not initialized there. No
+`SDL_VIDEODRIVER` is set by the Home service. SDL 2.30.3 source shows automatic
+driver selection and KMSDRM probing. KMSDRM scans DRM devices, loads libdrm and
+GBM symbols, and enumerates connectors and modes in video initialization.
+GBM/EGL surface creation is deferred to window creation; the last supplied
+window and renderer timings were 41 ms and 76 ms. The 1.4 s SDL phase has not
+been split between backend probing, DRM enumeration, and library/device work.
+Forcing `SDL_VIDEODRIVER=kmsdrm` is unbenchmarked and was not adopted because
+it may remove SDL's fallback path.
+
+Home already emits separate markers for first input polling, catalog refresh,
+playback update, status polling, state publication, and drawing. Source review
+shows the first loop includes controller/SDL event polling, a conditional
+catalog refresh, battery sysfs reads, and Wi-Fi polling. Wi-Fi starts in the
+`Uninitialized` page phase, so the first Home loop does not start networking or
+run the ConnMan status query. Earlier traces measured 417 ms between first
+loop readiness and draw start and 156 ms for the draw/presentation phase, but
+did not identify the interval's internal cost. Without a Green trace from the
+new phase markers, removing work risks hiding real status or catalog state;
+Pass 11 made no UI behavior change.
+
+SSH to Green (`192.168.0.153`) was denied by authentication. Source and host
+validation continued, but KMSDRM subphase timings, first-frame phase timings,
+and any cold-boot improvement require a physical Green measurement.
+
+### Pass 11 package
+
+The audit found no safe measured OS change under the pinned boot and
+integrity requirements. The Pass 11 ZIP is therefore an independent copy of
+the validated Pass 10.2 v3 bundle, with identical payloads and SHA-256. It is
+provided for the requested path but is not a speed update; installing it does
+not alter the OS. Do not treat the repeated package as new hardware
+validation.
+
+- ZIP: `/home/hawk/Projects/Retro-Pixel-Pocket/Build-Workspace/kiddos-boot-optimization-pass11-green/kiddos-os-update.zip`
+- SHA-256: `90511df13a751a55af8e3e64b151fa7c6a76e9efefe5dc46dd932641ca86eef8`
+- Pass 10.2 checkpoint ZIP SHA-256: `90511df13a751a55af8e3e64b151fa7c6a76e9efefe5dc46dd932641ca86eef8`
+- Bundle format and payload set: v3, 9 boot payloads plus manifest; no GAMES runtime copies.
+- No kernel, bootloader, DTB, systemd, integrity-verifier, or UI payload changed.
