@@ -290,24 +290,76 @@ def build_ffmpeg_args(ffmpeg_bin, src, dst, stream_idx=None, threads=0):
 def find_handheld_cards():
     if os.name == "nt":
         return card_ops.find_windows_cards()
-    found = []
     lsblk = find_bin('lsblk')
-    if lsblk:
-        try:
-            out = subprocess.check_output([lsblk, '-J', '-o', 'PATH,LABEL,FSTYPE,SIZE,MOUNTPOINT'], text=True)
-            def walk(items):
-                for item in items:
-                    lbl = (item.get('label') or '').strip()
-                    mp = item.get('mountpoint') or ''
-                    dev = item.get('path') or ''
-                    if lbl.upper() == 'GAMES' or (mp and (Path(mp) / '.kiddos').exists()):
-                        state = f"Ready ({mp})" if mp else "Inserted (auto-mounts)"
-                        found.append({'dev': dev, 'mp': mp, 'text': f"Handheld SD Card — {item.get('size', '?')} — {state}"})
-                    walk(item.get('children') or [])
-            walk(json.loads(out).get('blockdevices') or [])
-        except Exception:
-            pass
-    return found
+    if not lsblk:
+        return []
+    try:
+        out = subprocess.check_output([
+            lsblk, '-J', '-b', '-p', '--tree', '-o',
+            'PATH,TYPE,RM,RO,TRAN,SIZE,PARTN,LABEL,FSTYPE,MOUNTPOINT',
+        ], text=True)
+        return linux_handheld_cards(json.loads(out).get('blockdevices') or [])
+    except Exception:
+        return []
+
+
+def _lsblk_true(value):
+    return value is True or str(value).strip().lower() in ('1', 'true', 'yes')
+
+
+def linux_handheld_cards(rows):
+    """Return only removable physical disks with one unambiguous KiddOS layout.
+
+    Restrict discovery to disk parents with physical-removable indicators. That
+    excludes loop-backed image files (including build templates), device mapper
+    volumes, and other virtual block devices before inspecting their children.
+    """
+    removable_disks = []
+    for disk in rows:
+        if disk.get('type') != 'disk' or _lsblk_true(disk.get('ro')):
+            continue
+        transport = (disk.get('tran') or '').strip().lower()
+        if not (_lsblk_true(disk.get('rm')) or transport in ('mmc', 'sd')):
+            continue
+        children = disk.get('children') or []
+        removable_disks.append((disk, children))
+
+    # A duplicate GAMES label makes label-based mounting ambiguous. Do not
+    # offer either physical card when that ambiguity is present.
+    games_labels = sum(
+        1 for _, children in removable_disks for part in children
+        if (part.get('label') or '').strip().upper() == 'GAMES'
+    )
+    if games_labels > 1:
+        return []
+
+    cards = []
+    for disk, children in removable_disks:
+        if len(children) != 3 or any(p.get('type') != 'part' for p in children):
+            continue
+        parts = sorted(children, key=lambda p: p.get('partn') or 0)
+        if [p.get('partn') for p in parts] != [1, 2, 3]:
+            continue
+        boot, storage, games = parts
+        if (boot.get('label', '').strip().upper() != 'RETROPIXEL' or
+                boot.get('fstype', '').strip().lower() not in ('vfat', 'fat', 'fat32') or
+                storage.get('label', '').strip().upper() != 'STORAGE' or
+                storage.get('fstype', '').strip().lower() != 'ext4' or
+                games.get('label', '').strip().upper() != 'GAMES' or
+                games.get('fstype', '').strip().lower() != 'exfat'):
+            continue
+        dev = games.get('path')
+        if not dev or not disk.get('path'):
+            continue
+        mp = games.get('mountpoint') or ''
+        state = f"Ready ({mp})" if mp else "Inserted (auto-mounts)"
+        cards.append({
+            'dev': dev,
+            'disk': disk['path'],
+            'mp': mp,
+            'text': f"Handheld SD Card — {disk.get('size', '?')} — {state}",
+        })
+    return cards
 
 class MediaManagerApp:
     def __init__(self, root):

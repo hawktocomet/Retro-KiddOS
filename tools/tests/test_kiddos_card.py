@@ -1,7 +1,10 @@
 import copy
+import hashlib
 import io
+import json
 import pathlib
 import queue
+import stat
 import struct
 import sys
 import tempfile
@@ -13,6 +16,26 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import kiddos_card as card
 import kiddos_os_bundle as bundle
 import kiddos_media_packager as pack
+
+
+def coherent_system_reader(embedded_ui=b'new'):
+    inventory = json.dumps({
+        'version': 1,
+        'files': [{
+            'path': '.kiddos/kiddos-ui',
+            'sha256': hashlib.sha256(embedded_ui).hexdigest(),
+            'size': len(embedded_ui),
+            'mode': 0o755,
+        }],
+    }).encode()
+
+    def read(_system, member):
+        if member == bundle.SYSTEM_RUNTIME_INVENTORY:
+            return inventory
+        if member == bundle.SYSTEM_RUNTIME_UI:
+            return embedded_ui
+        raise AssertionError(member)
+    return read
 
 
 def record():
@@ -31,6 +54,7 @@ class DiscoveryTests(unittest.TestCase):
         good = record()
         bad = copy.deepcopy(good)
         bad['parts'][0]['label'] = 'WINDOWS'
+        bad['parts'][2]['label'] = 'DATA'
         self.assertEqual(len(card.windows_cards_from_records([good, bad], lambda _: True)), 1)
         self.assertEqual(card.windows_cards_from_records([good], lambda _: False), [])
 
@@ -40,6 +64,42 @@ class DiscoveryTests(unittest.TestCase):
         altered['serial'] = 'other'
         with self.assertRaisesRegex(RuntimeError, 'changed'):
             card.revalidate_windows_card(original, lambda: card.windows_cards_from_records([altered], lambda _: True))
+
+    def test_linux_discovery_requires_physical_three_partition_layout(self):
+        def linux_disk(path='/dev/sdz', *, kind='disk', rm=1, transport='usb', parts=None):
+            if parts is None:
+                parts = [
+                    {'path': path+'1', 'type': 'part', 'partn': 1, 'label': 'RETROPIXEL', 'fstype': 'vfat'},
+                    {'path': path+'2', 'type': 'part', 'partn': 2, 'label': 'STORAGE', 'fstype': 'ext4'},
+                    {'path': path+'3', 'type': 'part', 'partn': 3, 'label': 'GAMES', 'fstype': 'exfat', 'mountpoint': '/run/media/test/GAMES'},
+                ]
+            return {'path': path, 'type': kind, 'rm': rm, 'ro': 0, 'tran': transport,
+                    'size': 64*1024**3, 'children': parts}
+
+        template = linux_disk('/dev/loop7', kind='loop', rm=0, transport='', parts=None)
+        fixed_virtual = linux_disk('/dev/nbd0', rm=0, transport='', parts=None)
+        malformed = linux_disk('/dev/sdy')
+        malformed['children'][1]['label'] = 'DATA'
+        malformed['children'][2]['label'] = 'DATA'
+        cards = pack.linux_handheld_cards([template, fixed_virtual, malformed, linux_disk()])
+        self.assertEqual([c['dev'] for c in cards], ['/dev/sdz3'])
+        self.assertEqual(cards[0]['disk'], '/dev/sdz')
+
+    def test_linux_discovery_rejects_duplicate_games_labels(self):
+        def linux_disk(path):
+            return {'path': path, 'type': 'disk', 'rm': 1, 'ro': 0, 'tran': 'usb',
+                    'size': 64*1024**3, 'children': [
+                        {'path': path+'1', 'type': 'part', 'partn': 1, 'label': 'RETROPIXEL', 'fstype': 'vfat'},
+                        {'path': path+'2', 'type': 'part', 'partn': 2, 'label': 'STORAGE', 'fstype': 'ext4'},
+                        {'path': path+'3', 'type': 'part', 'partn': 3, 'label': 'GAMES', 'fstype': 'exfat'},
+                    ]}
+        self.assertEqual(pack.linux_handheld_cards([linux_disk('/dev/sdz'), linux_disk('/dev/sdy')]), [])
+
+    def test_windows_discovery_rejects_duplicate_games_labels(self):
+        first, second = record(), record()
+        first['number'], second['number'] = 2, 3
+        first['identity'], second['identity'] = 'first', 'second'
+        self.assertEqual(card.windows_cards_from_records([first, second], lambda _: True), [])
 
 
 class EjectTests(unittest.TestCase):
@@ -138,26 +198,89 @@ class LocalTests(unittest.TestCase):
         srcgames = self.root / 'newgames'
         srcboot.mkdir()
         (srcgames / '.kiddos').mkdir(parents=True)
-        for f in ('KERNEL', 'SYSTEM'):
+        for f in ('KERNEL', 'SYSTEM', 'rk3326-rppocket_v6_0-linux.dtb',
+                  'logo.bmp', 'logo_kernel.bmp', 'post-sysroot.sh'):
             (srcboot / f).write_bytes(b'new')
             (self.boot / f).write_bytes(b'old')
         for f in ('kiddos-ui', 'retropixel-server'):
             (srcgames / '.kiddos' / f).write_bytes(b'new')
             (self.games / '.kiddos' / f).write_bytes(b'old')
+            (srcgames / '.kiddos' / f).chmod(0o755)
+            (self.games / '.kiddos' / f).chmod(0o755)
         media = self.games / 'movies'
         media.mkdir()
         (media / 'keep.mp4').write_bytes(b'keep')
         out = self.root / 'update.zip'
-        bundle.export_bundle(srcboot, srcgames, out)
+        with patch.object(bundle, 'read_squashfs_member',
+                          side_effect=coherent_system_reader()):
+            bundle.export_bundle(srcboot, srcgames, out)
         return out
+
+    def apply_source(self, source, **kwargs):
+        with patch.object(bundle, 'read_squashfs_member',
+                          side_effect=coherent_system_reader()):
+            return bundle.apply_update(source, self.boot, self.games, lambda: None,
+                                       kwargs.pop('backup', lambda: None),
+                                       kwargs.pop('report', lambda *_: None), **kwargs)
+
+    def test_export_rejects_ui_that_differs_from_system_baseline(self):
+        boot = self.root / 'mismatch-boot'
+        games = self.root / 'mismatch-games'
+        boot.mkdir()
+        (games / '.kiddos').mkdir(parents=True)
+        for name in ('KERNEL', 'SYSTEM'):
+            (boot / name).write_bytes(b'new')
+        (games / '.kiddos/kiddos-ui').write_bytes(b'new')
+        (games / '.kiddos/retropixel-server').write_bytes(b'new')
+        with patch.object(bundle, 'read_squashfs_member',
+                          side_effect=coherent_system_reader(b'old')):
+            with self.assertRaisesRegex(RuntimeError,
+                                        'differs from the UI embedded in SYSTEM'):
+                bundle.export_bundle(boot, games, self.root / 'bad-update.zip')
+
+    def test_bundle_reader_rejects_inconsistent_ui_relationship(self):
+        source = self.source_bundle()
+        bad = self.root / 'bad-manifest.zip'
+        with zipfile.ZipFile(source) as original:
+            manifest = json.loads(original.read('manifest.json'))
+            manifest['runtime_coherence']['ui_sha256'] = '0' * 64
+            with zipfile.ZipFile(bad, 'w') as output:
+                for name in original.namelist():
+                    if name == 'manifest.json':
+                        output.writestr(name, json.dumps(manifest))
+                    else:
+                        output.writestr(name, original.read(name))
+        with zipfile.ZipFile(bad) as archive:
+            with self.assertRaisesRegex(RuntimeError, 'coherence'):
+                bundle.read_manifest(archive)
+
+    def test_apply_rejects_payload_that_differs_from_embedded_system_ui(self):
+        source = self.source_bundle()
+        backup = unittest.mock.Mock()
+        with patch.object(bundle, 'read_squashfs_member',
+                          side_effect=coherent_system_reader(b'old')):
+            with self.assertRaisesRegex(RuntimeError,
+                                        'differs from the UI embedded in SYSTEM'):
+                bundle.apply_update(source, self.boot, self.games, lambda: None,
+                                    backup, lambda *_: None)
+        backup.assert_not_called()
+        self.assertEqual((self.boot / 'SYSTEM').read_bytes(), b'old')
+        self.assertEqual((self.games / '.kiddos/kiddos-ui').read_bytes(), b'old')
 
     def test_os_update_preserves_media_and_verifies_backup_first(self):
         src = self.source_bundle()
         def backup():
             self.assertEqual((self.boot / 'SYSTEM').read_bytes(), b'old')
-        bundle.apply_update(src, self.boot, self.games, lambda: None, backup, lambda *_: None)
+        self.apply_source(src, backup=backup)
         self.assertEqual((self.boot / 'SYSTEM').read_bytes(), b'new')
+        self.assertEqual(
+            (self.boot / 'rk3326-rppocket_v6_0-linux.dtb').read_bytes(), b'new')
+        self.assertEqual((self.boot / 'logo.bmp').read_bytes(), b'new')
+        self.assertEqual((self.boot / 'logo_kernel.bmp').read_bytes(), b'new')
+        self.assertEqual((self.boot / 'post-sysroot.sh').read_bytes(), b'new')
         self.assertEqual((self.games / '.kiddos/kiddos-ui').read_bytes(), b'new')
+        self.assertEqual(stat.S_IMODE((self.games / '.kiddos/kiddos-ui').stat().st_mode), 0o755)
+        self.assertEqual(stat.S_IMODE((self.games / '.kiddos/retropixel-server').stat().st_mode), 0o755)
         self.assertEqual((self.games / 'movies/keep.mp4').read_bytes(), b'keep')
 
     def test_failed_backup_does_not_change_existing_files(self):
@@ -165,7 +288,7 @@ class LocalTests(unittest.TestCase):
         def backup():
             raise RuntimeError('backup failed')
         with self.assertRaisesRegex(RuntimeError, 'backup failed'):
-            bundle.apply_update(src, self.boot, self.games, lambda: None, backup, lambda *_: None)
+            self.apply_source(src, backup=backup)
         self.assertEqual((self.boot / 'SYSTEM').read_bytes(), b'old')
         self.assertEqual((self.games / '.kiddos/kiddos-ui').read_bytes(), b'old')
 
@@ -177,7 +300,7 @@ class LocalTests(unittest.TestCase):
                 raise OSError('write failed')
             return real_install(path, target)
         with patch.object(bundle, 'install_item', fail_once), self.assertRaisesRegex(OSError, 'write failed'):
-            bundle.apply_update(src, self.boot, self.games, lambda: None, lambda: None, lambda *_: None)
+            self.apply_source(src)
         self.assertEqual((self.boot / 'KERNEL').read_bytes(), b'old')
         self.assertEqual((self.boot / 'SYSTEM').read_bytes(), b'old')
         self.assertEqual((self.games / '.kiddos/kiddos-ui').read_bytes(), b'old')
@@ -192,8 +315,7 @@ class LocalTests(unittest.TestCase):
                 return real_usage(path)._replace(free=0)
             return real_usage(path)
         with patch.object(bundle.shutil, 'disk_usage', usage):
-            bundle.apply_update(src, self.boot, self.games, lambda: None, lambda: None,
-                                lambda *_: None, workspace=workspace)
+            self.apply_source(src, workspace=workspace)
         self.assertEqual((self.boot / 'SYSTEM').read_bytes(), b'new')
         self.assertEqual((self.games / '.kiddos/kiddos-ui').read_bytes(), b'new')
         self.assertEqual(list(workspace.iterdir()), [])
@@ -203,22 +325,23 @@ class LocalTests(unittest.TestCase):
         # Make existing files much smaller than the proposed replacement.
         (self.root/'newboot'/'SYSTEM').write_bytes(b'x'*65536)
         src.unlink()
-        bundle.export_bundle(self.root/'newboot', self.root/'newgames', src)
+        with patch.object(bundle, 'read_squashfs_member',
+                          side_effect=coherent_system_reader()):
+            bundle.export_bundle(self.root/'newboot', self.root/'newgames', src)
         real_usage = bundle.shutil.disk_usage
         def usage(path):
             if path in (self.boot, self.games):
                 return real_usage(path)._replace(free=0)
             return real_usage(path)
         with patch.object(bundle.shutil, 'disk_usage', usage), self.assertRaisesRegex(RuntimeError, 'Insufficient final space'):
-            bundle.apply_update(src, self.boot, self.games, lambda: None, lambda: None, lambda *_: None)
+            self.apply_source(src)
         self.assertEqual((self.boot/'SYSTEM').read_bytes(), b'old')
 
     def test_rollback_failure_preserves_recovery_on_host(self):
         src = self.source_bundle()
         workspace = self.root/'backups'
         with patch.object(bundle, 'install_item', side_effect=OSError('failed')), self.assertRaisesRegex(RuntimeError, 'rollback failed'):
-            bundle.apply_update(src, self.boot, self.games, lambda:None, lambda:None,
-                                lambda *_:None, workspace=workspace)
+            self.apply_source(src, workspace=workspace)
         stage = next(workspace.glob('kiddos-os-recovery-*'))
         self.assertEqual((stage/'old'/'boot'/'KERNEL').read_bytes(), b'old')
         self.assertTrue((stage/'recovery.json').is_file())

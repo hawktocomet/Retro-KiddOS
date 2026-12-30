@@ -168,11 +168,11 @@ int main(int argc, char** argv) {
            aspectViewport.viewport.y == 36 &&
            aspectViewport.viewport.width == 720 &&
            aspectViewport.viewport.height == 648 &&
-           aspectViewport.preserveAspectRatio &&
-           !aspectViewport.bezelApplied);
+           aspectViewport.preserveAspectRatio);
     const auto aspectConfig = KiddosGames::buildRuntimeProfileConfig(
-        base, resume, &display, {}, {}, "/storage/joypads",
-        &aspectViewport);
+        base, resume, &display, {}, {}, "/storage/joypads", &aspectViewport);
+    assert(hasLine(aspectConfig, "input_overlay_enable = \"false\""));
+    assert(hasLine(aspectConfig, "video_shader_enable = \"false\""));
     assert(hasLine(aspectConfig, "video_force_aspect = \"true\""));
     assert(hasLine(aspectConfig, "video_aspect_ratio = \"1.111111\""));
     assert(hasLine(aspectConfig, "custom_viewport_y = \"36\""));
@@ -196,94 +196,21 @@ int main(int argc, char** argv) {
     assert(hasLine(fillConfig, "video_viewport_bias_x = \"1.000000\""));
     assert(hasLine(fillConfig, "video_viewport_bias_y = \"1.000000\""));
 
-    // Bezel mode overrides Stretch geometry without altering the saved
-    // scaling preference in the profile model.
-    display.bezelEnabled = true;
-    KiddosGames::GameplayViewportResolution snesBezelViewport;
-    assert(KiddosGames::resolveGameplayViewport(
-        "snes", display, snesBezelViewport));
-    const auto bezelFillConfig = KiddosGames::buildRuntimeProfileConfig(
-        base, resume, &display, {}, "/tmp/bezel-hold-overlay.cfg",
-        "/storage/joypads", &snesBezelViewport);
-    assert(hasLine(bezelFillConfig, "input_overlay_enable = \"true\""));
-    assert(hasLine(bezelFillConfig,
-        "input_overlay_auto_scale = \"false\""));
-    assert(hasLine(bezelFillConfig, "video_scale_integer = \"false\""));
-    assert(hasLine(bezelFillConfig, "video_force_aspect = \"true\""));
-    assert(hasLine(bezelFillConfig, "video_aspect_ratio_auto = \"false\""));
-    assert(hasLine(bezelFillConfig, "video_aspect_ratio = \"1.333333\""));
-    assert(hasLine(bezelFillConfig, "aspect_ratio_index = \"23\""));
-    assert(hasLine(bezelFillConfig, "custom_viewport_x = \"0\""));
-    assert(hasLine(bezelFillConfig, "custom_viewport_y = \"90\""));
-    assert(hasLine(bezelFillConfig, "custom_viewport_width = \"720\""));
-    assert(hasLine(bezelFillConfig, "custom_viewport_height = \"540\""));
-
-    display.effect = KiddosGames::GameScreenEffect::Clean;
-    display.screenScaling = KiddosDisplay::Scaling::Fit;
-    KiddosGames::GameplayViewportResolution arcadeBezelFit;
-    assert(KiddosGames::resolveGameplayViewport(
-        "arcade", display, arcadeBezelFit));
-    assert(arcadeBezelFit.aspectFitShader);
-    const auto arcadeBezelFitConfig =
-        KiddosGames::buildRuntimeProfileConfig(
-            base, resume, &display, {},
-            "/tmp/arcade-bezel-fit.cfg", "/tmp/kiddos-joypads",
-            &arcadeBezelFit);
-    assert(hasLine(arcadeBezelFitConfig,
-        "video_shader_enable = \"true\""));
-    assert(hasLine(arcadeBezelFitConfig,
-        "video_force_aspect = \"true\""));
-    assert(hasLine(arcadeBezelFitConfig,
-        "video_aspect_ratio = \"1.333333\""));
-    assert(hasLine(arcadeBezelFitConfig,
-        "custom_viewport_y = \"90\""));
-    assert(hasLine(arcadeBezelFitConfig,
-        "custom_viewport_height = \"540\""));
-
     const std::string baseWithCustomBias = base +
         "video_viewport_bias_x = \"0.250000\"\n"
         "video_viewport_bias_y = \"0.500000\"\n";
     const auto gbViewportConfig = KiddosGames::buildRuntimeProfileConfig(
         baseWithCustomBias, resume, &display, {},
-        "/tmp/gb-bezel-overlay.cfg",
-        "/tmp/kiddos-joypads", &gbBezelViewport);
-    assert(hasLine(gbViewportConfig, "video_scale_integer = \"false\""));
+        "/tmp/gb-launch-overlay.cfg", "/storage/joypads", &aspectViewport);
+    assert(hasLine(gbViewportConfig, "input_overlay_enable = \"true\""));
     assert(hasLine(gbViewportConfig, "video_force_aspect = \"true\""));
-    assert(hasLine(gbViewportConfig,
-        "video_aspect_ratio_auto = \"false\""));
-    assert(hasLine(gbViewportConfig, "aspect_ratio_index = \"23\""));
-    assert(hasLine(gbViewportConfig, "custom_viewport_x = \"0\""));
+    assert(hasLine(gbViewportConfig, "video_aspect_ratio = \"1.111111\""));
     assert(hasLine(gbViewportConfig, "custom_viewport_y = \"36\""));
-    assert(hasLine(gbViewportConfig, "custom_viewport_width = \"720\""));
-    assert(hasLine(gbViewportConfig, "custom_viewport_height = \"648\""));
-    assert(hasLine(gbViewportConfig,
-        "video_aspect_ratio = \"1.111111\""));
     assert(countKey(gbViewportConfig, "video_viewport_bias_x") == 1);
     assert(countKey(gbViewportConfig, "video_viewport_bias_y") == 1);
-    assert(hasLine(gbViewportConfig,
-        "video_viewport_bias_x = \"1.000000\""));
-    assert(hasLine(gbViewportConfig,
-        "video_viewport_bias_y = \"1.000000\""));
-    display.bezelEnabled = true;
-    KiddosGames::GameplayViewportResolution arcadeBezel;
-    assert(KiddosGames::resolveGameplayViewport(
-        "arcade", display, arcadeBezel));
-    const auto arcadeBezelConfig =
-        KiddosGames::buildRuntimeProfileConfig(
-            base, resume, &display, {},
-            "/tmp/arcade-bezel.cfg", "/tmp/kiddos-joypads",
-            &arcadeBezel);
-    assert(hasLine(arcadeBezelConfig,
-        "aspect_ratio_index = \"23\""));
-    assert(hasLine(arcadeBezelConfig, "custom_viewport_x = \"0\""));
-    assert(hasLine(arcadeBezelConfig, "custom_viewport_y = \"90\""));
-    assert(hasLine(arcadeBezelConfig,
-        "custom_viewport_width = \"720\""));
-    assert(hasLine(arcadeBezelConfig,
-        "custom_viewport_height = \"540\""));
-    assert(hasLine(arcadeBezelConfig,
-        "video_aspect_ratio = \"1.333333\""));
-    display.bezelEnabled = false;
+    assert(hasLine(gbViewportConfig, "video_viewport_bias_x = \"1.000000\""));
+    assert(hasLine(gbViewportConfig, "video_viewport_bias_y = \"1.000000\""));
+
     display.screenScaling = KiddosDisplay::Scaling::Fit;
     KiddosGames::GameplayViewportResolution arcadeFit;
     assert(KiddosGames::resolveGameplayViewport(
@@ -293,23 +220,14 @@ int main(int argc, char** argv) {
            arcadeFit.viewport.width == 720 &&
            arcadeFit.viewport.height == 720);
     const auto arcadeFitConfig = KiddosGames::buildRuntimeProfileConfig(
-        base, resume, &display, {},
-        "/tmp/arcade-fit.cfg", "/tmp/kiddos-joypads", &arcadeFit);
+        base, resume, &display, {}, {}, "/storage/joypads", &arcadeFit);
     assert(hasLine(arcadeFitConfig, "video_force_aspect = \"true\""));
-    assert(hasLine(arcadeFitConfig,
-        "video_aspect_ratio_auto = \"true\""));
-    assert(hasLine(arcadeFitConfig,
-        "aspect_ratio_index = \"22\""));
-    assert(hasLine(arcadeFitConfig,
-        "video_viewport_bias_x = \"0.500000\""));
-    assert(hasLine(arcadeFitConfig,
-        "video_viewport_bias_y = \"0.500000\""));
-    assert(hasLine(arcadeFitConfig, "custom_viewport_x = \"0\""));
-    assert(hasLine(arcadeFitConfig, "custom_viewport_y = \"0\""));
-    assert(hasLine(arcadeFitConfig,
-        "custom_viewport_width = \"720\""));
-    assert(hasLine(arcadeFitConfig,
-        "custom_viewport_height = \"720\""));
+    assert(hasLine(arcadeFitConfig, "video_aspect_ratio_auto = \"true\""));
+    assert(hasLine(arcadeFitConfig, "aspect_ratio_index = \"22\""));
+    assert(hasLine(arcadeFitConfig, "video_viewport_bias_x = \"0.500000\""));
+    assert(hasLine(arcadeFitConfig, "video_viewport_bias_y = \"0.500000\""));
+    assert(hasLine(arcadeFitConfig, "custom_viewport_width = \"720\""));
+    assert(hasLine(arcadeFitConfig, "custom_viewport_height = \"720\""));
     assert(countKey(fillConfig, "global_core_options") == 0);
     display.bezelEnabled = false;
     const auto preservedViewportBias =

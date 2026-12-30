@@ -24,6 +24,10 @@ bool loadMovies() {
         std::fprintf(stderr, "KiddOS: unable to load configured movies\n");
         return false;
     }
+    return loadMovies(items);
+}
+
+bool loadMovies(const std::vector<KiddosLibrary::Item>& items) {
     std::vector<Movie> next;
     next.reserve(items.size());
     for (const auto& item : items) {

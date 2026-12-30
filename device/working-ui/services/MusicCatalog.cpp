@@ -68,6 +68,10 @@ bool loadMusic() {
         std::fprintf(stderr, "KiddOS: unable to load configured music\n");
         return false;
     }
+    return loadMusic(items);
+}
+
+bool loadMusic(const std::vector<KiddosLibrary::Item>& items) {
     std::vector<KiddosMusicPlaylist> nextPlaylists;
     nextPlaylists.reserve(items.size());
     for (const auto& item : items) {

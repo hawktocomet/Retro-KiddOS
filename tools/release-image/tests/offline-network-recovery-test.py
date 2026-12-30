@@ -95,6 +95,8 @@ def test_recovery_and_idempotency() -> None:
         RECOVERY.MARKER = marker
         RECOVERY.SYSTEMCTL = systemctl
         RECOVERY.CONNMANCTL = connmanctl
+        RECOVERY.MOUNT = systemctl
+        RECOVERY.SYNC = systemctl
         RECOVERY.DIAGNOSTICS = diagnostics
         RECOVERY.AIRCRACK_SHA = module_hash
 
@@ -107,23 +109,47 @@ def test_recovery_and_idempotency() -> None:
                 "recovery request was not recorded for idempotency")
         require(profile.read_text() == "preserve-this-profile\n",
                 "offline recovery modified the saved ConnMan profile")
-        require(marker.read_text().startswith("KIDDOS_RESTORE_NETWORK_V1\n"),
-                "offline recovery modified its FAT request marker")
+        require(not marker.exists(),
+                "successfully consumed recovery marker remains armed for every boot")
         require(not any((state / name).exists()
                         for name in ("attempt", "healthy", "clean", "wifi-fail-count")),
                 "stale wireless boot state was not cleared before re-arming")
         call_text = calls.read_text()
-        require("start dbus.service connman.service sshd.service" in call_text and
-                "enable wifi" in call_text,
-                "offline recovery did not start SSH/ConnMan and enable Wi-Fi")
+        require("start iptables.service" in call_text and
+                "start dbus.service network-base.service connman.service" in call_text and
+                "kiddos-wifi-policy.service" in call_text and
+                "rpp-wireless-health.timer" in call_text and
+                "enable wifi" in call_text and
+                "-o remount,rw" in call_text and
+                "-o remount,ro" in call_text and
+                "-f " in call_text,
+                "offline recovery did not start the firewall and requested network stack")
         require(not any("systemctl reboot" in line or line.strip() == "reboot"
                         for line in call_text.splitlines()),
                 "offline recovery rebooted without a local user action")
 
         calls.write_text("", encoding="utf-8")
         require(RECOVERY.main() == 0, "repeated recovery request failed")
-        require(calls.read_text().strip() == "event offline-network-recovery result=already-applied",
-                "repeated request was not safely idempotent")
+        require(calls.read_text().strip() == "",
+                "consumed recovery marker caused repeated startup work")
+
+        # If writing the completion record succeeded but consuming the FAT
+        # marker did not, a later boot must restore runtime services again.
+        marker.write_text("KIDDOS_RESTORE_NETWORK_V1\nrequest-id=test-1\n",
+                          encoding="ascii")
+        calls.write_text("", encoding="utf-8")
+        require(RECOVERY.main() == 0,
+                "replayed recovery request did not restore this boot")
+        replay = calls.read_text(encoding="utf-8")
+        require("start iptables.service" in replay and
+                "start dbus.service network-base.service connman.service" in replay and
+                "enable wifi" in replay and not marker.exists(),
+                "completed recovery record skipped current-boot services")
+
+        calls.write_text("", encoding="utf-8")
+        require(RECOVERY.main() == 0, "consumed replayed request failed")
+        require(calls.read_text().strip() == "",
+                "replayed marker remained active after successful recovery")
 
 
 def test_wrong_boot_volume_is_ignored() -> None:
@@ -168,7 +194,48 @@ def test_wrong_boot_volume_is_ignored() -> None:
                 "wrong-volume marker modified persistent storage")
 
 
+def test_missing_marker_is_ignored() -> None:
+    with tempfile.TemporaryDirectory(prefix="kiddos-offline-recovery-no-marker-") as temporary:
+        root = Path(temporary)
+        flash = root / "flash"
+        storage = root / "storage"
+        flash.mkdir()
+        storage.mkdir()
+        dev = root / "dev"
+        uuid_dir = dev / "disk/by-uuid"
+        uuid_dir.mkdir(parents=True)
+        boot_device = dev / "boot-device"
+        storage_device = dev / "storage-device"
+        boot_device.touch()
+        storage_device.touch()
+        (uuid_dir / "expected-boot").symlink_to(boot_device)
+        (uuid_dir / "expected-storage").symlink_to(storage_device)
+        mountinfo = root / "mountinfo"
+        mountinfo.write_text(
+            f"36 25 179:1 / {flash} ro - vfat {boot_device} ro\n"
+            f"37 25 179:2 / {storage} rw - ext4 {storage_device} rw\n",
+            encoding="utf-8",
+        )
+        calls = root / "calls.log"
+        program = root / "program"
+        write_program(program, calls)
+        os.environ["RECOVERY_CALL_LOG"] = str(calls)
+        RECOVERY.FLASH = flash
+        RECOVERY.STORAGE = storage
+        RECOVERY.MOUNTINFO = mountinfo
+        RECOVERY.UUID_DIR = uuid_dir
+        RECOVERY.BOOT_UUID = "expected-boot"
+        RECOVERY.STORAGE_UUID = "expected-storage"
+        RECOVERY.MARKER = flash / "KIDDOS-DIAGNOSTICS/RESTORE-NETWORK"
+        RECOVERY.SYSTEMCTL = program
+        RECOVERY.CONNMANCTL = program
+        RECOVERY.DIAGNOSTICS = program
+        require(RECOVERY.main() == 0, "missing recovery marker should be ignored cleanly")
+        require(not calls.exists(), "network commands ran without a recovery marker")
+
+
 if __name__ == "__main__":
     test_recovery_and_idempotency()
     test_wrong_boot_volume_is_ignored()
-    print("PASS: offline recovery validates volume identity, preserves profiles and is idempotent")
+    test_missing_marker_is_ignored()
+    print("PASS: offline recovery validates volume identity, skips absent markers, preserves profiles and is idempotent")

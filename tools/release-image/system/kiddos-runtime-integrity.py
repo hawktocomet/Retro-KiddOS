@@ -12,6 +12,7 @@ import shutil
 import stat
 import sys
 import tempfile
+import time
 
 
 LIVE_ROOT = Path(os.environ.get("KIDDOS_RUNTIME_ROOT", "/storage/roms"))
@@ -36,14 +37,17 @@ DIAGNOSTICS = Path(os.environ.get(
 
 UPDATE_GENERATION_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 RUNTIME_UPDATE_PROTOCOL = "authorized-runtime-updates-v1"
+VERIFIED_STAMP_VERSION = 1
 
 
 def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
     with path.open("rb") as stream:
+        if hasattr(hashlib, "file_digest"):
+            return hashlib.file_digest(stream, "sha256").hexdigest()
+        digest = hashlib.sha256()
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
-    return digest.hexdigest()
+        return digest.hexdigest()
 
 
 def safe_relative(value: str) -> PurePosixPath:
@@ -354,7 +358,56 @@ def manifest_stamp() -> str:
     return digest.hexdigest()
 
 
+def file_identity(path: Path, expected_size: int) -> dict | None:
+    """Return metadata used to invalidate a prior checksum verification."""
+    try:
+        info = path.lstat()
+    except OSError:
+        return None
+    if not stat.S_ISREG(info.st_mode) or info.st_size != expected_size:
+        return None
+    return {
+        "size": info.st_size,
+        "mtime_ns": info.st_mtime_ns,
+        "ctime_ns": info.st_ctime_ns,
+        "device": info.st_dev,
+        "inode": info.st_ino,
+    }
+
+
+def stamp_matches(stamp_path: Path, expected_stamp: str,
+                  effective: list[tuple[dict, Path | None]]) -> bool:
+    """Trust a prior full SHA-256 pass only while each file identity is unchanged."""
+    try:
+        require_private_storage_directory(stamp_path.parent)
+        stamp_info = stamp_path.lstat()
+        if not stat.S_ISREG(stamp_info.st_mode) or stamp_info.st_mode & 0o077:
+            return False
+        if os.geteuid() == 0 and stamp_info.st_uid != 0:
+            return False
+        document = json.loads(stamp_path.read_text(encoding="utf-8"))
+        if (not isinstance(document, dict) or
+                document.get("version") != VERIFIED_STAMP_VERSION or
+                document.get("manifest") != expected_stamp or
+                not isinstance(document.get("files"), dict)):
+            return False
+        expected_paths = {entry["path"] for entry, _ in effective}
+        if set(document["files"]) != expected_paths:
+            return False
+        for entry, _ in effective:
+            relative = safe_relative(entry["path"])
+            target = no_symlink_path(LIVE_ROOT, relative)
+            identity = file_identity(target, entry["size"])
+            if identity is None or document["files"].get(entry["path"]) != identity:
+                return False
+        return True
+    except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
+        return False
+
+
 def verify_runtime() -> int:
+    total_started = time.perf_counter_ns()
+    phase_started = total_started
     try:
         document = json.loads(MANIFEST.read_text(encoding="utf-8"))
         raw_entries = document["files"]
@@ -369,7 +422,9 @@ def verify_runtime() -> int:
                 raise ValueError(f"duplicate runtime inventory path: {path}")
             seen.add(path)
             entries.append(entry)
+        inventory_ms = (time.perf_counter_ns() - phase_started) // 1_000_000
 
+        phase_started = time.perf_counter_ns()
         generation, update_entries = load_authorized_updates()
         update_root = UPDATE_ROOT / generation if generation else None
         updates_by_path = {entry["path"]: entry for entry in update_entries}
@@ -380,27 +435,13 @@ def verify_runtime() -> int:
                               update_root if replacement else PACKAGE_ROOT))
         for entry in updates_by_path.values():
             effective.append((entry, update_root))
+        overrides_ms = (time.perf_counter_ns() - phase_started) // 1_000_000
 
         stamp_path = UPDATE_MANIFEST.parent / ".runtime-verified-stamp"
         expected_stamp = manifest_stamp()
-        fast_verified = False
-        if (
-            stamp_path.is_file()
-            and not stamp_path.is_symlink()
-            and stamp_path.read_text(encoding="utf-8").strip() == expected_stamp
-        ):
-            fast_verified = True
-            for entry, _ in effective:
-                target = no_symlink_path(LIVE_ROOT, safe_relative(entry["path"]))
-                try:
-                    info = target.lstat()
-                    if not stat.S_ISREG(info.st_mode) or info.st_size != entry["size"]:
-                        fast_verified = False
-                        break
-                except OSError:
-                    fast_verified = False
-                    break
-
+        phase_started = time.perf_counter_ns()
+        fast_verified = stamp_matches(stamp_path, expected_stamp, effective)
+        cache_ms = (time.perf_counter_ns() - phase_started) // 1_000_000
         if fast_verified:
             event(
                 f"runtime-integrity result=verified-fast recovered=0 "
@@ -410,13 +451,21 @@ def verify_runtime() -> int:
                 f"fast-verified {len(entries)} factory runtime files; "
                 f"authorized updates {len(update_entries)}"
             )
+            print(
+                "runtime-integrity profile_ms "
+                f"total={(time.perf_counter_ns() - total_started) // 1_000_000} "
+                f"inventory={inventory_ms} overrides={overrides_ms} cache={cache_ms}"
+            )
             return 0
 
+        phase_started = time.perf_counter_ns()
         for entry in entries:
             packaged = no_symlink_path(PACKAGE_ROOT, safe_relative(entry["path"]))
             if not matches(packaged, entry):
                 raise ValueError(f"packaged runtime checksum mismatch: {entry['path']}")
+        package_ms = (time.perf_counter_ns() - phase_started) // 1_000_000
 
+        phase_started = time.perf_counter_ns()
         recovered = 0
         for entry, package_root in effective:
             relative = safe_relative(entry["path"])
@@ -425,8 +474,28 @@ def verify_runtime() -> int:
                 assert package_root is not None
                 repair(entry, package_root)
                 recovered += 1
+        verify_repair_ms = (time.perf_counter_ns() - phase_started) // 1_000_000
+        phase_started = time.perf_counter_ns()
         if stamp_path.parent.is_dir() and (stamp_path.parent.lstat().st_mode & 0o077) == 0:
-            atomic_write(stamp_path, (expected_stamp + "\n").encode("ascii"), 0o600)
+            identities = {}
+            for entry, _ in effective:
+                target = no_symlink_path(LIVE_ROOT, safe_relative(entry["path"]))
+                identity = file_identity(target, entry["size"])
+                if identity is None:
+                    raise ValueError(f"runtime file changed after verification: {entry['path']}")
+                identities[entry["path"]] = identity
+            stamp_document = {
+                "version": VERIFIED_STAMP_VERSION,
+                "manifest": expected_stamp,
+                "files": identities,
+            }
+            atomic_write(
+                stamp_path,
+                (json.dumps(stamp_document, sort_keys=True, separators=(",", ":")) + "\n")
+                .encode("ascii"),
+                0o600,
+            )
+        stamp_ms = (time.perf_counter_ns() - phase_started) // 1_000_000
         event(
             f"runtime-integrity result=verified recovered={recovered} "
             f"authorized-updates={len(update_entries)}"
@@ -434,6 +503,12 @@ def verify_runtime() -> int:
         print(
             f"verified {len(entries)} factory runtime files; "
             f"authorized updates {len(update_entries)}; recovered {recovered}"
+        )
+        print(
+            "runtime-integrity profile_ms "
+            f"total={(time.perf_counter_ns() - total_started) // 1_000_000} "
+            f"inventory={inventory_ms} overrides={overrides_ms} cache={cache_ms} "
+            f"package={package_ms} verify_repair={verify_repair_ms} stamp={stamp_ms}"
         )
         return 0
     except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as error:

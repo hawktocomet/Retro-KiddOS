@@ -64,7 +64,16 @@ else
     unset KIDDOS_TEST_GAME_OVERLAY_LIBRARY KIDDOS_TEST_GAME_OVERLAY_SHA256
 fi
 
-UI_BIN="${KIDDOS_ACCEPTED_UI:-$WORKSPACE/build/arm64/kiddos-ui}"
+# The binary compiled above is the sole UI input for this image. Allowing a
+# second accepted-UI path here can put one binary in SYSTEM and another in the
+# update ZIP/runtime stage, where integrity repair then restores the mismatch.
+UI_BIN="$WORKSPACE/build/arm64/kiddos-ui"
+if [[ -n "${KIDDOS_ACCEPTED_UI:-}" && -f "$KIDDOS_ACCEPTED_UI" && \
+      "$(sha256sum "$KIDDOS_ACCEPTED_UI" | awk '{print $1}')" != \
+      "$(sha256sum "$UI_BIN" | awk '{print $1}')" ]]; then
+    echo "KIDDOS_ACCEPTED_UI does not match the UI compiled in this build; refusing split runtime inputs." >&2
+    exit 2
+fi
 HW_BIN="${KIDDOS_ACCEPTED_HARDWARE:-$WORKSPACE/build/arm64/hardware-service/retropixel-server}"
 
 echo "=== [2/3] Computing input hashes ==="

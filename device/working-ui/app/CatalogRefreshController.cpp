@@ -3,10 +3,7 @@
 
 #include "CatalogRefreshController.hpp"
 
-#include "../services/GameCatalog.hpp"
-#include "../services/MovieCatalog.hpp"
-#include "../services/MusicCatalog.hpp"
-#include "../services/TVShowCatalog.hpp"
+#include "../services/CatalogLoader.hpp"
 
 #include <cstdio>
 #include <filesystem>
@@ -57,10 +54,7 @@ bool CatalogRefreshController::poll(std::uint32_t now) {
     if (!slotsChanged && !experienceChanged)
         return false;
 
-    if (!KiddosServices::loadGameSlots() ||
-        !KiddosServices::loadMovies() ||
-        !KiddosServices::loadMusic() ||
-        !KiddosServices::loadTVShows()) {
+    if (!KiddosServices::loadAllCatalogs()) {
         std::fprintf(stderr,
             "KiddOS: changed catalog could not be loaded; will retry.\n");
         return false;

@@ -134,7 +134,7 @@ def rotate_log(log_dir: Path, incoming_size: int) -> None:
     sync_directory(log_dir)
 
 
-def append_event(message: str, limit: int = 1200) -> bool:
+def append_event(message: str, limit: int = 1200, *, durable: bool = False) -> bool:
     log_dir = ACTIVE_LOG_DIR if ACTIVE_LOG_DIR is not None else select_log_dir()
     if log_dir is None:
         return False
@@ -157,8 +157,8 @@ def append_event(message: str, limit: int = 1200) -> bool:
                 os.fchmod(output.fileno(), 0o600)
                 output.write(line)
                 output.flush()
-                os.fsync(output.fileno())
-            sync_directory(log_dir)
+                if durable:
+                    os.fsync(output.fileno())
             fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
         return True
     except OSError:
@@ -410,6 +410,7 @@ def snapshot() -> int:
     snapshot_text = (
         f"phase={startup_phase()} failed={failed} jobs={jobs} states={states} "
         f"mounts={run_findmnt()} hardware={hardware_readiness()} "
+        f"early-kernel={kernel_tail()} early-initramfs={early_log_tail()} "
         f"journal-tail={journal_tail()}"
     )
     digest = hashlib.sha256(snapshot_text.encode("utf-8")).hexdigest()
@@ -420,7 +421,7 @@ def snapshot() -> int:
     except OSError:
         previous = ""
     recorded = digest == previous or append_event(
-        "systemd-snapshot " + snapshot_text, limit=14000
+        "systemd-snapshot " + snapshot_text, limit=14000, durable=True
     )
     if recorded:
         state_file.write_text(digest + "\n", encoding="ascii")
@@ -456,12 +457,7 @@ def begin() -> int:
         wireless = f"wireless-selection-preprovisioned:{desired}"
     except OSError:
         wireless = "wireless-selection-state=not-yet-provisioned"
-    append_event(
-        f"boot-start phase={startup_phase()} wireless={wireless} "
-        f"early-kernel={kernel_tail()} early-initramfs={early_log_tail()} "
-        f"early-systemd-journal={journal_tail()}",
-        limit=30000,
-    )
+    append_event(f"boot-start phase={startup_phase()} wireless={wireless}")
     return 0
 
 

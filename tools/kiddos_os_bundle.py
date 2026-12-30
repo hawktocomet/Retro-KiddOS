@@ -3,7 +3,9 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import struct
+import subprocess
 import tempfile
 import time
 import zipfile
@@ -11,9 +13,15 @@ from pathlib import Path
 
 from kiddos_card import flush_file, safe_relative, revalidate_windows_card
 
-FORMAT = 'kiddos-os-update-v1'
+FORMAT = 'kiddos-os-update-v2'
 REQUIRED = {'boot/KERNEL', 'boot/SYSTEM', 'runtime/kiddos-ui', 'runtime/retropixel-server'}
-BOOT_FILES = {'kernel', 'system', 'kernel.md5', 'system.md5', 'dtb.img'}
+SYSTEM_RUNTIME_INVENTORY = 'usr/share/kiddos-release/runtime/runtime-inventory.json'
+SYSTEM_RUNTIME_UI = 'usr/share/kiddos-release/runtime/roms/.kiddos/kiddos-ui'
+BOOT_FILES = {
+    'kernel', 'system', 'kernel.md5', 'system.md5', 'dtb.img',
+    'rk3326-rppocket_v6_0-linux.dtb', 'logo.bmp', 'logo_kernel.bmp',
+    'post-sysroot.sh',
+}
 
 
 def digest(path):
@@ -37,6 +45,60 @@ def validate_name(name):
     return rel
 
 
+def read_squashfs_member(system, member):
+    """Read one SYSTEM member with unsquashfs without extracting the image."""
+    try:
+        result = subprocess.run(
+            ['unsquashfs', '-cat', '-no-progress', str(system), member],
+            check=False, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            timeout=60,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise RuntimeError(
+            f'Cannot inspect SYSTEM runtime member {member}: {error}') from error
+    if result.returncode != 0:
+        detail = result.stderr.decode('utf-8', errors='replace')[-1200:].strip()
+        raise RuntimeError(
+            f'Cannot inspect SYSTEM runtime member {member}: {detail or result.returncode}')
+    return result.stdout
+
+
+def verify_system_runtime_ui(system, update_ui):
+    """Require SYSTEM, its immutable inventory, and ZIP UI to name identical bytes."""
+    inventory_bytes = read_squashfs_member(system, SYSTEM_RUNTIME_INVENTORY)
+    embedded_ui = read_squashfs_member(system, SYSTEM_RUNTIME_UI)
+    try:
+        inventory = json.loads(inventory_bytes)
+        records = {record['path']: record for record in inventory['files']}
+        record = records['.kiddos/kiddos-ui']
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError) as error:
+        raise RuntimeError('SYSTEM runtime inventory has no valid KiddOS UI record.') from error
+
+    embedded_hash = hashlib.sha256(embedded_ui).hexdigest()
+    update_hash = digest(update_ui)
+    if (not isinstance(record.get('mode'), int) or
+            isinstance(record.get('mode'), bool) or
+            record.get('mode') not in (0o644, 0o755)):
+        raise RuntimeError('SYSTEM runtime inventory has an invalid KiddOS UI mode.')
+    if (embedded_hash != record.get('sha256') or
+            len(embedded_ui) != record.get('size')):
+        raise RuntimeError(
+            'SYSTEM embedded KiddOS UI differs from its runtime integrity inventory.')
+    update_mode = stat.S_IMODE(Path(update_ui).stat().st_mode)
+    if (embedded_hash != update_hash or
+            len(embedded_ui) != Path(update_ui).stat().st_size or
+            update_mode != record.get('mode')):
+        raise RuntimeError(
+            'Update runtime/kiddos-ui differs from the UI embedded in SYSTEM.')
+    return {
+        'embedded_path': SYSTEM_RUNTIME_UI,
+        'inventory_path': SYSTEM_RUNTIME_INVENTORY,
+        'ui_sha256': embedded_hash,
+        'ui_size': len(embedded_ui),
+        'inventory_sha256': hashlib.sha256(inventory_bytes).hexdigest(),
+    }
+
+
 def export_bundle(boot, games, output):
     boot, games, output = Path(boot), Path(games), Path(output)
     files = {}
@@ -55,7 +117,10 @@ def export_bundle(boot, games, output):
             files[f'runtime/{path.relative_to(runtime).as_posix()}'] = path
     if not REQUIRED <= files.keys():
         raise RuntimeError('Image is missing required KiddOS boot/runtime files.')
+    runtime_coherence = verify_system_runtime_ui(
+        files['boot/SYSTEM'], files['runtime/kiddos-ui'])
     manifest = {'format': FORMAT, 'files': {}}
+    manifest['runtime_coherence'] = runtime_coherence
     output.parent.mkdir(parents=True, exist_ok=True)
     if output.exists():
         raise RuntimeError(f'Output already exists: {output}')
@@ -68,7 +133,14 @@ def export_bundle(boot, games, output):
                 validate_name(name)
                 if path.is_symlink():
                     raise RuntimeError(f'Unexpected symlink: {path}')
-                manifest['files'][name] = {'size': path.stat().st_size, 'sha256': digest(path)}
+                mode = stat.S_IMODE(path.stat().st_mode)
+                if mode not in (0o644, 0o755):
+                    raise RuntimeError(f'Unsupported runtime/boot file mode: {name}: {mode:o}')
+                manifest['files'][name] = {
+                    'size': path.stat().st_size,
+                    'sha256': digest(path),
+                    'mode': mode,
+                }
                 z.write(path, name)
             z.writestr('manifest.json', json.dumps(manifest, indent=2))
         tmp.replace(output)
@@ -81,6 +153,16 @@ def read_manifest(z):
     files = manifest.get('files', {})
     if manifest.get('format') != FORMAT or not REQUIRED <= files.keys():
         raise RuntimeError('Not a complete KiddOS OS update bundle.')
+    coherence = manifest.get('runtime_coherence')
+    ui_meta = files.get('runtime/kiddos-ui', {})
+    if (not isinstance(coherence, dict) or
+            coherence.get('embedded_path') != SYSTEM_RUNTIME_UI or
+            coherence.get('inventory_path') != SYSTEM_RUNTIME_INVENTORY or
+            coherence.get('ui_sha256') != ui_meta.get('sha256') or
+            coherence.get('ui_size') != ui_meta.get('size') or
+            not isinstance(coherence.get('inventory_sha256'), str) or
+            len(coherence['inventory_sha256']) != 64):
+        raise RuntimeError('Update bundle SYSTEM/UI runtime coherence is missing or inconsistent.')
     names = z.namelist()
     if len(names) != len(set(n.casefold() for n in names)) or set(names) != {'manifest.json', *files}:
         raise RuntimeError('Unexpected or duplicate files in update bundle.')
@@ -88,6 +170,8 @@ def read_manifest(z):
         validate_name(name)
         if z.getinfo(name).file_size != meta['size'] or meta['size'] <= 0 and name in REQUIRED:
             raise RuntimeError(f'Invalid file size: {name}')
+        if not isinstance(meta.get('mode'), int) or meta['mode'] not in (0o644, 0o755):
+            raise RuntimeError(f'Invalid file mode: {name}')
     return files
 
 
@@ -100,6 +184,7 @@ def extract_verified(z, files, boot_stage, runtime_stage):
         with z.open(name) as source, out.open('wb') as target:
             shutil.copyfileobj(source, target, 4 * 1024 * 1024)
             flush_file(target)
+        out.chmod(meta['mode'])
         if digest(out) != meta['sha256']:
             raise RuntimeError(f'Checksum mismatch: {name}')
 
@@ -203,6 +288,7 @@ def verified_copy(source, target):
     with source.open('rb') as sf, target.open('xb') as df:
         shutil.copyfileobj(sf, df, 4 * 1024 * 1024)
         flush_file(df)
+    target.chmod(stat.S_IMODE(source.stat().st_mode))
     if digest(source) != digest(target):
         raise RuntimeError(f'Copy verification failed: {source}')
 
@@ -270,6 +356,10 @@ def apply_update(bundle, boot, games, validate, backup, report, workspace=None):
                 raise RuntimeError('Insufficient computer disk space for verified OS staging and rollback.')
             report(15, 'Verifying new OS files on the computer…')
             extract_verified(z, files, bnew, gnew)
+            # A self-consistent manifest is not enough: inspect the actual
+            # extracted SYSTEM and refuse a bundle whose UI differs from its
+            # immutable fallback or inventory.
+            verify_system_runtime_ui(bnew / 'SYSTEM', gnew / 'kiddos-ui')
 
         # Use actual allocation units to estimate the net space, not a second copy.
         changes = []

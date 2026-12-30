@@ -383,6 +383,53 @@ int main() {
           restored[2][1].empty(),
           "clearing a slot only clears its reference");
 
+    Slots batchSlots{};
+    batchSlots[0][0] = "gb/Tetris.gb";
+    batchSlots[1][0] = "movies/Film.mp4";
+    batchSlots[2][0] = "music/Playlist";
+    batchSlots[3][0] = "tvshows/Show/Season 01";
+    const fs::path batchSlotsPath = root / "settings/batch-slots.conf";
+    const fs::path batchExperiencePath = root / "settings/batch-experience.conf";
+    CatalogItems batchItems;
+    check(saveSlots(batchSlotsPath, batchSlots) &&
+          loadConfiguredCatalogs(root, batchSlotsPath, batchExperiencePath,
+                                 batchItems),
+          "one configured catalog batch resolves all four categories");
+    check(batchItems[0].size() == 1 && batchItems[0][0].title == "Tetris" &&
+          batchItems[1].size() == 1 && batchItems[1][0].title == "Film" &&
+          batchItems[2].size() == 1 && batchItems[2][0].title == "Playlist" &&
+          batchItems[3].size() == 1 &&
+          batchItems[3][0].title == "Show Season 01",
+          "shared catalog batch preserves each category's Direct Play selection");
+    const std::array<Category, 4> categories = {
+        Category::Games, Category::Movies, Category::Music, Category::TVShows
+    };
+    const auto sameItems = [](const std::vector<Item>& left,
+                              const std::vector<Item>& right) {
+        if (left.size() != right.size()) return false;
+        for (std::size_t index = 0; index < left.size(); ++index) {
+            const Item& a = left[index];
+            const Item& b = right[index];
+            if (a.title != b.title || a.path != b.path ||
+                a.artwork != b.artwork || a.files != b.files ||
+                a.platform != b.platform ||
+                a.platformGroup != b.platformGroup ||
+                a.requiredCore != b.requiredCore)
+                return false;
+        }
+        return true;
+    };
+    bool matchesIndividualLoads = true;
+    for (const auto category : categories) {
+        std::vector<Item> individual;
+        matchesIndividualLoads = matchesIndividualLoads &&
+            loadConfiguredItems(root, batchSlotsPath, batchExperiencePath,
+                                category, individual) &&
+            sameItems(individual,
+                      batchItems[static_cast<std::size_t>(category)]);
+    }
+    check(matchesIndividualLoads,
+          "batch and existing individual catalog loads have identical results");
 
     // Shared slot resolution covers all four categories.
     auto reference = [&](const Item& item) {

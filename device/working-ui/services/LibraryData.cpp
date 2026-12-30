@@ -802,12 +802,11 @@ std::vector<Item> resolveExperience(
     return resolved;
 }
 
-bool loadConfiguredItems(const fs::path& romRoot,
-                         const fs::path& slotsPath,
-                         const fs::path& experiencePath,
-                         Category category,
-                         std::vector<Item>& items,
-                         const std::vector<fs::path>& coreRoots) {
+bool loadConfiguredCatalogs(const fs::path& romRoot,
+                            const fs::path& slotsPath,
+                            const fs::path& experiencePath,
+                            CatalogItems& items,
+                            const std::vector<fs::path>& coreRoots) {
     Slots slots{};
     Experience experience{};
     if (!loadSlots(slotsPath, slots)) return false;
@@ -821,10 +820,29 @@ bool loadConfiguredItems(const fs::path& romRoot,
             experiencePath, slots, experience, nullptr, &catalogs, romRoot))
         return false;
 
-    const auto discovered = catalogs[static_cast<std::size_t>(category)];
-    auto resolved = resolveExperience(
-        romRoot, slots, experience, category, discovered);
+    CatalogItems resolved;
+    for (const auto category : categories) {
+        const auto index = static_cast<std::size_t>(category);
+        resolved[index] = resolveExperience(
+            romRoot, slots, experience, category, catalogs[index]);
+    }
     items = std::move(resolved);
+    return true;
+}
+
+bool loadConfiguredItems(const fs::path& romRoot,
+                         const fs::path& slotsPath,
+                         const fs::path& experiencePath,
+                         Category category,
+                         std::vector<Item>& items,
+                         const std::vector<fs::path>& coreRoots) {
+    const auto index = static_cast<std::size_t>(category);
+    if (index >= 4) return false;
+    CatalogItems catalogs;
+    if (!loadConfiguredCatalogs(romRoot, slotsPath, experiencePath,
+                                catalogs, coreRoots))
+        return false;
+    items = std::move(catalogs[index]);
     return true;
 }
 

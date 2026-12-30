@@ -4,12 +4,14 @@
 #pragma once
 
 #include "../models/Models.hpp"
+#include "LibraryData.hpp"
 
 #include <vector>
 
 namespace KiddosServices {
 
 bool loadGameSlots();
+bool loadGameSlots(const std::vector<KiddosLibrary::Item>& items);
 const std::vector<Game>& games();
 
 } // namespace KiddosServices

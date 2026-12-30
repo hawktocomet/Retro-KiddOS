@@ -2,7 +2,7 @@
 Description=KiddOS GAMES content partition
 DefaultDependencies=no
 Requires=storage.mount
-After=local-fs.target storage.mount
+After=storage.mount
 Before=umount.target
 Conflicts=umount.target
 
@@ -13,4 +13,4 @@ Type=exfat
 Options=noatime
 
 [Install]
-WantedBy=kiddos.target
+WantedBy=local-fs.target

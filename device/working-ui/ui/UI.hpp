@@ -130,7 +130,8 @@ void beginArtworkPageTransition(UI& ui, int direction);
 int artworkPageOffset(const UI& ui);
 void drawSimplePanel(UI& ui);
 
-bool openUI(UI& ui, bool initializeLibraryArtwork = true);
+bool openUI(UI& ui, bool initializeLibraryArtwork = true,
+            bool logStartupPhases = false);
 void closeUI(UI& ui);
 
 void updateWifiStatus(UI& ui);
@@ -139,6 +140,9 @@ void startWifiConnection(UI& ui, const WifiNetwork& network,
                          const std::string& password);
 void pollWifiConnection(UI& ui);
 void cancelWifiConnection(UI& ui);
+void openWifiSettings(UI& ui);
+void pollWifiServices(UI& ui);
+void cancelWifiServices(UI& ui);
 void moveWifiSelection(UI& ui, int direction);
 void refreshWifiMenuText(UI& ui);
 void refreshWifiSettings(UI& ui);
@@ -148,6 +152,7 @@ bool activateWifiKeyboardKey(UI& ui);
 
 void updateBattery(UI& ui);
 void updateSelectedGameText(UI& ui, int selected);
+void refreshHomeArtwork(UI& ui);
 void refreshGameArtwork(UI& ui);
 void refreshMediaArtwork(UI& ui);
 void refreshMusicTrackArtwork(UI& ui, int playlistIndex,

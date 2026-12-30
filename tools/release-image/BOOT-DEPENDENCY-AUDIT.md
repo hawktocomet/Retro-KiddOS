@@ -1,24 +1,63 @@
-# Boot dependency audit
+# KiddOS boot dependency audit
 
-| Area | Retained dependency and responsibility | Ownership decision |
+| Area | Current dependency | Decision |
 |---|---|---|
-| Boot ROM / U-Boot | Existing board boot chain loads `KERNEL`, initramfs, and DTB from RETROPIXEL. The FAT logo is a data file consumed by the existing bootloader. | Retain unchanged. No bootloader rebuild. |
-| Kernel / device tree | Accepted Linux 4.4.189 KERNEL and exact accepted PWM/backlight Linux DTB provide SoC, panel, power, input, wireless, and audio support. | Pin the original KERNEL SHA-256 and copy it byte-for-byte. Retain the accepted DTB. No kernel rebuild or initramfs repack. |
-| Initramfs | Mounts RETROPIXEL and STORAGE by fixed UUID, then switches root; parses `nosplash` before its splash step. | Retain byte-for-byte. The selected extlinux APPEND line sets `nosplash`; early persistent FAT diagnostics are unavailable before systemd. |
-| SYSTEM / platform libraries | Vendor SquashFS has the systemd build, libc, graphics stack, ALSA, SDL, DRM/framebuffer support, input/audio/power libraries, command-line utilities, and emulator/media playback dependencies. | Retain as compatible platform dependency; patch target, configuration, and service enablement offline. |
-| Systemd core | `sysinit.target`, `basic.target`, `multi-user.target`, journald, local-fs, udev, machine-id, overlay merge, time sync, and shutdown targets. | Retain conventional system initialization. `default.target` now points to `kiddos.target`. |
-| Storage / GAMES mount | `storage.mount` mounts STORAGE by its established UUID during local filesystem setup. STORAGE begins as 512 MiB EXT4 to hold the preserved Factory defaults and expands once to the established 2,064,385-sector size. Before KiddOS starts, `kiddos-firstboot-resize.service` creates a card-sized exFAT GAMES partition at `/storage/roms` using the bundled legacy exFAT formatter. | Preserve STORAGE UUID/label and the 16 MiB alignment gap. Require 512-byte sectors, a supported MBR card size, and the verified RETROPIXEL/STORAGE geometry before changes. Resume only from the factory marker/recovery state; do not format an existing valid GAMES volume. |
-| Display / GPU | Kernel panel/backlight DTB, vendor DRM/framebuffer drivers, vendor graphics libraries, and the accepted frontend. | Retain proven hardware stack; do not replace kernel/DTB. KiddOS owns Home startup. |
-| Input / audio / power | Kernel input and audio drivers, ALSA configuration, battery monitor, and accepted KiddOS hardware server. | Retain drivers and battery reporting; KiddOS hardware service owns controls/audio policy. Disable duplicate stock key, LED, headphone, and volume scripts. |
-| Wireless | Kernel wireless support, accepted Aircrack module overlay, native overlay service, ConnMan, D-Bus, and one-boot unclean-failure fallback. | Keep driver selection required before overlay merge. Defer selector-consumption diagnostics until after KiddOS target activation; the consumer cannot gate udev or Home. Recovery-marker syncs remain unchanged. |
-| Emulator / media playback | Existing RetroArch, Gambatte core, mpv, SDL, audio/video libraries and accepted ROM-launcher behavior. | Retain platform components and required core/support files. KiddOS Home replaces EmulationStation as frontend. |
-| KiddOS services | First-boot expansion, GAMES mount, runtime integrity, identity, hardware server, Wi-Fi preference, diagnostics, persistent journal setup, storage sync, and KiddOS Home units. | KiddOS-owned explicit services. Expansion runs before local filesystem completion; every STORAGE writer and launcher, including persistent journal setup, is gated by the persistent and per-boot markers. Journald remains volatile during the provisioning boot so the offline EXT4 check and resize can unmount STORAGE. Persistent journal setup starts before journal flush on the next boot. Diagnostics remain best effort and independent of Home. |
-| Removed stock startup | `fs-resize.service/target`, resize marker, `userconfig.service`, `usercache.service`, bulk-copy scripts, `amberelec.target`, `amberelec-autostart.service`, EmulationStation, stock RetroArch frontend service, WebUI, stock SMB/Avahi discovery, stock duplicate volume/key/headphone/LED helpers, debug-shell config, and last-game startup. | Mask, remove from generated SYSTEM, or omit their enablement. Required platform behavior is retained explicitly. |
+| Boot ROM / U-Boot | Pinned board bootloader reads RETROPIXEL and the 720×720 `logo.bmp`. | Keep unchanged. Pass 6's KiddOS boot logo profile remains selected. |
+| Kernel / DTB | Pinned Linux 4.4.189 KERNEL and accepted panel, backlight, input, audio and wireless DTB. | Keep kernel and bootloader byte-identical. Reproducibly derive the DTB from the pinned input with `loglevel=4` and the Pass 6 no-kernel-logo route. |
+| Initramfs | Vendor splash is embedded in the retained kernel cpio image. | Keep pinned bytes. Pass 6 Extlinux `nosplash` avoids the vendor splash without repacking initramfs. |
+| SYSTEM | LibreELEC systemd, libc, SDL, DRM/framebuffer, audio, input, power, media and emulator support. | Keep compatible platform payloads; replace only startup ownership and KiddOS-owned configuration. |
+| `local-fs.target` | STORAGE, GAMES, `/tmp`, `/var`, kernel overlays. | Keep required filesystems and overlays. GAMES now follows STORAGE directly and is ordered as a local filesystem so its mount can overlap other local filesystem setup. |
+| Runtime integrity | `sysinit.target` wants `kiddos-runtime-integrity.service`; the service requires `/storage/roms` and stays before `basic.target`. | Start at the earliest required mount readiness. Retain all checks, authorized update handling, repair, atomic writes and failure diagnostics. |
+| Udev and modules | udev sockets, daemon, trigger, module load, kernel overlays. | Keep. Panel, input, storage and wireless device discovery remain mandatory; the hardware service still waits for completed coldplug. |
+| KiddOS hardware and Home | Hardware server and UI are wanted by `kiddos.target`; Home requires hardware and integrity. | Keep. Home is not ordered before hardware, runtime validation or GAMES. Catalog batching and SDL/catalog overlap remain intact. |
+| Database and tmpfs paths | `tmp-assets`, `tmp-cores`, `tmp-database`, `tmp-joypads`, `tmp-overlays`, `tmp-shaders`, and `/tmp`. | Keep emulator paths and mounts. They retain runtime behavior and are not replaced with speculative lazy mounts. |
+| Network startup | ConnMan, firewall, network base, Wi-Fi preference, health timer, identity and conditional SSH. | Start from Parent Center after Home. Firewall starts before the ConnMan transaction. `multi-user.target` no longer gates KiddOS startup. |
+| D-Bus and logind | D-Bus socket activation and logind. | Keep sockets; start logind in KiddOS target for input, power and inhibitor compatibility. D-Bus service starts for network requests. |
+| Wireless driver | Stock and alternative RTL8188EU modules coexist; factory selector currently selects Aircrack. | Keep selection, health and fallback until Green validates stock scan, connect, DHCP, reconnect and radio toggling. Loaded driver on Green is unknown because SSH authentication failed. |
+| Offline recovery | FAT marker `KIDDOS-DIAGNOSTICS/RESTORE-NETWORK`; recovery code checks both mount UUIDs. | Keep as an explicit path. On success record its request ID, remove the marker with RETROPIXEL temporarily writable, sync, then restore read-only. No marker means no network service startup. |
+| Persistent journal and diagnostics | Journal storage in sysinit before journal flush; diagnostic events and a 60-second snapshot timer. | Keep persistent failures and filesystem safety. Keep expensive snapshots off the first-frame path. |
+| Swap | Vendor swap helper enabled only through `kiddos.target`, after Home and local filesystems. | Keep the validated deferred ordering. Reject a dependency on early `swap.target`. |
+| Shutdown | Storage sync, random seed and KiddOS logo services. | Keep. The shutdown logo still writes through the framebuffer after Home stops. |
+| Generators | `systemd-debug-generator`; user `systemd-xdg-autostart-generator`. | Keep installed. Debug generator needs an explicit argument; user generator does not run in normal system startup. |
+| Legacy appliance services | AmberELEC/EmulationStation, filesystem resize, userconfig/usercache, WebUI, Samba/Avahi/WS-Discovery, duplicate audio/input/volume helpers, debug shell. | Remove or mask. KiddOS owns the frontend and hardware policy; media, saves and user settings remain on their existing data partitions. |
+| ConnMan VPN / standalone supplicant | Unit files exist but are not enabled. | Keep disabled. KiddOS has no VPN feature; ConnMan owns the normal Wi-Fi flow. Do not remove shared wireless dependencies before Green validation. |
 
-## Remaining vendor dependencies
+## Enabled startup groups
 
-The image continues to use the vendor bootloader, byte-identical kernel/initramfs, device tree, SquashFS package layout, system libraries, kernel overlays, ConnMan, battery monitor, emulator/media binaries, and accepted hardware libraries. The generated EXT4 feature set matches the source firmware's filesystem feature baseline; `orphan_file`, `64bit`, and `metadata_csum_seed` are excluded so the retained initramfs checker can check STORAGE without `nofsck`.
+The assembled default target is `kiddos.target`. Its direct wants are KiddOS
+hardware and Home, battery monitoring, logind, explicit network recovery,
+shutdown tracking, storage sync, deferred swap, GAMES, and the six emulator
+tmpfs mounts. It no longer requires or follows `multi-user.target`, and it
+does not start the Wi-Fi policy or wireless health timer.
+
+`local-fs.target` wants `storage.mount`, `storage-roms.mount`, `tmp.mount`,
+`var.mount` and `kernel-overlays.service`. `sysinit.target` wants runtime
+integrity, hardware, journal storage, boot diagnostics, the bounded diagnostic
+timer, udev, module loading, sysctl, machine identity, time setup and the
+systemd filesystem/device setup services. `basic.target` still wants entropy
+and the condition-gated version banner. The D-Bus, journal, initctl, sysext
+and udev sockets remain under `sockets.target`; tmpfiles cleanup remains
+timer-driven.
+
+The image builder clears `multi-user.target.wants`. Parent Center starts
+`iptables.service` first, then D-Bus, `network-base.service`, ConnMan, the
+saved Wi-Fi policy, the wireless health timer and the identity/authorized SSH
+units. The network target pulls its base configuration only after ConnMan
+starts. The offline marker follows the same service path but only when its
+condition is present.
 
 ## Ordering checks
 
-`storage.mount` is wanted by `local-fs.target`; `kiddos-firstboot-resize.service` is required by `kiddos.target` and runs after local filesystems but before `storage-roms.mount`. It only changes partitions with the persistent factory marker. A second volatile gate keeps KiddOS services held if reboot does not complete the first-boot transaction. The sysinit-level `kiddos-journal-storage.service` has the same gates and is skipped during expansion; its ordering before `systemd-journal-flush.service` remains active on normal boots. On later boots the expansion condition skips, then `storage-roms.mount` mounts GAMES by label. `kiddos.target` follows `multi-user.target` and requires the expansion transaction to complete or be skipped. KiddOS Home requires successful runtime integrity and hardware-service startup and waits for GAMES and the retained emulator overlay mounts. The wireless selector is required before kernel-overlay merge. Selector-consumption diagnostics are wanted by KiddOS target, ordered after KiddOS target, udev, and module loading, and have no dependency edge into Home. The final image build runs `systemd-analyze verify` against the assembled SYSTEM tree; a mounted-filesystem regression verifies that an open journal file blocks ordinary unmount until its handle is released.
+`storage-roms.mount` has `Requires=storage.mount` and `After=storage.mount`,
+with no `After=local-fs.target`. `kiddos-runtime-integrity.service` uses
+`RequiresMountsFor=/storage/roms`, is wanted by `sysinit.target`, and remains
+before `basic.target`. KiddOS hardware remains after local filesystems,
+udev trigger and runtime integrity. Home remains after local filesystems and
+hardware. The swap regression test reproduces the historical early-swap
+cycle and rejects reintroduction. The image builder runs
+`systemd-analyze verify` against the assembled SYSTEM and rejects cycle,
+missing-unit and startup-inventory errors.
+
+See [SERVICE-AUDIT.md](SERVICE-AUDIT.md) for individual unit and generator
+decisions, and [WIRELESS-ARCHITECTURE.md](../../docs/WIRELESS-ARCHITECTURE.md)
+for the on-demand network and recovery paths.

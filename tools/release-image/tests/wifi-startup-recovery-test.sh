@@ -17,8 +17,11 @@ SHUTDOWN="$ROOT/tools/release-image/wireless/clean-shutdown.sh"
 
 "$ROOT/tools/release-image/tests/wifi-policy-test.sh"
 grep -Fq 'After=connman.service local-fs.target' "$SERVICE"
-grep -Fq 'ExecStart=/usr/libexec/kiddos-wifi-policy' "$SERVICE"
-grep -Fq 'Wants=kiddos-wifi-policy.service' "$TARGET"
+grep -Fq 'ExecStart=/usr/libexec/kiddos-wifi-policy --apply' "$SERVICE"
+grep -Fq 'TimeoutStartSec=20s' "$SERVICE"
+! grep -Fq 'kiddos-wifi-policy.service' "$TARGET"
+! grep -Fq 'rpp-wireless-health.timer' "$TARGET"
+! grep -Fq 'multi-user.target' "$TARGET"
 ! grep -Eq 'Requires=.*(kiddos-wifi-policy|wireless-health)' "$TARGET"
 ! grep -Eq 'After=.*(kiddos-wifi-policy|wireless-health)' "$HOME"
 grep -Fq 'RequiresMountsFor=/storage' "$SELECT"
@@ -34,7 +37,36 @@ grep -Fq 'wifi-not-restored-after-grace' "$HEALTH"
 grep -Fq 'After=kiddos-runtime-integrity.service kernel-overlays.service systemd-modules-load.service connman.service' "$HEALTH_SERVICE"
 grep -Fq 'After=kiddos-runtime-integrity.service' "$HEALTH_TIMER"
 grep -Fq 'WantedBy=kiddos.target' "$OFFLINE_RECOVERY"
+grep -Fq 'After=kiddos-runtime-integrity.service' "$OFFLINE_RECOVERY"
+! grep -Fq 'multi-user.target' "$OFFLINE_RECOVERY"
 grep -Fq 'kiddos-offline-network-recovery.service' "$ROOT/tools/release-image/build-owned-boot.py"
+grep -Fq 'startWifiServicesAsync(' "$ROOT/device/working-ui/services/WifiService.hpp"
+grep -Fq 'openWifiSettings(ui);' "$ROOT/device/working-ui/app/NavigationController.cpp"
+grep -Fq 'startWifiServicesAsync(ui.wifi.serviceStartup)' \
+    "$ROOT/device/working-ui/ui/UI.cpp"
+grep -Fq 'wifiToggleAction(' "$ROOT/device/working-ui/ui/UI.cpp"
+grep -Fq 'controller-raw event=joystick-button-down' \
+    "$ROOT/device/working-ui/app/Application.cpp"
+grep -Fq 'controller-input action=' "$ROOT/device/working-ui/app/NavigationController.cpp"
+grep -Fq 'toggle-callback reached screen=wifi-settings' \
+    "$ROOT/device/working-ui/app/NavigationController.cpp"
+grep -Fq 'ui toggle callback action=' "$ROOT/device/working-ui/ui/UI.cpp"
+grep -Fq 'service-start request stage=firewall' \
+    "$ROOT/device/working-ui/services/WifiService.cpp"
+grep -Fq ' child-exit stage=' \
+    "$ROOT/device/working-ui/services/WifiService.cpp"
+grep -Fq 'radio-command request command=' \
+    "$ROOT/device/working-ui/services/WifiService.cpp"
+grep -Fq 'wifi-control.log' \
+    "$ROOT/device/working-ui/services/WifiService.cpp"
+grep -Fq 'wifiPowerDisplayLabel(' \
+    "$ROOT/device/working-ui/ui/SharedHeader.cpp"
+grep -Fq 'wifiPowerDisplayLabel(' "$ROOT/device/working-ui/ui/UI.cpp"
+! grep -Fq 'if (!ui.wifi.powerKnown)' "$ROOT/device/working-ui/ui/UI.cpp"
+grep -Fq 'iptables.service' "$ROOT/device/working-ui/services/WifiService.cpp"
+grep -Fq 'startWifiServicesAsync' "$ROOT/device/working-ui/tests/wifi_service_test.cpp"
+grep -Fq 'WifiPagePhase::Uninitialized' \
+    "$ROOT/device/working-ui/tests/wifi_service_test.cpp"
 grep -Fq 'decision=unclean-fallback' "$BOOT_GUARD"
 grep -Fq 'sync' "$BOOT_GUARD"
 grep -Fq 'sync' "$HEALTH"

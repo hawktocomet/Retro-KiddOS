@@ -28,7 +28,10 @@ bool loadGameSlots() {
         std::fprintf(stderr, "KiddOS: unable to load configured games\n");
         return false;
     }
+    return loadGameSlots(items);
+}
 
+bool loadGameSlots(const std::vector<KiddosLibrary::Item>& items) {
     std::vector<Game> next;
     next.reserve(items.size());
     for (const auto& item : items) {

@@ -34,6 +34,7 @@ public:
         std::vector<std::filesystem::path> coreRoots = {});
 
     bool initialize();
+    const KiddosLibrary::CatalogItems& initialCatalogs() const;
     void openCategory(KiddosLibrary::Category category);
     void openLibrary();
     void moveSlot(int rowDelta, int columnDelta);
@@ -126,6 +127,7 @@ private:
     ItemListPurpose itemListPurpose_ = ItemListPurpose::DirectAssignment;
     std::vector<KiddosLibrary::Item> items_;
     std::vector<KiddosLibrary::Item> discoveredItems_;
+    KiddosLibrary::CatalogItems initialCatalogs_;
     std::vector<KiddosLibrary::Item> orderItems_;
     std::vector<std::string> orderBaseline_;
     std::string orderPickedReference_;

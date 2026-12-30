@@ -68,21 +68,11 @@ bool ParentCenterController::initialize() {
         slotsReady = KiddosLibrary::saveSlots(slotsPath_, slots_);
     }
 
-    std::array<std::vector<KiddosLibrary::Item>, 4> catalogs;
-    const std::array<KiddosLibrary::Category, 4> categories = {
-        KiddosLibrary::Category::Games, KiddosLibrary::Category::Movies,
-        KiddosLibrary::Category::Music, KiddosLibrary::Category::TVShows
-    };
-    for (std::size_t index = 0; index < categories.size(); ++index)
-        catalogs[index] = KiddosLibrary::discover(
-            romRoot_, categories[index], coreRoots_);
-
     const bool experienceReady = slotsReady &&
-        KiddosLibrary::loadOrMigrateExperience(
-            experiencePath_, slots_, experience_, nullptr, &catalogs,
-            romRoot_);
+        KiddosLibrary::loadConfiguredCatalogs(
+            romRoot_, slotsPath_, experiencePath_, initialCatalogs_, coreRoots_) &&
+        KiddosLibrary::loadExperience(experiencePath_, experience_);
     ready_ = slotsReady && experienceReady;
-    if (ready_) rebuildItems();
 
     KiddosAudio::Settings audioSettings;
     KiddosAudio::SettingsStore audioStore((configRoot_ / "audio.conf").string());
@@ -107,6 +97,10 @@ bool ParentCenterController::initialize() {
     ThemeSettingsStore themeStore(configRoot_ / "theme.conf");
     if (!themeStore.loadOrDefault(themeIndex_)) themeIndex_ = 0;
     return ready_;
+}
+
+const KiddosLibrary::CatalogItems& ParentCenterController::initialCatalogs() const {
+    return initialCatalogs_;
 }
 
 void ParentCenterController::openCategory(KiddosLibrary::Category category) {
@@ -663,7 +657,8 @@ bool ParentCenterController::persistExperience() {
 }
 
 void ParentCenterController::rebuildItems() {
-    discoveredItems_ = KiddosLibrary::discover(romRoot_, category_, coreRoots_);
+    discoveredItems_ = KiddosLibrary::discover(
+        romRoot_, category_, coreRoots_);
     std::vector<KiddosLibrary::Item> ordered;
     ordered.reserve(discoveredItems_.size());
     const auto& references = experience_.collectionOrder[

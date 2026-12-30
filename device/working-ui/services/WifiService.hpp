@@ -5,6 +5,7 @@
 
 #include "../models/Models.hpp"
 
+#include <chrono>
 #include <sys/types.h>
 #include <string>
 #include <vector>
@@ -15,6 +16,10 @@ struct WifiReading {
     WifiStatus status = WifiStatus::Unknown;
     bool powerKnown = false;
     bool powered = false;
+    bool commandSucceeded = false;
+    bool commandTimedOut = false;
+    bool technologyFound = false;
+    int commandExitCode = -1;
 };
 
 struct WifiInterfaceInfo {
@@ -44,6 +49,24 @@ struct WifiConnection {
     std::string outputText;
 };
 
+// Long-running service and radio operations are polled from the SDL loop so
+// systemd or ConnMan readiness cannot block controller input.
+struct WifiOperation {
+    pid_t pid = -1;
+    std::chrono::steady_clock::time_point deadline{};
+    bool startsNetworkServices = false;
+    int stage = 0;
+    std::string executable;
+};
+
+enum class WifiOperationResult {
+    Idle,
+    Running,
+    Succeeded,
+    Failed,
+    TimedOut
+};
+
 enum class WifiConnectionResult {
     Idle,
     Running,
@@ -53,7 +76,19 @@ enum class WifiConnectionResult {
 };
 
 WifiReading readWifiStatus();
-bool setWifiPower(bool enabled);
+// Writes a bounded, credential-free event to the persistent diagnostics area
+// and the system journal. Messages must not contain SSIDs or passwords.
+void recordWifiDiagnostic(const std::string& message);
+// Start network access only after a parent opens Wi-Fi management.
+bool startWifiServicesAsync(
+    WifiOperation& operation,
+    std::chrono::seconds timeout = std::chrono::seconds(30));
+bool setWifiPowerAsync(
+    bool enabled,
+    WifiOperation& operation,
+    std::chrono::seconds timeout = std::chrono::seconds(10));
+WifiOperationResult pollWifiOperation(WifiOperation& operation);
+void cancelWifiOperation(WifiOperation& operation);
 WifiInterfaceInfo readWifiInterfaceInfo();
 bool forgetWifiNetwork(const std::string& helperPath,
                        const std::string& servicePath);

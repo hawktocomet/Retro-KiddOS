@@ -1,0 +1,14 @@
+[Unit]
+Description=Show the KiddOS logo during shutdown
+DefaultDependencies=no
+After=kiddos-home.service
+Before=shutdown.target
+ConditionPathExists=/dev/fb0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/magick /usr/share/kiddos-release/branding/kiddos-boot-logo-720.png bgra:/dev/fb0
+TimeoutStartSec=5s
+
+[Install]
+WantedBy=shutdown.target

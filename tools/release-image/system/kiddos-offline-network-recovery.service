@@ -1,8 +1,9 @@
 [Unit]
 Description=Apply an explicitly requested local Wi-Fi and SSH recovery marker
 RequiresMountsFor=/storage
-After=multi-user.target kiddos-runtime-integrity.service connman.service
+After=kiddos-runtime-integrity.service
 ConditionPathIsMountPoint=/storage
+ConditionPathExists=/flash/KIDDOS-DIAGNOSTICS/RESTORE-NETWORK
 
 [Service]
 Type=oneshot

@@ -25,9 +25,15 @@ deploy_kiddos_incremental() (
         exit 2
     fi
     local preserve_gambatte_remap="${KIDDOS_PRESERVE_GAMBATTE_REMAP:-0}"
+    local ui_only="${KIDDOS_UI_ONLY:-0}"
+    local ui_service_unit="${KIDDOS_UI_SERVICE_UNIT:-}"
     if [[ "$preserve_gambatte_remap" != 0 &&
           "$preserve_gambatte_remap" != 1 ]]; then
         echo "ERROR: KIDDOS_PRESERVE_GAMBATTE_REMAP must be 0 or 1." >&2
+        exit 2
+    fi
+    if [[ "$ui_only" != 0 && "$ui_only" != 1 ]]; then
+        echo "ERROR: KIDDOS_UI_ONLY must be 0 or 1." >&2
         exit 2
     fi
 
@@ -118,9 +124,13 @@ deploy_kiddos_incremental() (
     transfer_for_id[early_unit]=early_unit
 
 
-    file_ids=(ui helper mpv gb gbc controller)
-    if [[ "$preserve_gambatte_remap" != 1 ]]; then
-        file_ids+=(remap)
+    if [[ "$ui_only" == 1 ]]; then
+        file_ids=(ui)
+    else
+        file_ids=(ui helper mpv gb gbc controller)
+        if [[ "$preserve_gambatte_remap" != 1 ]]; then
+            file_ids+=(remap)
+        fi
     fi
     for id in "${file_ids[@]}"; do
         [[ -f "${local_paths[$id]}" ]] || {
@@ -214,10 +224,12 @@ REMOTE_HASHES
     done <<< "$remote_hash_output"
 
     manifest=""
-    file_ids+=(runtime_controller)
-    for i in "${!asset_names[@]}"; do
-        file_ids+=("asset_${asset_names[$i]//./_}")
-    done
+    if [[ "$ui_only" != 1 ]]; then
+        file_ids+=(runtime_controller)
+        for i in "${!asset_names[@]}"; do
+            file_ids+=("asset_${asset_names[$i]//./_}")
+        done
+    fi
 
     for id in "${file_ids[@]}"; do
         if [[ "$id" == runtime_controller &&
@@ -253,6 +265,12 @@ REMOTE_HASHES
     done
 
     echo "Mode: $mode"
+    if [[ "$ui_only" == 1 ]]; then
+        echo "Deployment scope: KiddOS UI binary only"
+    fi
+    if [[ -n "$ui_service_unit" ]]; then
+        echo "UI service unit: $ui_service_unit"
+    fi
     echo "Files to install: $changed_files"
     echo "Files skipped by SHA-256: $skipped_files"
     if [[ "$preserve_gambatte_remap" == 1 ]]; then
@@ -305,6 +323,7 @@ REMOTE_DIR=/tmp/kiddos-deploy-stage
 DEPLOY_ID="$1"
 PRESERVE_GAMBATTE_REMAP="$2"
 REMAP_BEFORE="$3"
+UI_SERVICE_UNIT="$4"
 MANIFEST="$REMOTE_DIR/manifest-$DEPLOY_ID.tsv"
 REMOTE_INSTALL_HEADER
         printf "cat > '%s' <<'KIDDOS_DEPLOY_MANIFEST'\n" "$remote_dir/manifest-$deploy_id.tsv"
@@ -349,7 +368,11 @@ done < "$MANIFEST"
 
 rollback() {
     echo "Attempting automatic rollback..." >&2
-    systemctl stop kiddos-ui.service >/dev/null 2>&1 || true
+    if [ -n "$UI_SERVICE_UNIT" ]; then
+        systemctl stop "$UI_SERVICE_UNIT" >/dev/null 2>&1 || true
+    else
+        systemctl stop kiddos-ui.service >/dev/null 2>&1 || true
+    fi
     rollback_failed=0
     while IFS='|' read -r kind id target stage backup expected mode chunked transfer_id; do
         [ "$kind" = file ] || continue
@@ -368,7 +391,14 @@ rollback() {
     if [ "$has_early_files" -eq 1 ]; then
         systemctl daemon-reload || rollback_failed=1
     fi
-    if systemd-run --quiet --no-block --service-type=exec \
+    if [ -n "$UI_SERVICE_UNIT" ]; then
+        if systemctl start "$UI_SERVICE_UNIT"; then
+            sleep 4
+            systemctl is-active --quiet "$UI_SERVICE_UNIT" || rollback_failed=1
+        else
+            rollback_failed=1
+        fi
+    elif systemd-run --quiet --no-block --service-type=exec \
         --unit=kiddos-ui --property=Restart=on-failure \
         --property=RestartSec=2 --setenv=HOME=/storage \
         /storage/roms/.kiddos/kiddos-ui; then
@@ -381,8 +411,15 @@ rollback() {
     return "$rollback_failed"
 }
 
-systemctl stop kiddos-ui.service || fail "could not stop KiddOS service"
-if systemctl is-active --quiet kiddos-ui.service; then
+if [ -n "$UI_SERVICE_UNIT" ]; then
+    systemctl stop "$UI_SERVICE_UNIT" || fail "could not stop $UI_SERVICE_UNIT"
+    if systemctl is-active --quiet "$UI_SERVICE_UNIT"; then
+        fail "$UI_SERVICE_UNIT remained active after stop"
+    fi
+else
+    systemctl stop kiddos-ui.service || fail "could not stop KiddOS service"
+fi
+if [ -z "$UI_SERVICE_UNIT" ] && systemctl is-active --quiet kiddos-ui.service; then
     fail "KiddOS service remained active after stop"
 fi
 
@@ -427,19 +464,35 @@ if [ "$has_early_files" -eq 1 ] && ! systemctl daemon-reload; then
     exit 1
 fi
 
-if ! systemd-run --quiet --no-block --service-type=exec \
-    --unit=kiddos-ui --property=Restart=on-failure \
-    --property=RestartSec=2 --setenv=HOME=/storage \
-    /storage/roms/.kiddos/kiddos-ui; then
-    echo "ERROR: could not launch KiddOS after deployment" >&2
-    rollback
-    exit 1
+if [ -n "$UI_SERVICE_UNIT" ]; then
+    if ! systemctl start "$UI_SERVICE_UNIT"; then
+        echo "ERROR: could not start $UI_SERVICE_UNIT after deployment" >&2
+        rollback
+        exit 1
+    fi
+else
+    if ! systemd-run --quiet --no-block --service-type=exec \
+        --unit=kiddos-ui --property=Restart=on-failure \
+        --property=RestartSec=2 --setenv=HOME=/storage \
+        /storage/roms/.kiddos/kiddos-ui; then
+        echo "ERROR: could not launch KiddOS after deployment" >&2
+        rollback
+        exit 1
+    fi
 fi
 sleep 4
-if ! systemctl is-active --quiet kiddos-ui.service; then
-    echo "ERROR: deployed KiddOS service is not active" >&2
-    rollback
-    exit 1
+if [ -n "$UI_SERVICE_UNIT" ]; then
+    if ! systemctl is-active --quiet "$UI_SERVICE_UNIT"; then
+        echo "ERROR: deployed $UI_SERVICE_UNIT is not active" >&2
+        rollback
+        exit 1
+    fi
+else
+    if ! systemctl is-active --quiet kiddos-ui.service; then
+        echo "ERROR: deployed KiddOS service is not active" >&2
+        rollback
+        exit 1
+    fi
 fi
 
 if [ "$PRESERVE_GAMBATTE_REMAP" = 1 ]; then
@@ -466,7 +519,7 @@ rm -f "$MANIFEST"
 printf 'DEPLOYMENT SUCCESS\n'
 REMOTE_INSTALL_BODY
     } | ssh_device sh -s -- "$deploy_id" "$preserve_gambatte_remap" \
-        "${remote_hashes[remap]:-MISSING}"
+        "${remote_hashes[remap]:-MISSING}" "$ui_service_unit"
 
     echo ""
     echo "Incremental deployment succeeded."

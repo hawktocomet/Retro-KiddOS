@@ -1,10 +1,7 @@
 [Unit]
 Description=KiddOS handheld system
-Requires=multi-user.target
-After=multi-user.target
-Wants=kiddos-runtime-integrity.service kiddos-hardware.service kiddos-home.service
-Wants=kiddos-wifi-policy.service
-Wants=rpp-wireless-health.timer rpp-wireless-clean-shutdown.service
+Wants=kiddos-hardware.service kiddos-home.service battery.service systemd-logind.service
+Wants=rpp-wireless-clean-shutdown.service
 Wants=kiddos-storage-sync.service
 Wants=tmp-assets.mount tmp-cores.mount tmp-database.mount tmp-joypads.mount
 Wants=tmp-overlays.mount tmp-shaders.mount

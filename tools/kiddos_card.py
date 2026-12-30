@@ -35,12 +35,19 @@ ConvertTo-Json -InputObject $result -Depth 6 -Compress
 
 def windows_cards_from_records(records, exists=lambda p: (Path(p) / '.kiddos').is_dir()):
     cards = []
+    games_label_count = sum(
+        1 for disk in records for part in disk.get('parts', [])
+        if (part.get('label') or '').strip().upper() == 'GAMES'
+    )
+    if games_label_count > 1:
+        return cards
     for d in records:
         parts = d.get('parts', [])
         if len(parts) != 3 or [p['number'] for p in parts] != [1, 2, 3]:
             continue
         boot, storage, games = parts
         if (d.get('sector') != 512 or storage.get('type') != 0x83 or
+                not storage.get('size') or
                 boot.get('label', '').upper() != 'RETROPIXEL' or boot.get('fs', '').lower() not in ('fat', 'fat32') or
                 games.get('label', '').upper() != 'GAMES' or games.get('fs', '').lower() != 'exfat'):
             continue

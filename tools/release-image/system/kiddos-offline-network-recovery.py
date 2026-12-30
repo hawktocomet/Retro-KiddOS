@@ -37,6 +37,8 @@ DIAGNOSTICS = Path(os.environ.get(
 ))
 SYSTEMCTL = Path(os.environ.get("KIDDOS_RECOVERY_SYSTEMCTL", "/usr/bin/systemctl"))
 CONNMANCTL = Path(os.environ.get("KIDDOS_RECOVERY_CONNMANCTL", "/usr/bin/connmanctl"))
+MOUNT = Path(os.environ.get("KIDDOS_RECOVERY_MOUNT", "/usr/bin/mount"))
+SYNC = Path(os.environ.get("KIDDOS_RECOVERY_SYNC", "/usr/bin/sync"))
 AIRCRACK_RELATIVE = Path(
     ".config/rpp-wireless-persist/overlays/aircrack/lib/modules/4.4.189/"
     "kernel/drivers/net/wireless/rockchip_wlan/rtl8188eu/8188eu.ko"
@@ -167,6 +169,42 @@ def run_quiet(command: list[str]) -> bool:
     return result.returncode == 0
 
 
+def consume_marker() -> bool:
+    """Remove a completed request and restore RETROPIXEL read-only."""
+    if not MARKER.is_file() or MARKER.is_symlink():
+        return not MARKER.exists()
+    if not run_quiet([str(MOUNT), "-o", "remount,rw", str(FLASH)]):
+        return False
+    removed = False
+    synced = False
+    try:
+        if MARKER.is_file() and not MARKER.is_symlink():
+            MARKER.unlink()
+        removed = not MARKER.exists()
+        if removed:
+            synced = run_quiet([str(SYNC), "-f", str(FLASH)])
+    except OSError:
+        removed = False
+    finally:
+        read_only = run_quiet([str(MOUNT), "-o", "remount,ro", str(FLASH)])
+    return removed and synced and read_only
+
+
+def activate_requested_network() -> tuple[bool, bool, bool]:
+    """Activate the explicit recovery request in this boot's service state."""
+    firewall_ready = run_quiet([str(SYSTEMCTL), "start", "iptables.service"])
+    services_started = firewall_ready and run_quiet([
+        str(SYSTEMCTL), "start", "dbus.service", "network-base.service",
+        "connman.service", "kiddos-wifi-policy.service",
+        "rpp-wireless-health.timer", "kiddos-identity.service",
+        "sshd.service",
+    ])
+    wifi_enabled = services_started and run_quiet([
+        str(CONNMANCTL), "enable", "wifi"
+    ])
+    return firewall_ready, services_started, wifi_enabled
+
+
 def main() -> int:
     if not is_expected_mount(FLASH, "vfat", BOOT_UUID, MOUNTINFO, UUID_DIR):
         return 0
@@ -178,16 +216,35 @@ def main() -> int:
         return 0
 
     done = STORAGE / DONE_RELATIVE
+    config = STORAGE / WIFI_PREFERENCE_RELATIVE
     try:
         if done.is_file() and not done.is_symlink() and \
                 done.read_text(encoding="ascii").strip() == request_id:
-            emit("offline-network-recovery result=already-applied")
+            # A prior invocation may have completed the persistent write but
+            # failed to consume the FAT marker. Its systemd state did not
+            # survive a reboot, so replay the explicitly requested services
+            # before consuming the marker again.
+            atomic_write(config, "wifi-enabled=1\n")
+            firewall_ready, services_started, wifi_enabled = \
+                activate_requested_network()
+            if not (firewall_ready and services_started and wifi_enabled):
+                emit(
+                    "offline-network-recovery result=retry-required "
+                    f"firewall={'ready' if firewall_ready else 'failed'} "
+                    f"services={'started' if services_started else 'failed'} "
+                    f"radio={'enabled' if wifi_enabled else 'failed'}"
+                )
+                return 1
+            marker_consumed = consume_marker()
+            emit(
+                "offline-network-recovery result=restored-from-record "
+                f"marker-consumed={'yes' if marker_consumed else 'no'}"
+            )
             return 0
     except OSError:
         pass
 
     state = STORAGE / STATE_RELATIVE
-    config = STORAGE / WIFI_PREFERENCE_RELATIVE
     try:
         atomic_write(config, "wifi-enabled=1\n")
         driver_rearmed = valid_aircrack_overlay(state)
@@ -202,19 +259,19 @@ def main() -> int:
                 if candidate.is_file() and not candidate.is_symlink():
                     candidate.unlink()
 
-        services_started = run_quiet([
-            str(SYSTEMCTL), "start", "dbus.service", "connman.service", "sshd.service"
-        ])
-        wifi_enabled = run_quiet([str(CONNMANCTL), "enable", "wifi"])
+        firewall_ready, services_started, wifi_enabled = \
+            activate_requested_network()
         if not services_started or not wifi_enabled:
             emit(
                 "offline-network-recovery result=retry-required "
+                f"firewall={'ready' if firewall_ready else 'failed'} "
                 f"services={'started' if services_started else 'failed'} "
                 f"radio={'enabled' if wifi_enabled else 'failed'}"
             )
             return 1
 
         atomic_write(done, request_id + "\n")
+        marker_consumed = consume_marker()
     except (OSError, ValueError) as error:
         emit(
             "offline-network-recovery result=failed "
@@ -225,6 +282,7 @@ def main() -> int:
     emit(
         "offline-network-recovery result=applied wifi=enabled ssh=started "
         f"driver-rearmed={'yes' if driver_rearmed else 'no'} "
+        f"marker-consumed={'yes' if marker_consumed else 'no'} "
         "reboot-required=yes"
     )
     return 0

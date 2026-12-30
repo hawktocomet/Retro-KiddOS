@@ -21,6 +21,7 @@
 #include "../services/MusicCatalog.hpp"
 #include "../services/PowerService.hpp"
 #include "../services/TVShowCatalog.hpp"
+#include "../services/WifiService.hpp"
 #include "../ui/UI.hpp"
 
 namespace KiddosApp {
@@ -31,6 +32,20 @@ NavigationController::NavigationController(NavigationContext context)
     : context_(context) {}
 
 NavigationCommand NavigationController::handleAction(KiddosInput::Action action) {
+    if (context_.navigation.current() == Screen::WifiSettings &&
+        action != KiddosInput::Action::None) {
+        const char* actionName =
+            action == KiddosInput::Action::Confirm ? "confirm" :
+            action == KiddosInput::Action::Back ? "back" :
+            action == KiddosInput::Action::Up ? "up" :
+            action == KiddosInput::Action::Down ? "down" :
+            action == KiddosInput::Action::Left ? "left" :
+            action == KiddosInput::Action::Right ? "right" : "other";
+        KiddosServices::recordWifiDiagnostic(
+            std::string("controller-input action=") + actionName +
+            " screen=wifi-settings row=" +
+            std::to_string(context_.ui.wifi.selectedRow));
+    }
     switch (action) {
         case KiddosInput::Action::PreviousSection:
             if (context_.navigation.current() == Screen::NowPlaying ||
@@ -321,11 +336,8 @@ NavigationCommand NavigationController::handleConfirm() {
             context_.parentCenter.openLibrary();
             screen = Screen::ParentLibrary;
         } else if (menuAction == ParentCenterController::MenuAction::OpenWifi) {
-            updateWifiStatus(ui);
-            ui.wifi.commandError = false;
-            refreshWifiMenuText(ui);
-            loadWifiNetworks(ui, true);
             screen = Screen::WifiSettings;
+            openWifiSettings(ui);
         } else if (menuAction == ParentCenterController::MenuAction::OpenAudio) {
             screen = Screen::ParentAudio;
         } else if (menuAction == ParentCenterController::MenuAction::OpenAppearance) {
@@ -459,6 +471,9 @@ NavigationCommand NavigationController::handleConfirm() {
         }
         screen = Screen::WifiSettings;
     } else if (screen == Screen::WifiSettings) {
+        KiddosServices::recordWifiDiagnostic(
+            "toggle-callback reached screen=wifi-settings row=" +
+            std::to_string(ui.wifi.selectedRow));
         if (ui.wifi.selectedRow == 0) {
             toggleWifiPower(ui);
         } else if (ui.wifi.selectedRow == 1) {
