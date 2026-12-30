@@ -14,6 +14,7 @@
 #include "../input/SelectHoldMonitor.hpp"
 #include "../navigation/CollectionGrid.hpp"
 #include "../services/HardwareServiceClient.hpp"
+#include "../services/BatteryService.hpp"
 #include "../services/DeviceInfoService.hpp"
 #include "../../shared/MusicPocketPolicy.hpp"
 
@@ -71,6 +72,13 @@ Application::~Application() = default;
 int Application::run() {
     using namespace KiddosNavigation;
     logBootTiming("application-entry");
+    logBootTiming("home-initial-battery-read-start");
+    auto initialBatteryRead = std::async(std::launch::async, [] {
+        logBootTiming("home-battery-probe-start");
+        const auto reading = KiddosServices::readBattery();
+        logBootTiming("home-battery-probe-finish");
+        return reading;
+    });
 
     KiddosUI::LibraryGrid& gameGrid = library_.grid();
     KiddosUI::LibraryGrid& homeGrid = homeGrid_;
@@ -165,6 +173,14 @@ int Application::run() {
                 closeUI(ui);
                 return 1;
             }
+            logBootTiming("catalog-scan-joined");
+            const KiddosServices::BatteryReading initialBattery =
+                initialBatteryRead.get();
+            if (initialBattery.capacityValid)
+                ui.status.batteryPercent = initialBattery.percent;
+            ui.status.externalPower = initialBattery.externalPower;
+            ui.status.lastPoll = SDL_GetTicks();
+            logBootTiming("home-initial-battery-read-ready");
             musicPlaybackController.setLegacyPlaybackDefaults(
                 parentCenter.musicShuffle());
             syncGameGrid();
@@ -178,6 +194,7 @@ int Application::run() {
         refreshHomeArtwork(ui);
         if (initialUI) logBootTiming("home-artwork-complete");
         updateSelectedGameText(ui, selected);
+        if (initialUI) logBootTiming("home-content-ready");
 
         // Restore Now Playing resources after UI recreation.
         musicPlaybackController.restoreUI(ui);
@@ -226,6 +243,7 @@ int Application::run() {
         auto lastMusicHeartbeat = std::chrono::steady_clock::now();
         auto lastMusicProgressUpdate = std::chrono::steady_clock::now();
         auto lastMusicCheckpoint = std::chrono::steady_clock::now();
+        if (initialUI) logBootTiming("home-first-loop-ready");
 
         while (running && !launch && !launchMovie && !launchTVShow) {
             if (KiddosApp::terminationRequested) {
@@ -233,6 +251,8 @@ int Application::run() {
                 break;
             }
             bool pocketTransitioned = false;
+            if (firstInteractiveHomeFrame)
+                logBootTiming("home-first-input-poll-start");
             KiddosControl::Event controlEvent;
             while (hardwareControls.receive(controlEvent)) {
                 if (ui.systemControlOverlay.update(controlEvent,
@@ -352,6 +372,8 @@ int Application::run() {
                     navigationController.handleHat(event.jhat.value);
                 }
             }
+            if (firstInteractiveHomeFrame)
+                logBootTiming("home-first-input-poll-ready");
 
             // Keep the hardware service informed while Now Playing is active.
             const auto heartbeatNow = std::chrono::steady_clock::now();
@@ -392,6 +414,8 @@ int Application::run() {
             }
 
             // Apply presentation updates after a successful catalog reload.
+            if (firstInteractiveHomeFrame)
+                logBootTiming("home-first-catalog-refresh-start");
             if (catalogRefreshController.poll(SDL_GetTicks())) {
                 syncGameGrid();
                 syncMediaSelections();
@@ -405,7 +429,11 @@ int Application::run() {
                      !games[static_cast<std::size_t>(selected)].available))
                     screen = Games;
             }
+            if (firstInteractiveHomeFrame)
+                logBootTiming("home-first-catalog-refresh-ready");
 
+            if (firstInteractiveHomeFrame)
+                logBootTiming("home-first-playback-update-start");
             const bool trackAdvanced =
                 musicPlaybackController.advanceIfFinished(ui);
             if (trackAdvanced && screen == MusicPlaylist) {
@@ -415,11 +443,17 @@ int Application::run() {
                     musicPlaybackController.currentTrackIndex());
             }
             screen = musicPlaybackController.closeIfPlaybackEnded(screen);
+            if (firstInteractiveHomeFrame)
+                logBootTiming("home-first-playback-update-ready");
 
             if (running && !launch && !launchMovie && !launchTVShow) {
+                if (firstInteractiveHomeFrame)
+                    logBootTiming("home-first-status-poll-start");
                 updateBattery(ui);
                 pollWifiConnection(ui);
                 pollWifiServices(ui);
+                if (firstInteractiveHomeFrame)
+                    logBootTiming("home-first-status-poll-ready");
                 if (ui.wifi.needsPassword) {
                     ui.wifi.needsPassword = false;
                     if (screen == WifiSettings) {
@@ -452,9 +486,14 @@ int Application::run() {
 
                 ui.musicShuffleEnabled =
                     musicPlaybackController.shuffleEnabled();
+                if (firstInteractiveHomeFrame)
+                    logBootTiming("home-first-state-publish-ready");
                 if (screen == Home) {
+                    if (firstInteractiveHomeFrame)
+                        logBootTiming("home-first-draw-start");
                     drawHome(ui, homeSelected);
                     if (firstInteractiveHomeFrame) {
+                        logBootTiming("home-first-draw-finish");
                         logBootTiming("first-interactive-home-frame");
                         firstInteractiveHomeFrame = false;
                     }
@@ -479,8 +518,13 @@ int Application::run() {
                 else if (screen == PinEntry)
                     drawPinEntry(ui, pinScreenController.digits(), pinScreenController.position(),
                                  pinScreenController.hasError());
-                else if (screen == ParentCenter)
+                else if (screen == ParentCenter) {
+                    if (!ensureParentCenterIcons(ui)) {
+                        closeUI(ui);
+                        return 1;
+                    }
                     drawParentCenter(ui, parentCenter.menuSelection());
+                }
                 else if (screen == ParentSlots)
                     drawParentSlots(ui, parentCenter);
                 else if (screen == ParentLibrary)

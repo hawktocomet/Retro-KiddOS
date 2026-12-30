@@ -4,6 +4,7 @@
 #include "VideoPlaybackOverlay.hpp"
 #include "BatteryService.hpp"
 #include "ThemeSettingsStore.hpp"
+#include "RuntimePaths.hpp"
 
 #include "../ui/ThemePalette.hpp"
 
@@ -33,8 +34,6 @@ constexpr int ASS_OVERLAY_ID = 1;
 constexpr int SYSTEM_CONTROL_OVERLAY_ID = 2;
 constexpr int ARTWORK_OVERLAY_ID = 61;
 constexpr int PRESENTATION_ICON_OVERLAY_ID = 62;
-constexpr const char* PRESENTATION_ICON_PATH =
-    "/storage/roms/.kiddos-ui-assets/arrows-move.png";
 constexpr int PROPERTY_PAUSE = 17;
 constexpr int PROPERTY_TIME = 18;
 constexpr int PROPERTY_DURATION = 19;
@@ -384,7 +383,8 @@ struct MpvVideoOverlay::Impl {
 
     bool preparePresentationIcon() {
         presentationIconPixels.clear();
-        SDL_Surface* source = IMG_Load(PRESENTATION_ICON_PATH);
+        const std::string iconPath = RuntimePaths::uiAsset("arrows-move.png");
+        SDL_Surface* source = IMG_Load(iconPath.c_str());
         if (!source) return false;
         SDL_Surface* target = SDL_CreateRGBSurfaceWithFormat(
             0, kVideoOverlayPresentationIconWidth,

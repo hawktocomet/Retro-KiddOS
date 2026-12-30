@@ -7,10 +7,25 @@
 #include <csignal>
 #include <cstdio>
 #include <cstring>
+#include <time.h>
 
 #ifndef KIDDOS_VERSION
 #define KIDDOS_VERSION "unknown"
 #endif
+
+namespace {
+
+void logProcessTiming(const char* phase) {
+    timespec now{};
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return;
+    const long long milliseconds = static_cast<long long>(now.tv_sec) * 1000LL +
+        static_cast<long long>(now.tv_nsec / 1000000L);
+    std::fprintf(stderr,
+        "KiddOS: boot-timing phase=%s monotonic_ms=%lld\n",
+        phase, milliseconds);
+}
+
+} // namespace
 
 int main(int argc, char** argv) {
     if (argc == 2 && std::strcmp(argv[1], "--version") == 0) {
@@ -18,6 +33,7 @@ int main(int argc, char** argv) {
         return 0;
     }
 
+    logProcessTiming("main-entry");
     struct sigaction terminationAction {};
     terminationAction.sa_handler = KiddosApp::recordTerminationSignal;
     sigemptyset(&terminationAction.sa_mask);
@@ -28,5 +44,6 @@ int main(int argc, char** argv) {
     }
 
     Application application;
+    logProcessTiming("application-object-ready");
     return application.run();
 }

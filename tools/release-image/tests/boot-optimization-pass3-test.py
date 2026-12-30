@@ -23,8 +23,9 @@ require("DefaultDependencies=no" in INTEGRITY and
         "Before=basic.target" in INTEGRITY and
         "WantedBy=sysinit.target" in INTEGRITY and
         "After=local-fs.target" not in INTEGRITY and
-        "RequiresMountsFor=/storage/roms" in INTEGRITY,
-        "runtime verification is not started as soon as its required mounts are ready")
+        "RequiresMountsFor=/storage" in INTEGRITY and
+        "RequiresMountsFor=/storage/roms" not in INTEGRITY,
+        "runtime verification is not started as soon as its STORAGE dependency is ready")
 require("Requires=kiddos-runtime-integrity.service" in HARDWARE and
         "systemd-udev-trigger.service" in HARDWARE,
         "hardware initialization no longer waits for verified runtime and udev")
@@ -41,7 +42,8 @@ require('unit_link(rootfs, "local-fs.target.wants", "storage-roms.mount")' in BU
         "GAMES mount still waits for unrelated local filesystems")
 require('unit_link(rootfs, "sysinit.target.wants", "kiddos-hardware.service")' in BUILDER and
         'After=local-fs.target systemd-udev-trigger.service kiddos-runtime-integrity.service' in HARDWARE and
-        "RequiresMountsFor=/storage /storage/roms" in HARDWARE,
+        "RequiresMountsFor=/storage" in HARDWARE and
+        "/storage/roms" not in HARDWARE,
         "hardware startup is not overlapped with independent system initialization while retaining its gates")
 
 async_start = APP.index("std::async(std::launch::async")

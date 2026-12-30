@@ -1,7 +1,7 @@
 [Unit]
 Description=Verify and repair mandatory KiddOS runtime files
 DefaultDependencies=no
-RequiresMountsFor=/storage/roms
+RequiresMountsFor=/storage
 Before=basic.target
 
 [Service]

@@ -260,7 +260,7 @@ def raw_linux_backup(part, outdir, owner):
         path.unlink(missing_ok=True)
 
 
-def linux_update(target, update, backup_dir, do_backup, owner):
+def linux_update(target, update, backup_dir, do_backup, owner, notify=report):
     unmount_linux(target)
     boot, storage, games = linux_partitions(target)
     # The physical disk may have mount points assigned by this process; verify hardware
@@ -286,14 +286,14 @@ def linux_update(target, update, backup_dir, do_backup, owner):
         def backup():
             if do_backup:
                 dest = raw_linux_backup(storage, backup_dir, owner)
-                report(65, f'STORAGE backup verified: {dest}')
-        bundle_ops.apply_update(update, b, g, validate, backup, report, workspace=backup_dir)
-    report(96, 'Finishing and ejecting the updated SD card…')
+                notify(65, f'STORAGE backup verified: {dest}')
+        bundle_ops.apply_update(update, b, g, validate, backup, notify, workspace=backup_dir)
+    notify(96, 'Finishing and ejecting the updated SD card…')
     message = card_ops.finish_os_update(
         lambda: finish_linux_card(target),
         'OS updated and verified. All SD card partitions unmounted and flushed — safe to remove.',
     )
-    report(100, message)
+    notify(100, message)
 
 
 def finish_linux_card(target):

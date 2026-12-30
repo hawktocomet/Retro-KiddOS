@@ -29,14 +29,13 @@ bool isPixel(const SDL_Surface* surface, int x, int y, SDL_Color color) {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 3 && argc != 4) {
+    if (argc != 3) {
         std::cerr << "usage: " << argv[0]
-                  << " Cabin-Bold.ttf output-dir [720x720-bezel.png]\n";
+                  << " Cabin-Bold.ttf output-dir\n";
         return 2;
     }
     const std::filesystem::path fontPath(argv[1]);
     const std::filesystem::path output(argv[2]);
-    const std::string bezelPath = argc == 4 ? argv[3] : "";
     std::filesystem::create_directories(output);
     std::array<unsigned, KiddosUI::kSelectHoldOverlayFrameCount> progress{};
     for (std::size_t index = 1; index < progress.size(); ++index)
@@ -51,7 +50,7 @@ int main(int argc, char** argv) {
                  std::to_string(progress[index]) + ".png");
             if (!KiddosUI::saveSelectHoldOverlayFrame(
                     path.string(), fontPath.string(), theme.panel,
-                    theme.accent, theme.text, progress[index], {}, index != 0)) {
+                    theme.accent, theme.text, progress[index], index != 0)) {
                 std::cerr << "failed to render " << path << '\n';
                 return 1;
             }
@@ -76,28 +75,6 @@ int main(int argc, char** argv) {
             SDL_FreeSurface(image);
         }
     }
-    if (!bezelPath.empty()) {
-        const auto blue = kiddosThemePalette(0);
-        for (std::size_t index = 0; index < progress.size(); ++index) {
-            const auto path = output /
-                ("Blue-Bezel-frame-" + std::to_string(index) + "-" +
-                 std::to_string(progress[index]) + ".png");
-            if (!KiddosUI::saveSelectHoldOverlayFrame(
-                    path.string(), fontPath.string(), blue.panel,
-                    blue.accent, blue.text, progress[index], bezelPath,
-                    index != 0)) {
-                std::cerr << "failed to render " << path << '\n';
-                return 1;
-            }
-            SDL_Surface* image = IMG_Load(path.c_str());
-            const bool correctSize = image && image->w == 720 && image->h == 720;
-            if (image) SDL_FreeSurface(image);
-            if (!correctSize) {
-                std::cerr << "invalid preview dimensions: " << path << '\n';
-                return 1;
-            }
-        }
-    }
-    std::cout << "Rendered " << (progress.size() * (bezelPath.empty() ? 8 : 9))
+    std::cout << "Rendered " << (progress.size() * 8)
               << " shared 720x720 Select-hold frames to " << output << '\n';
 }

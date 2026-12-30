@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Experimental, opt-in RetroArch card compositor. No EGL/GLES link dependency.
+// KiddOS RetroArch control-card compositor. No EGL/GLES link dependency.
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <pthread.h>

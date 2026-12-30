@@ -11,7 +11,8 @@ RequiresMountsFor=/storage/roms
 Type=exec
 Environment=HOME=/storage
 Environment=ALSA_CONFIG_PATH=/storage/.config/kiddos/alsa-output.conf
-ExecStart=/storage/roms/.kiddos/kiddos-ui
+EnvironmentFile=-/run/kiddos-runtime-overrides.env
+ExecStart=/usr/libexec/kiddos-ui-launch
 Restart=on-failure
 RestartSec=2s
 

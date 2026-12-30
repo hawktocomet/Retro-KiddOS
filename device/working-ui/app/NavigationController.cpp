@@ -20,6 +20,7 @@
 #include "../services/MovieCatalog.hpp"
 #include "../services/MusicCatalog.hpp"
 #include "../services/PowerService.hpp"
+#include "../services/RuntimePaths.hpp"
 #include "../services/TVShowCatalog.hpp"
 #include "../services/WifiService.hpp"
 #include "../ui/UI.hpp"
@@ -461,7 +462,8 @@ NavigationCommand NavigationController::handleConfirm() {
         if (index >= 0 && index < static_cast<int>(ui.wifi.networks.size())) {
             const auto& network = ui.wifi.networks[static_cast<size_t>(index)];
             const bool forgotten = KiddosServices::forgetWifiNetwork(
-                "/storage/roms/.kiddos/wifi_helper.py", network.path);
+                KiddosServices::RuntimePaths::kSystemWifiHelper,
+                network.path);
             ui.wifi.listMessage = forgotten
                 ? "SAVED NETWORK FORGOTTEN" : "COULD NOT FORGET NETWORK";
             updateWifiStatus(ui);

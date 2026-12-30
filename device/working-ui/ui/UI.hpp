@@ -132,6 +132,7 @@ void drawSimplePanel(UI& ui);
 
 bool openUI(UI& ui, bool initializeLibraryArtwork = true,
             bool logStartupPhases = false);
+bool ensureParentCenterIcons(UI& ui);
 void closeUI(UI& ui);
 
 void updateWifiStatus(UI& ui);

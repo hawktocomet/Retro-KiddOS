@@ -3,8 +3,8 @@ set -euo pipefail
 
 test_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 source_dir="$(cd -- "$test_dir/.." && pwd)"
-[[ $# == 2 || $# == 3 ]] || {
-    echo "usage: $0 Cabin-Bold.ttf output-dir [720x720-bezel.png]" >&2
+[[ $# == 2 ]] || {
+    echo "usage: $0 Cabin-Bold.ttf output-dir" >&2
     exit 2
 }
 binary="$(mktemp /tmp/kiddos-select-hold-preview.XXXXXX)"

@@ -1,0 +1,14 @@
+#!/bin/sh
+# Runtime integrity validates an authorized UI override before Home starts.
+set -eu
+
+if [ -n "${KIDDOS_UI_EXECUTABLE_OVERRIDE:-}" ]; then
+    if [ ! -f "$KIDDOS_UI_EXECUTABLE_OVERRIDE" ] || [ ! -x "$KIDDOS_UI_EXECUTABLE_OVERRIDE" ]; then
+        echo "KiddOS: authorized UI override disappeared; using the SYSTEM frontend" >&2
+        unset KIDDOS_UI_EXECUTABLE_OVERRIDE
+    else
+        exec "$KIDDOS_UI_EXECUTABLE_OVERRIDE"
+    fi
+fi
+
+exec /usr/bin/kiddos-ui

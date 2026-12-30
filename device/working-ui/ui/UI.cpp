@@ -3,6 +3,7 @@
 
 #include "UI.hpp"
 #include "SelectHoldOverlay.hpp"
+#include "RoundedRectCoverage.hpp"
 #include "../services/ThemeSettingsStore.hpp"
 #include "ArtworkGrid.hpp"
 #include "HomeHeaderLayout.hpp"
@@ -13,6 +14,7 @@
 
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstring>
 #include <cmath>
@@ -23,10 +25,10 @@
 #include "../services/BatteryService.hpp"
 #include "../services/WifiService.hpp"
 #include "../services/WifiPowerPreferenceStore.hpp"
+#include "../services/RuntimePaths.hpp"
 #include "../services/MovieCatalog.hpp"
 #include "../services/TVShowCatalog.hpp"
 
-static const char* BASE = "/storage/roms/.kiddos";
 static const char* FONT = "/storage/.config/emulationstation/themes/rp-pocket/art/fonts/Cabin-Bold.ttf";
 
 static void logUIStartupTiming(bool enabled, const char* phase) {
@@ -40,20 +42,6 @@ static void logUIStartupTiming(bool enabled, const char* phase) {
         phase, milliseconds);
 }
 
-
-static bool roundedRectContains(float px, float py,
-                                float x, float y, float w, float h,
-                                float radius) {
-    const float qx = std::fabs(px - (x + w * 0.5f)) -
-                     (w * 0.5f - radius);
-    const float qy = std::fabs(py - (y + h * 0.5f)) -
-                     (h * 0.5f - radius);
-    const float ox = std::max(qx, 0.0f);
-    const float oy = std::max(qy, 0.0f);
-    const float distance = std::min(std::max(qx, qy), 0.0f) +
-                           std::sqrt(ox * ox + oy * oy);
-    return distance <= radius;
-}
 
 static SDL_Texture* createHomeSelectionFrame(SDL_Renderer* renderer) {
     constexpr int width = 358;
@@ -88,10 +76,10 @@ static SDL_Texture* createHomeSelectionFrame(SDL_Renderer* renderer) {
                 for (int sx = 0; sx < samples; ++sx) {
                     const float px = x + (sx + 0.5f) / samples;
                     const float py = y + (sy + 0.5f) / samples;
-                    const bool outer =
-                        roundedRectContains(px, py, 0, 0, 358, 320, 26);
-                    const bool inner =
-                        roundedRectContains(px, py, 10, 10, 338, 300, 16);
+                    const bool outer = KiddosUI::roundedRectContains(
+                        px, py, 0, 0, 358, 320, 26);
+                    const bool inner = KiddosUI::roundedRectContains(
+                        px, py, 10, 10, 338, 300, 16);
                     if (outer && !inner) ++coverage;
                 }
             }
@@ -119,19 +107,19 @@ static SDL_Texture* createHomeSelectionFrame(SDL_Renderer* renderer) {
 }
 
 static bool loadControllerIcons(UI& ui) {
-    const char* movePath =
-        "/storage/roms/.kiddos-ui-assets/arrows-move.png";
-    const char* selectPath =
-        "/storage/roms/.kiddos-ui-assets/circle-letter-a.png";
+    const std::string movePath =
+        KiddosServices::RuntimePaths::uiAsset("arrows-move.png");
+    const std::string selectPath =
+        KiddosServices::RuntimePaths::uiAsset("circle-letter-a.png");
 
-    ui.controllerMoveIcon = IMG_LoadTexture(ui.renderer, movePath);
+    ui.controllerMoveIcon = IMG_LoadTexture(ui.renderer, movePath.c_str());
     if (!ui.controllerMoveIcon) {
         std::fprintf(stderr, "KiddOS: Could not load MOVE icon: %s\\n",
                      IMG_GetError());
         return false;
     }
 
-    ui.controllerSelectIcon = IMG_LoadTexture(ui.renderer, selectPath);
+    ui.controllerSelectIcon = IMG_LoadTexture(ui.renderer, selectPath.c_str());
     if (!ui.controllerSelectIcon) {
         std::fprintf(stderr, "KiddOS: Could not load SELECT icon: %s\\n",
                      IMG_GetError());
@@ -143,18 +131,18 @@ static bool loadControllerIcons(UI& ui) {
 }
 
 static bool loadHomeIcons(UI& ui) {
-    const char* paths[4] = {
-        "/storage/roms/.kiddos-ui-assets/games.png",
-        "/storage/roms/.kiddos-ui-assets/movies.png",
-        "/storage/roms/.kiddos-ui-assets/music.png",
-        "/storage/roms/.kiddos-ui-assets/tv-shows.png"
+    const std::array<std::string, 4> paths = {
+        KiddosServices::RuntimePaths::uiAsset("games.png"),
+        KiddosServices::RuntimePaths::uiAsset("movies.png"),
+        KiddosServices::RuntimePaths::uiAsset("music.png"),
+        KiddosServices::RuntimePaths::uiAsset("tv-shows.png")
     };
 
     for (int i = 0; i < 4; ++i) {
-        ui.homeIcons[i] = IMG_LoadTexture(ui.renderer, paths[i]);
+        ui.homeIcons[i] = IMG_LoadTexture(ui.renderer, paths[i].c_str());
         if (!ui.homeIcons[i]) {
             std::fprintf(stderr, "KiddOS: Home icon %s failed to load: %s\n",
-                         paths[i], IMG_GetError());
+                         paths[i].c_str(), IMG_GetError());
             return false;
         }
         SDL_SetTextureColorMod(ui.homeIcons[i], 255, 255, 255);
@@ -164,9 +152,9 @@ static bool loadHomeIcons(UI& ui) {
 }
 
 static void loadPlatformIcons(UI& ui) {
-    constexpr const char* path =
-        "/storage/roms/.kiddos-ui-assets/platform-icons.png";
-    ui.platformIcons = IMG_LoadTexture(ui.renderer, path);
+    const std::string path =
+        KiddosServices::RuntimePaths::uiAsset("platform-icons.png");
+    ui.platformIcons = IMG_LoadTexture(ui.renderer, path.c_str());
     int width = 0;
     int height = 0;
     if (!ui.platformIcons ||
@@ -262,12 +250,9 @@ void updateWifiStatus(UI& ui) {
 }
 
 bool loadWifiNetworks(UI& ui, bool scan) {
-    char helperPath[512];
-    std::snprintf(helperPath, sizeof(helperPath),
-                  "%s/wifi_helper.py", BASE);
-
     const KiddosServices::WifiScanResult result =
-        KiddosServices::loadWifiNetworks(helperPath, scan);
+        KiddosServices::loadWifiNetworks(
+            KiddosServices::RuntimePaths::kSystemWifiHelper, scan);
 
     if (!result.success()) {
         switch (result.error) {
@@ -300,12 +285,10 @@ void startWifiConnection(UI& ui, const WifiNetwork& network,
                                 const std::string& password) {
     ui.wifi.needsPassword = false;
 
-    char helperPath[512];
-    std::snprintf(helperPath, sizeof(helperPath),
-                  "%s/wifi_helper.py", BASE);
-
     if (!KiddosServices::startWifiConnection(
-            ui.wifi.connection, helperPath, network, password)) {
+            ui.wifi.connection,
+            KiddosServices::RuntimePaths::kSystemWifiHelper,
+            network, password)) {
         ui.wifi.listMessage = "COULD NOT START CONNECTION";
         return;
     }
@@ -334,10 +317,6 @@ void pollWifiConnection(UI& ui) {
 
     updateWifiStatus(ui);
     refreshWifiMenuText(ui);
-
-    char helperPath[512];
-    std::snprintf(helperPath, sizeof(helperPath),
-                  "%s/wifi_helper.py", BASE);
 
     if (loadWifiNetworks(ui, false)) {
         const int itemCount = 2 + static_cast<int>(ui.wifi.networks.size());
@@ -1193,33 +1172,61 @@ bool openUI(UI& ui, bool initializeLibraryArtwork, bool logStartupPhases) {
     }
     ui.palette = kiddosThemePalette(ui.themeIndex);
     ui.themeSelection = ui.themeIndex;
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK | SDL_INIT_EVENTS) != 0) {
+    logUIStartupTiming(logStartupPhases, "ui-theme-settings-ready");
+    logUIStartupTiming(logStartupPhases, "ui-sdl-init-start");
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         std::fprintf(stderr, "KiddOS: SDL init failed: %s\n", SDL_GetError());
         return false;
     }
-    if (!(IMG_Init(IMG_INIT_PNG) & IMG_INIT_PNG)) {
+    logUIStartupTiming(logStartupPhases, "ui-sdl-init-ready");
+    if (logStartupPhases) {
+        const char* videoDriver = SDL_GetCurrentVideoDriver();
+        std::fprintf(stderr, "KiddOS: boot-profile video-driver=%s\n",
+                     videoDriver ? videoDriver : "unknown");
+    }
+    logUIStartupTiming(logStartupPhases, "ui-joystick-init-start");
+    if (SDL_InitSubSystem(SDL_INIT_JOYSTICK) != 0) {
+        std::fprintf(stderr, "KiddOS: SDL joystick init failed: %s\n",
+                     SDL_GetError());
+        SDL_Quit();
+        return false;
+    }
+    logUIStartupTiming(logStartupPhases, "ui-joystick-init-ready");
+    logUIStartupTiming(logStartupPhases, "ui-img-png-init-start");
+    const int pngFlags = IMG_Init(IMG_INIT_PNG);
+    logUIStartupTiming(logStartupPhases, "ui-img-png-init-finish");
+    if (!(pngFlags & IMG_INIT_PNG)) {
         std::fprintf(stderr, "KiddOS: PNG init failed: %s\n", IMG_GetError());
         SDL_Quit();
         return false;
     }
-    if (!(IMG_Init(IMG_INIT_JPG) & IMG_INIT_JPG)) {
+    logUIStartupTiming(logStartupPhases, "ui-img-jpeg-init-start");
+    const int jpegFlags = IMG_Init(IMG_INIT_JPG);
+    logUIStartupTiming(logStartupPhases, "ui-img-jpeg-init-finish");
+    if (!(jpegFlags & IMG_INIT_JPG)) {
         std::fprintf(stderr, "KiddOS: JPEG artwork unavailable: %s\n", IMG_GetError());
     }
+    logUIStartupTiming(logStartupPhases, "ui-ttf-init-start");
     if (TTF_Init() != 0) {
         std::fprintf(stderr, "KiddOS: TTF init failed: %s\n", TTF_GetError());
         IMG_Quit();
         SDL_Quit();
         return false;
     }
+    logUIStartupTiming(logStartupPhases, "ui-ttf-init-finish");
     logUIStartupTiming(logStartupPhases, "ui-sdl-libraries-ready");
 
     SDL_JoystickEventState(SDL_ENABLE);
-    if (SDL_NumJoysticks() > 0) {
+    logUIStartupTiming(logStartupPhases, "ui-joystick-probe-start");
+    const int joystickCount = SDL_NumJoysticks();
+    if (joystickCount > 0) {
         ui.joystick = SDL_JoystickOpen(0);
         if (ui.joystick)
             std::printf("KiddOS: controller: %s\n", SDL_JoystickName(ui.joystick));
     }
+    logUIStartupTiming(logStartupPhases, "ui-joystick-probe-finish");
 
+    logUIStartupTiming(logStartupPhases, "ui-window-create-start");
     ui.window = SDL_CreateWindow("Retro KiddOS", SDL_WINDOWPOS_CENTERED,
         SDL_WINDOWPOS_CENTERED, 720, 720, SDL_WINDOW_SHOWN);
     if (!ui.window) {
@@ -1227,7 +1234,9 @@ bool openUI(UI& ui, bool initializeLibraryArtwork, bool logStartupPhases) {
         closeUI(ui);
         return false;
     }
+    logUIStartupTiming(logStartupPhases, "ui-window-ready");
 
+    logUIStartupTiming(logStartupPhases, "ui-renderer-create-start");
     ui.renderer = SDL_CreateRenderer(ui.window, -1, SDL_RENDERER_ACCELERATED);
     if (!ui.renderer)
         ui.renderer = SDL_CreateRenderer(ui.window, -1, SDL_RENDERER_SOFTWARE);
@@ -1256,39 +1265,15 @@ bool openUI(UI& ui, bool initializeLibraryArtwork, bool logStartupPhases) {
         std::fprintf(stderr, "KiddOS: Selection frame unavailable\\n");
     logUIStartupTiming(logStartupPhases, "ui-home-controls-ready");
 
-    const char* homeBadgePath =
-        "/storage/roms/.kiddos-ui-assets/kiddos-home-badge.png";
-    ui.homeBrandingBadgeSource = IMG_Load(homeBadgePath);
+    const std::string homeBadgePath =
+        KiddosServices::RuntimePaths::uiAsset("kiddos-home-badge.png");
+    ui.homeBrandingBadgeSource = IMG_Load(homeBadgePath.c_str());
     if (!ui.homeBrandingBadgeSource) {
         std::fprintf(stderr, "KiddOS: Home branding badge failed to load: %s\n",
                      IMG_GetError());
         closeUI(ui);
         return false;
     }
-
-    const char* parentIconPaths[9] = {
-        "/storage/roms/.kiddos-ui-assets/games.png",
-        "/storage/roms/.kiddos-ui-assets/movies.png",
-        "/storage/roms/.kiddos-ui-assets/music.png",
-        "/storage/roms/.kiddos-ui-assets/tv-shows.png",
-        "/storage/roms/.kiddos-ui-assets/settings.png",
-        "/storage/roms/.kiddos-ui-assets/settings.png",
-        "/storage/roms/.kiddos-ui-assets/settings.png",
-        "/storage/roms/.kiddos-ui-assets/lock.png",
-        "/storage/roms/.kiddos-ui-assets/settings.png"
-    };
-    for (int i = 0; i < 9; ++i) {
-        ui.parentMenuIcons[i] =
-            IMG_LoadTexture(ui.renderer, parentIconPaths[i]);
-        if (!ui.parentMenuIcons[i]) {
-            std::fprintf(stderr, "KiddOS: Parent menu icon %s failed: %s\n",
-                         parentIconPaths[i], IMG_GetError());
-            closeUI(ui);
-            return false;
-        }
-        SDL_SetTextureColorMod(ui.parentMenuIcons[i], 255, 255, 255);
-    }
-    logUIStartupTiming(logStartupPhases, "ui-parent-icons-ready");
 
     ui.headingFont = TTF_OpenFont(FONT, 38);
     ui.musicTitleFont = TTF_OpenFont(FONT, 30);
@@ -1414,5 +1399,36 @@ bool openUI(UI& ui, bool initializeLibraryArtwork, bool logStartupPhases) {
     std::fflush(stdout);
     applyUITheme(ui, ui.themeIndex);
     logUIStartupTiming(logStartupPhases, "ui-text-and-theme-ready");
+    return true;
+}
+
+bool ensureParentCenterIcons(UI& ui) {
+    if (!ui.renderer) return false;
+    const std::array<std::string, 9> paths = {
+        KiddosServices::RuntimePaths::uiAsset("games.png"),
+        KiddosServices::RuntimePaths::uiAsset("movies.png"),
+        KiddosServices::RuntimePaths::uiAsset("music.png"),
+        KiddosServices::RuntimePaths::uiAsset("tv-shows.png"),
+        KiddosServices::RuntimePaths::uiAsset("settings.png"),
+        KiddosServices::RuntimePaths::uiAsset("settings.png"),
+        KiddosServices::RuntimePaths::uiAsset("settings.png"),
+        KiddosServices::RuntimePaths::uiAsset("lock.png"),
+        KiddosServices::RuntimePaths::uiAsset("settings.png")
+    };
+    bool loaded = false;
+    for (int index = 0; index < 9; ++index) {
+        if (ui.parentMenuIcons[index]) continue;
+        ui.parentMenuIcons[index] = IMG_LoadTexture(
+            ui.renderer, paths[index].c_str());
+        if (!ui.parentMenuIcons[index]) {
+            std::fprintf(stderr, "KiddOS: Parent menu icon %s failed: %s\n",
+                         paths[index].c_str(), IMG_GetError());
+            return false;
+        }
+        SDL_SetTextureColorMod(ui.parentMenuIcons[index],
+            ui.palette.accent.r, ui.palette.accent.g, ui.palette.accent.b);
+        loaded = true;
+    }
+    if (loaded) logUIStartupTiming(true, "ui-parent-icons-ready");
     return true;
 }

@@ -52,17 +52,12 @@ make -C "$ROOT/device/hardware-service" \
     BUILD_DIR="$WORKSPACE/build/arm64/hardware-service" \
     CXX=aarch64-linux-gnu-g++ all
 
-# Test images opt in explicitly and carry the hook and marker on the card.
-if [[ "${KIDDOS_TEST_GAME_OVERLAY:-0}" == 1 ]]; then
-    echo "=== Compiling experimental themed game overlay ==="
-    export KIDDOS_TEST_GAME_OVERLAY_LIBRARY="$WORKSPACE/build/arm64/libkiddos-system-overlay.so"
-    CC=aarch64-linux-gnu-gcc bash "$ROOT/device/working-ui/graphics/build-system-overlay-hook.sh" "$KIDDOS_TEST_GAME_OVERLAY_LIBRARY"
-    export KIDDOS_TEST_GAME_OVERLAY_SHA256="$(sha256sum "$KIDDOS_TEST_GAME_OVERLAY_LIBRARY" | awk '{print $1}')"
-    # Never use an old accepted UI in an explicitly requested feature test.
-    export KIDDOS_ACCEPTED_UI="$WORKSPACE/build/arm64/kiddos-ui"
-else
-    unset KIDDOS_TEST_GAME_OVERLAY_LIBRARY KIDDOS_TEST_GAME_OVERLAY_SHA256
-fi
+# Every image carries the hook in immutable SYSTEM. Gameplay injection is
+# enabled by default; missing or unreadable hooks use the native fallback.
+echo "=== Compiling ARM64 themed game-control overlay hook ==="
+export KIDDOS_ACCEPTED_GAME_OVERLAY="$WORKSPACE/build/arm64/libkiddos-system-overlay.so"
+CC=aarch64-linux-gnu-gcc bash "$ROOT/device/working-ui/graphics/build-system-overlay-hook.sh" "$KIDDOS_ACCEPTED_GAME_OVERLAY"
+export KIDDOS_EXPECTED_GAME_OVERLAY_SHA256="$(sha256sum "$KIDDOS_ACCEPTED_GAME_OVERLAY" | awk '{print $1}')"
 
 # The binary compiled above is the sole UI input for this image. Allowing a
 # second accepted-UI path here can put one binary in SYSTEM and another in the
