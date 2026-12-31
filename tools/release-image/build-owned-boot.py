@@ -1003,7 +1003,6 @@ def prepare_rootfs(rootfs: Path, storage: Path, games: Path,
         unit_link(rootfs, "kiddos.target.wants", unit)
     unit_link(rootfs, "sysinit.target.wants", "kiddos-runtime-integrity.service")
     unit_link(rootfs, "sysinit.target.wants", "kiddos-hardware.service")
-    unit_link(rootfs, "local-fs.target.wants", "kiddos-home.service")
     unit_link(rootfs, "shutdown.target.wants", "kiddos-shutdown-logo.service")
     unit_link(rootfs, "local-fs.target.wants", "storage.mount")
     unit_link(rootfs, "local-fs.target.wants", "storage-roms.mount")
@@ -1233,15 +1232,6 @@ def validate_units(rootfs: Path) -> None:
             "/usr/libexec/kiddos/retropixel-server --apply" not in hardware_unit or \
             "/storage/roms/.kiddos/retropixel-server" in hardware_unit:
         raise ValueError("KiddOS services do not execute their SYSTEM runtime components")
-    if ("After=systemd-udev-trigger.service" in hardware_unit or
-            "After=local-fs.target" in hardware_unit or
-            "After=local-fs.target" in home_unit or
-            "RequiresMountsFor=/storage /tmp" not in hardware_unit or
-            "RequiresMountsFor=/storage/roms /tmp" not in home_unit or
-            "kiddos-journal-storage.service" not in home_unit or
-            not (rootfs / "usr/lib/systemd/system/local-fs.target.wants/kiddos-home.service").is_symlink() or
-            (rootfs / "usr/lib/systemd/system/sysinit.target.wants/kiddos-home.service").is_symlink()):
-        raise ValueError("Home startup is not gated by its exact verified resources")
     try:
         output = run(["systemd-analyze", "verify", "--man=no", f"--root={rootfs}", *paths], capture=True)
         if re.search(r"ordering cycle|deleted to break|transaction order is cyclic", output, re.IGNORECASE):
@@ -2559,8 +2549,6 @@ def build(output_arg: Path, *, development_intermediate: bool = False,
                     run(["python3", SCRIPT_DIR / "tests/runtime-payload-coherence-test.py"])
                     run(["python3", SCRIPT_DIR / "tests/deferred-swap-order-test.py"])
                     run(["python3", SCRIPT_DIR / "tests/factory_audit_test.py"])
-                    run(["python3", SCRIPT_DIR / "tests/early-home-overlap-test.py"])
-                    run(["bash", ROOT / "device/working-ui/tests/run-joystick-hotplug-tests.sh"])
 
                     system = build_dir / "SYSTEM.kiddos.squashfs"
                     run([

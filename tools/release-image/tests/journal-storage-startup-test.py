@@ -95,11 +95,10 @@ def test_direct_ext4_identity() -> None:
 
 def test() -> None:
     unit = UNIT.read_text(encoding="utf-8")
-    require("After=var.mount storage.mount" in unit and
-            "local-fs.target" not in unit and
+    require("After=var.mount local-fs.target storage.mount" in unit and
             "Before=systemd-journal-flush.service" in unit and
             "RequiresMountsFor" not in unit and "Requires=" not in unit,
-            "journal service must use exact mount readiness without requiring STORAGE")
+            "journal service must order after STORAGE without requiring it")
 
     with TemporaryDirectory(prefix="kiddos-journal-storage-test-") as temporary:
         root = Path(temporary)

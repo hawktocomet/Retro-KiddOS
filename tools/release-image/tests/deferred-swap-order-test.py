@@ -37,8 +37,8 @@ def ordering_graph(swap, dropin):
         "swap.target": set(),
         "tmp.mount": {"swap.target"},
         "local-fs.target": {"tmp.mount"},
-        "kiddos-hardware.service": {"storage.mount", "tmp.mount"},
-        "kiddos-home.service": {"kiddos-hardware.service", "storage-roms.mount", "tmp.mount"},
+        "kiddos-hardware.service": {"local-fs.target"},
+        "kiddos-home.service": {"kiddos-hardware.service", "local-fs.target"},
         "swap.service": set(),
         "kiddos.target": {"kiddos-home.service", "swap.service"},
     }

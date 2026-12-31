@@ -400,22 +400,3 @@ Green was inspected read-only. Host builds and focused regression tests cover
 the audio request ordering, late preload visibility, observe-only return and
 no-default-Wi-Fi-work behavior. Physical overlay restoration and the USB/DRM
 radio continuity behavior remain unvalidated until the candidate is installed.
-
-## Pass 16 candidate startup graph
-
-| Unit / job | Pass 16 decision | Reason and guardrail |
-|---|---|---|
-| `kiddos-home.service` | Start as a `local-fs.target` want and retain Kiddos target want | Home only requires `/storage/roms` and `/tmp`, hardware service, and persistent journal setup. It has no ordering edge after global `local-fs.target`, so it can overlap unrelated local mounts and udev-trigger completion. This does not remove udev or its jobs. |
-| `kiddos-hardware.service` | Keep mandatory in `sysinit.target` | It still requires runtime integrity and `/storage` plus `/tmp`, and waits for kernel modules plus the udev daemon before touching ALSA/input. It no longer waits for the complete udev coldplug trigger. |
-| `kiddos-runtime-integrity.service` | Keep mandatory and unchanged | No verification or recovery check was removed or deferred. |
-| `kiddos-journal-storage.service` | Keep in `sysinit.target`, best effort | It waits for the actual `/var` and `/storage` mounts and remains before journal flush, without waiting on all local filesystems. The mount condition and timeout retain boot progress if persistent storage is unavailable. |
-| `systemd-udevd.service` and `systemd-udev-trigger.service` | Keep | Coldplug continues. The UI handles late joystick add/remove; DRM startup ordering must still pass physical first-frame tests. |
-| Wi-Fi, recovery and ConnMan units | Keep unchanged | Pass 16 introduces no radio command, network dependency, retry path, unit removal or change to marker recovery. USB device interruption at DRM/panel shutdown remains unresolved. |
-| Kernel, initramfs, DTB, bootloader and SquashFS compressor | Keep unchanged | Existing stock kernel supports LZO/gzip only among the tested choices; no controlled system-image benchmark justified a different format or kernel change. |
-
-The candidate assembled SYSTEM passed `systemd-analyze verify`; graph tests
-reject ordering cycles, deleted startup jobs, missing mount dependencies and
-loss of the local-fs Home activation link or reintroduction of a stale sysinit
-link. All timings and startup behavior
-remain unqualified on hardware. See `PASS16-INVESTIGATION.md` for exact
-candidate artifact hashes and the coordinated physical test list.
