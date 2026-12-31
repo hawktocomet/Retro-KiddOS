@@ -400,3 +400,28 @@ Green was inspected read-only. Host builds and focused regression tests cover
 the audio request ordering, late preload visibility, observe-only return and
 no-default-Wi-Fi-work behavior. Physical overlay restoration and the USB/DRM
 radio continuity behavior remain unvalidated until the candidate is installed.
+
+## Pass 17 wireless reliability audit
+
+The Pass 17 binary and timeline evidence below supersede the earlier Pass 15
+re-audit's statement that the USB/DRM cause was not established. The DTB fix
+remains a candidate until Green confirms rail continuity and normal shutdown.
+
+| Component | Decision | Pass 17 finding or change |
+|---|---|---|
+| Pinned 8188eu module and stock fallback | Keep | Green has vendor `8188eu` bound to the USB NIC (version `v5.2.2.3_24783.20171030`); stock staging `r8188eu` is loaded but not bound. The detach occurs below ConnMan, so the driver selection is not changed. |
+| DWC2 host controller | Keep | Host mode remains unchanged. At the read-only snapshot the controller is `active` with runtime policy `auto`, and the USB child is `active` with policy `on`. The 5 V rail was not represented as a controller regulator dependency. No systemd or application lifecycle change is used to address continuity. |
+| DRM panel power GPIO | Transfer ownership in the candidate DTB | The pinned panel driver parses `vcc5v_en_gpio` (GPIO3 line 19 / GPIO 115) and its unprepare routine drives the corresponding panel field low. The USB 0bda:8179 disconnect follows that DRM unprepare in the saved trace. Pass 17 removes this line from panel ownership and holds the observed active-high state with a GPIO hog. Green must confirm VBUS and enumeration stay present through display handoff. |
+| Wi-Fi 3.3 V regulator `vcc_wifi` | Keep | The existing PMIC regulator remains unchanged. It is not the GPIO3 5 V enable line, and its debug summary showed no active consumer for the USB adapter. |
+| ConnMan, D-Bus, firewall and policy | Keep on demand | Pass 17 adds no boot activation or service restart. Existing Parent Center initialization and firewall-first ordering remain. |
+| Parent Center scan/connection retry | Expose existing bounded retry path | A failed scan now labels the scan row `RETRY NETWORK SCAN`; A reruns the asynchronous ConnMan scan. A failed selected network displays `FAILED - PRESS A TO RETRY` and an explicit footer. No automatic service restart or radio power cycle is added. Persistent diagnostics record operation kind and outcome without SSIDs or credentials. |
+| Offline recovery marker and fallback | Keep unchanged | Existing explicit marker processing and wireless fallback remain. The pass does not alter their conditions or persistent state. |
+
+The GPIO hog is a board-level candidate because the pinned kernel source is
+not present in the repository. The shipped KERNEL binary was inspected: its
+panel probe maps the custom GPIO property to a structure field, and its
+`panel_simple_unprepare` machine code drives that field low. The source-level
+and DTB regression tests confirm that only GPIO3 line 19 changes ownership.
+The package is not a stable wireless release until physical Green validation
+confirms no USB detach, same-session retry recovery, normal display handoff,
+and normal shutdown/power-on.

@@ -119,8 +119,63 @@ def test_logo_route_profiles() -> None:
                 f"DTB profile {profile} dropped loglevel=4")
 
 
+def test_usb_vbus_handoff_fix() -> None:
+    source = b'''/dts-v1/;
+/ {
+    gpio3: gpio3@ff270000 {
+        gpio-controller;
+        #gpio-cells = <2>;
+    };
+    dsi@ff450000 {
+        panel@0 {
+            compatible = "elida,kd35t133", "simple-panel-dsi";
+            vcc5v_en_gpio = <0x97 0x13 0x01>;
+            wifi_vcc_en_gpio = <0x66 0x09 0x01>;
+            display-timings {
+                timing0 { hactive = <0x2d0>; };
+            };
+        };
+    };
+};
+'''
+    adjusted = BUILDER["with_usb_vbus_keep_on"](source)
+    BUILDER["validate_usb_vbus_dtb"](adjusted)
+    require(b"wifi_vcc_en_gpio = <0x66 0x09 0x01>;" in adjusted,
+            "DTB derivation changed the unrelated vendor Wi-Fi GPIO property")
+    with tempfile.TemporaryDirectory(prefix="kiddos-vbus-dtb-test-") as temporary:
+        work = Path(temporary)
+        original = work / "original.dts"
+        first_source = work / "first.dts"
+        second_source = work / "second.dts"
+        first = work / "first.dtb"
+        second = work / "second.dtb"
+        original.write_bytes(source)
+        for text_path, output in ((first_source, first),
+                                  (second_source, second)):
+            text_path.write_bytes(
+                BUILDER["with_usb_vbus_keep_on"](original.read_bytes()))
+            subprocess.run(["dtc", "-I", "dts", "-O", "dtb", "-o",
+                            str(output), str(text_path)], check=True,
+                           capture_output=True)
+        require(first.read_bytes() == second.read_bytes(),
+                "USB VBUS DTB derivation is not reproducible")
+        decoded = subprocess.run(["dtc", "-I", "dtb", "-O", "dts",
+                                  str(first)], check=True,
+                                 capture_output=True).stdout
+        BUILDER["validate_usb_vbus_dtb"](decoded)
+    try:
+        BUILDER["with_usb_vbus_keep_on"](
+            source.replace(b"0x13 0x01", b"0x12 0x01"))
+    except ValueError as error:
+        require("GPIO3 line 19" in str(error),
+                "unexpected error for a changed VBUS pin mapping")
+    else:
+        raise AssertionError("DTB derivation accepted an unexpected VBUS pin")
+
+
 if __name__ == "__main__":
     test_extlinux()
     test_dtb_and_reproducibility()
     test_logo_route_profiles()
-    print("PASS: all logo route profiles preserve loglevel=4 and derive reproducible DTB properties")
+    test_usb_vbus_handoff_fix()
+    print("PASS: boot arguments and the USB VBUS/DRM handoff DTB are reproducible")

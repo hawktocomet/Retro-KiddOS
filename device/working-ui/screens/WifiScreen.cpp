@@ -79,7 +79,10 @@ void drawWifiSettings(UI& ui) {
                 (720 - textWidth) / 2, row.y + (row.h - 24) / 2,
                 index == ui.wifi.selectedRow ? normal : muted);
         } else if (index == 1) {
-            const std::string label = "SCAN FOR NETWORKS";
+            const std::string label = KiddosUI::wifiScanActionLabel(
+                ui.wifi.networkTaskKind ==
+                    KiddosServices::WifiTaskKind::Scan,
+                ui.wifi.networkScanRetryAvailable);
             int textWidth = 0;
             TTF_SizeUTF8(ui.parentLibraryFont, label.c_str(), &textWidth,
                          nullptr);
@@ -111,6 +114,10 @@ void drawWifiSettings(UI& ui) {
                      ui.wifi.session.connection ==
                         KiddosServices::WifiConnectionPhase::RetryWaiting)
                 detail += "   RETRYING";
+            else if (network.path == ui.wifi.session.servicePath &&
+                     ui.wifi.session.connection ==
+                        KiddosServices::WifiConnectionPhase::Failed)
+                detail += "   FAILED - PRESS A TO RETRY";
             else if (network.state == "online")
                 detail += "   CONNECTED";
             else if (network.state == "ready")
@@ -160,8 +167,15 @@ void drawWifiSettings(UI& ui) {
                    (720 - messageWidth) / 2,
                    KiddosUI::kWifiListMessageY, muted);
     }
+    const int selectedNetwork = ui.wifi.selectedRow - 2;
+    const bool retrySelectedNetwork = selectedNetwork >= 0 &&
+        selectedNetwork < static_cast<int>(ui.wifi.networks.size()) &&
+        ui.wifi.networks[static_cast<std::size_t>(selectedNetwork)].path ==
+            ui.wifi.session.servicePath &&
+        ui.wifi.session.connection ==
+            KiddosServices::WifiConnectionPhase::Failed;
     drawTextAt(r, ui.footerFont,
-        "A CONNECT/DISCONNECT/POWER   X FORGET SAVED   B BACK",
+        KiddosUI::wifiNetworkActionLabel(retrySelectedNetwork),
         72, KiddosUI::kWifiListFooterY, muted);
     drawHardwareNotice(ui);
     SDL_RenderPresent(r);

@@ -1166,3 +1166,30 @@ Rollback to Pass 14:
 ```sh
 sudo /home/hawk/Projects/Retro-Pixel-Pocket/Retro-KiddOS/tools/kiddos-update /dev/mmcblk0 /home/hawk/Projects/Retro-Pixel-Pocket/Build-Workspace/kiddos-pass14-wifi-gameplay-green/kiddos-os-update.zip
 ```
+
+### Pass 16 — physical performance experiment, not a release
+
+Pass 16 received five physical cold boots on Green. The measured Home-frame
+times were 9.887, 10.101, 9.843, 9.753, and 9.912 seconds: median 9.887 s,
+minimum 9.753 s, maximum 10.101 s, range 348 ms. The validated Pass 15
+baseline median was 9.775 s (9.627–9.890 s), so Pass 16 was 112 ms slower by
+median and did not demonstrate an improvement. Kernel/initramfs median was
+3.596 s and systemd-userspace median was 5.139 s. These are kernel-relative
+measurements, not power-on-to-Home values.
+
+The physical qualification, functional observations, saved handoff journal,
+artifact checksums, and the rollback to Pass 15 are recorded in
+[PASS16-PHYSICAL-QUALIFICATION.md](PASS16-PHYSICAL-QUALIFICATION.md).
+Pass 16 source remains tagged `pass16-physical-experiment` and its update ZIP
+is preserved under `Build-Workspace/kiddos-pass16-green/`. Its startup
+changes were reverted; Pass 15 remains the Pass 17 development baseline.
+
+### Pass 17 — wireless reliability only
+
+Pass 17 suspends boot optimization. It changes the derived DTB's ownership of
+the USB host VBUS enable GPIO and adds explicit Parent Center retry feedback;
+it does not change boot services, kernel, boot arguments or frontend startup
+work. No new boot measurements or performance improvement are claimed. The
+host-verified candidate and exact checksums are recorded in
+[PASS17-WIRELESS-RELIABILITY.md](PASS17-WIRELESS-RELIABILITY.md). Physical
+Green qualification remains outstanding.

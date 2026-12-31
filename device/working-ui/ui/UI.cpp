@@ -225,6 +225,7 @@ void updateWifiStatus(UI& ui) {
 bool loadWifiNetworks(UI& ui, bool scan) {
     if (ui.wifi.networkTask.pid > 0) return false;
     if (scan && !ui.wifi.powered) {
+        ui.wifi.networkScanRetryAvailable = false;
         ui.wifi.listMessage = "TURN WI-FI ON TO SCAN";
         refreshWifiMenuText(ui);
         return false;
@@ -234,11 +235,21 @@ bool loadWifiNetworks(UI& ui, bool scan) {
     if (!KiddosServices::startWifiNetworkTask(
             ui.wifi.networkTask,
             KiddosServices::RuntimePaths::kSystemWifiHelper, kind)) {
+        ui.wifi.networkScanRetryAvailable = scan;
         ui.wifi.listMessage = "COULD NOT START NETWORK SCAN";
         ui.wifi.session.scanFinished(false, false);
+        KiddosServices::recordWifiDiagnostic(
+            std::string("network-task start failed kind=") +
+            (scan ? "scan" : "list") +
+            (scan ? " retry=available" : " retry=scan-action"));
+        refreshWifiMenuText(ui);
         return false;
     }
     ui.wifi.networkTaskKind = kind;
+    ui.wifi.networkScanRetryAvailable = false;
+    KiddosServices::recordWifiDiagnostic(
+        std::string("network-task start kind=") +
+        (scan ? "scan" : "list"));
     if (scan) {
         ui.wifi.session.scanStarted();
         ui.wifi.scanAttempted = true;
@@ -284,6 +295,8 @@ void startWifiConnection(UI& ui, const WifiNetwork& network,
         ui.wifi.session.connectionFailed(
             KiddosServices::WifiFailureReason::Generic,
             KiddosServices::WifiSessionModel::Clock::now());
+        KiddosServices::recordWifiDiagnostic(
+            "connection start failed retry=manual-action-available");
         return;
     }
     ui.wifi.listMessage = ui.wifi.session.detail(
@@ -351,6 +364,11 @@ void pollWifiConnection(UI& ui) {
             reason, KiddosServices::WifiSessionModel::Clock::now());
         ui.wifi.listMessage = ui.wifi.session.detail(
             KiddosServices::WifiSessionModel::Clock::now());
+        KiddosServices::recordWifiDiagnostic(
+            std::string("connection finished result=") +
+            (result == Result::IncorrectPassword ? "incorrect-password" :
+             result == Result::TimedOut ? "timeout" : "failed") +
+            " retry=manual-network-action-available");
     }
     refreshWifiMenuText(ui);
 }
@@ -795,6 +813,9 @@ void pollWifiServices(UI& ui) {
                     selectedPath = ui.wifi.networks[
                         static_cast<std::size_t>(selectedIndex)].path;
                 ui.wifi.networks = std::move(updatedNetworks);
+                ui.wifi.networkScanRetryAvailable =
+                    completedKind == KiddosServices::WifiTaskKind::Scan &&
+                    ui.wifi.networks.empty();
                 if (!selectedPath.empty()) {
                     for (std::size_t index = 0;
                          index < ui.wifi.networks.size(); ++index) {
@@ -828,10 +849,32 @@ void pollWifiServices(UI& ui) {
                 }
             } else {
                 ui.wifi.session.scanFinished(false, false);
-                ui.wifi.listMessage = result == KiddosServices::WifiTaskResult::TimedOut
-                    ? "NETWORK REQUEST TIMED OUT - RETRY"
+                ui.wifi.networkScanRetryAvailable =
+                    completedKind == KiddosServices::WifiTaskKind::Scan ||
+                    completedKind == KiddosServices::WifiTaskKind::List;
+                const char* kind = completedKind ==
+                        KiddosServices::WifiTaskKind::Scan
+                    ? "scan" : "list";
+                const char* resultName =
+                    result == KiddosServices::WifiTaskResult::TimedOut
+                        ? "timeout" :
+                    result == KiddosServices::WifiTaskResult::Cancelled
+                        ? "cancelled" : "failed";
+                KiddosServices::recordWifiDiagnostic(
+                    std::string("network-task finished kind=") + kind +
+                    " result=" + resultName + " retry=" +
+                    (ui.wifi.networkScanRetryAvailable
+                        ? "available" : "scan-action-available"));
+                ui.wifi.listMessage = result ==
+                        KiddosServices::WifiTaskResult::TimedOut
+                    ? (completedKind == KiddosServices::WifiTaskKind::Scan
+                        ? "SCAN TIMED OUT - PRESS A TO RETRY"
+                        : "NETWORK REQUEST TIMED OUT - PRESS A TO RETRY")
                     : result == KiddosServices::WifiTaskResult::Cancelled
-                        ? "REQUEST CANCELLED" : "NETWORK REQUEST FAILED - RETRY";
+                        ? "REQUEST CANCELLED - PRESS A TO SCAN AGAIN"
+                        : (completedKind == KiddosServices::WifiTaskKind::Scan
+                            ? "SCAN FAILED - PRESS A TO RETRY"
+                            : "NETWORK REQUEST FAILED - PRESS A TO SCAN AGAIN");
             }
             refreshWifiMenuText(ui);
         }

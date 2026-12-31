@@ -27,6 +27,17 @@ bool validUtf8(const std::string& value) {
 
 int main() {
     using namespace KiddosUI;
+    assert(std::string(wifiScanActionLabel(false, false)) ==
+           "SCAN FOR NETWORKS");
+    assert(std::string(wifiScanActionLabel(true, false)) ==
+           "SCANNING NETWORKS...");
+    assert(std::string(wifiScanActionLabel(false, true)) ==
+           "RETRY NETWORK SCAN");
+    assert(std::string(wifiNetworkActionLabel(true)) ==
+           "A RETRY CONNECTION   X FORGET SAVED   B BACK");
+    assert(std::string(wifiNetworkActionLabel(false)) ==
+           "A CONNECT/DISCONNECT/POWER   X FORGET SAVED   B BACK");
+
     const auto letters = wifiPasswordKeyboardRows(false, false);
     assert(letters.size() == 4);
     assert(letters[3].size() == 5);

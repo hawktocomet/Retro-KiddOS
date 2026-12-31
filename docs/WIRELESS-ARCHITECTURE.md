@@ -205,3 +205,52 @@ the disconnect. The panel driver powered down at the same timestamp. The
 cause of that USB/DRM correlation is not established, and this software update
 does not claim to prevent the bus-level interruption. Kernel, DTB and hardware
 power experiments were not performed.
+
+## Pass 17 — USB VBUS ownership and explicit retry
+
+This evidence supersedes the earlier Pass 16 notes that said the USB/DRM
+cause was not established. Pass 17 inspected the exact pinned kernel binary
+and established that panel unprepare drives the mapped GPIO low before the
+observed USB detach. Physical testing must still establish that keeping this
+line high prevents the adapter interruption on the board.
+
+The Pass 16 handoff trace and the pinned 4.4.189 KERNEL were analyzed
+separately from ConnMan recovery. The loaded kernel maps the panel's
+`vcc5v_en_gpio` to GPIO3 line 19 (global GPIO 115). Its `panel_simple_unprepare`
+path drives that field low. On Green, the DRM panel unprepare log was followed
+by USB 0bda:8179 disconnect about 52 ms later; the vendor `8188eu` driver
+uninitialized after the USB removal and came back when the adapter
+re-enumerated. The active device reports USB `power/control=on` and
+`runtime_status=active`; DWC2 reports `runtime_status=active`. Those snapshots
+do not support device-level autosuspend as the cause. The device tree models
+the DWC2 supplies as dummy regulators, while the 5 V GPIO is owned by the
+panel. The declared `wifi_vcc_en_gpio` property is not present in the pinned
+kernel's string table; the separately parsed `vcc5v_en_gpio` is.
+
+Pass 17 transfers GPIO3 line 19 from the panel to a GPIO hog configured
+output-high, matching the observed working Home state. The derived DTB removes
+only `vcc5v_en_gpio` from the panel and declares the hog; the panel pinctrl,
+Wi-Fi 3.3 V regulator, DWC2 controller, boot arguments and logo route remain
+unchanged. This prevents DRM unprepare from owning or switching the USB 5 V
+enable line. The adapter must remain enumerated across game-to-Home display
+handoff on Green before this board-level fix is called physically validated.
+
+The user-visible connection recovery is separate. After a failed or timed-out
+Parent Center scan, the existing scan row becomes `RETRY NETWORK SCAN`, and
+the A action starts another bounded asynchronous scan. A manually selected
+network with a failed connection is marked `FAILED - PRESS A TO RETRY` and
+the footer names the retry action. The attempt uses the existing ConnMan
+helper; the UI does not restart networking or hide a USB disconnect. New
+persistent trace entries identify scan/list task start and result without
+logging SSIDs or credentials. A retry must restore scan/connect/DHCP in the
+same session after a forced or observed adapter re-enumeration.
+
+The test bundle includes the new UI action labels, the production A-key paths,
+and deterministic DTB ownership checks. Physical validation must separately
+confirm: (1) no USB disconnect across game-to-Home DRM handoff with Wi-Fi on,
+(2) Wi-Fi Off remains Off, (3) after a real interruption, the visible retry
+scan and selected-network retry restore connection without reboot, and
+(4) display and power-off behavior remain normal. The Pass 17 update is a
+candidate for that coordinated Green validation, not a claimed hardware pass.
+Candidate bundle checksums and rollback commands are in
+`tools/release-image/PASS17-WIRELESS-RELIABILITY.md`.

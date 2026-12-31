@@ -21,6 +21,7 @@ struct WifiState {
     int scrollOffset = 0;
     std::string listMessage = "SCAN FOR NETWORKS";
     bool scanAttempted = false;
+    bool networkScanRetryAvailable = false;
 
     std::string password;
     int passwordCursor = 0;

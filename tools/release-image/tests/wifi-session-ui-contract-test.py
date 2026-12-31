@@ -35,8 +35,14 @@ assert "finishWifiPowerFromObservation" in UI
 assert 'radio-verification matched source=pre-exit-observation' in UI
 assert "requested-fresh-connman-snapshot" in UI
 assert "radioRequestFailedNow()" in UI
+assert "networkScanRetryAvailable" in STATE
+assert '"SCAN FAILED - PRESS A TO RETRY"' in UI
+assert '"SCAN TIMED OUT - PRESS A TO RETRY"' in UI
+assert '"network-task finished kind="' in UI
 assert "if (actualPowerKnown) requestedEnabled = actualEnabled;" in SESSION
 assert "fitUtf8Text" in SCREEN
+assert "FAILED - PRESS A TO RETRY" in SCREEN
+assert "wifiNetworkActionLabel(retrySelectedNetwork)" in SCREEN
 assert "kWifiPasswordActionKeyWidth" in SCREEN
 assert 'rows.push_back({"SHIFT", symbols ? "ABC" : "123", "SPACE", "CLEAR",' in (
     ROOT / "device/working-ui/ui/WifiPasswordKeyboard.hpp"
@@ -45,5 +51,9 @@ assert '"BKSP"' not in (ROOT / "device/working-ui/ui/WifiPasswordKeyboard.hpp").
 assert "if (!ui.wifi.password.empty())" in (
     ROOT / "device/working-ui/app/NavigationController.cpp"
 ).read_text()
+NAVIGATION = (ROOT / "device/working-ui/app/NavigationController.cpp").read_text()
+assert "else if (ui.wifi.selectedRow == 1)" in NAVIGATION
+assert "loadWifiNetworks(ui, true)" in NAVIGATION
+assert "WifiConnectionSource::ManualRetry" in NAVIGATION
 
 print("PASS: shared Wi-Fi state, event monitor, bounded async actions, and UI reporting contract")
