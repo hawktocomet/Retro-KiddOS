@@ -1,9 +1,9 @@
 [Unit]
 Description=KiddOS hardware control service
 DefaultDependencies=no
-RequiresMountsFor=/storage
+RequiresMountsFor=/storage /tmp
 Requires=kiddos-runtime-integrity.service
-After=local-fs.target systemd-udev-trigger.service kiddos-runtime-integrity.service
+After=systemd-modules-load.service systemd-udevd.service kiddos-runtime-integrity.service
 Before=kiddos-home.service shutdown.target
 Conflicts=shutdown.target
 

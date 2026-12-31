@@ -16,6 +16,7 @@
 #include "../services/HardwareServiceClient.hpp"
 #include "../services/BatteryService.hpp"
 #include "../services/DeviceInfoService.hpp"
+#include "../services/JoystickHotplug.hpp"
 #include "../../shared/MusicPocketPolicy.hpp"
 
 #include <SDL.h>
@@ -310,6 +311,23 @@ int Application::run() {
 
             SDL_Event event;
             while (SDL_PollEvent(&event)) {
+                if (event.type == SDL_JOYDEVICEADDED ||
+                    event.type == SDL_JOYDEVICEREMOVED) {
+                    const auto hotplug =
+                        KiddosServices::handleJoystickHotplug(event, ui.joystick);
+                    if (hotplug ==
+                            KiddosServices::JoystickHotplugResult::Connected) {
+                        std::fprintf(stderr,
+                            "KiddOS: controller connected after startup: %s\n",
+                            SDL_JoystickName(ui.joystick));
+                    } else if (hotplug ==
+                               KiddosServices::JoystickHotplugResult::Disconnected) {
+                        std::fprintf(stderr,
+                            "KiddOS: controller disconnected; active controller %s\n",
+                            ui.joystick ? SDL_JoystickName(ui.joystick) : "none");
+                    }
+                    continue;
+                }
                 if (event.type == SDL_QUIT) {
                     running = false;
                     continue;

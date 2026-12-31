@@ -27,8 +27,10 @@ require("DefaultDependencies=no" in INTEGRITY and
         "RequiresMountsFor=/storage/roms" not in INTEGRITY,
         "runtime verification is not started as soon as its STORAGE dependency is ready")
 require("Requires=kiddos-runtime-integrity.service" in HARDWARE and
-        "systemd-udev-trigger.service" in HARDWARE,
-        "hardware initialization no longer waits for verified runtime and udev")
+        "systemd-modules-load.service" in HARDWARE and
+        "systemd-udevd.service" in HARDWARE and
+        "systemd-udev-trigger.service" not in HARDWARE,
+        "hardware initialization does not retain module and udev daemon readiness")
 require("Requires=kiddos-hardware.service" in HOME,
         "Home can start before hardware initialization")
 require("Wants=kiddos-runtime-integrity.service" not in TARGET,
@@ -41,10 +43,12 @@ require('unit_link(rootfs, "local-fs.target.wants", "storage-roms.mount")' in BU
         "After=local-fs.target" not in (ROOT / "tools/release-image/system/storage-roms.mount").read_text(),
         "GAMES mount still waits for unrelated local filesystems")
 require('unit_link(rootfs, "sysinit.target.wants", "kiddos-hardware.service")' in BUILDER and
-        'After=local-fs.target systemd-udev-trigger.service kiddos-runtime-integrity.service' in HARDWARE and
-        "RequiresMountsFor=/storage" in HARDWARE and
-        "/storage/roms" not in HARDWARE,
-        "hardware startup is not overlapped with independent system initialization while retaining its gates")
+        'unit_link(rootfs, "local-fs.target.wants", "kiddos-home.service")' in BUILDER and
+        "RequiresMountsFor=/storage /tmp" in HARDWARE and
+        "RequiresMountsFor=/storage/roms /tmp" in HOME and
+        "After=local-fs.target" not in HARDWARE and
+        "After=local-fs.target" not in HOME,
+        "Home startup does not overlap unrelated sysinit work while retaining exact mount and integrity gates")
 
 async_start = APP.index("std::async(std::launch::async")
 ui_open = APP.index("if (!openUI(ui, false, initialUI)) return 1;", async_start)

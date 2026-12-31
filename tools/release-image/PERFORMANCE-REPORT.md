@@ -1166,3 +1166,85 @@ Rollback to Pass 14:
 ```sh
 sudo /home/hawk/Projects/Retro-Pixel-Pocket/Retro-KiddOS/tools/kiddos-update /dev/mmcblk0 /home/hawk/Projects/Retro-Pixel-Pocket/Build-Workspace/kiddos-pass14-wifi-gameplay-green/kiddos-os-update.zip
 ```
+
+## Pass 16 candidate — early Home overlap and USB WLAN investigation
+
+The owner reports that the corrected Pass 15 bundle is physically validated
+for gameplay overlays, Select-hold, pre-game audio volume and the other tested
+features. Its recovery ZIP remains unchanged at
+`/home/hawk/Projects/Retro-Pixel-Pocket/Build-Workspace/kiddos-pass15-green/kiddos-os-update.zip`
+(SHA-256 `56364ebaddabcac171857a712267089c86a6b550bdacaf2f7bafb8210aea58fe`).
+No new Pass 15 cold-boot timing or boot count was supplied. The prior measured
+median remains 9.775 s to interactive Home, with kernel/initramfs 3.570 s,
+pre-application userspace 3.222 s, application startup 2.955 s and cold SDL
+video initialization 1.449 s.
+
+One read-only Green sample reported kernel 3.591 s and systemd userspace
+6.354 s (9.945 s to systemd completion, not the interactive Home frame).
+`systemd-analyze critical-chain kiddos-home.service` showed the chain through
+`systemd-udev-trigger.service` at 2.289 s for 738 ms, hardware at 3.040 s for
+16 ms, then Home. Runtime-integrity's 2.067 s systemd wall interval is not
+equivalent to verifier execution; the earlier device-side profiler measured
+184 ms of verifier work. These are one current-boot service measurements,
+not a new cold-boot sample and not comparable to the six-boot Home median.
+
+The Pass 16 host candidate starts Home as a want of `local-fs.target`, after
+its specific `/storage/roms` and `/tmp` mounts, mandatory integrity, hardware
+service (after kernel modules and the udev daemon), and persistent-journal
+setup. The service is not ordered after the global target, so this permits it
+to run while unrelated local mounts are still finishing. Udev itself and its
+jobs remain enabled. A new SDL joystick device add/remove path handles
+controllers that appear after the UI starts. Tests validate the dependency
+graph and hotplug behavior. This can overlap unrelated mount and coldplug
+work, but no hardware timing has yet measured a gain. The 738 ms udev interval
+is an observed predecessor interval, not a promised or additive saving.
+Starting KMSDRM before coldplug completes is the principal physical risk to
+qualify; root access, devtmpfs nodes and joystick hotplug address the known
+interfaces, but only Green can establish first-frame reliability.
+
+Previous CPU experiments found only a 7 ms median difference between warm
+`ondemand` and `performance` service starts (820 ms and 813 ms, overlapping
+ranges). Green currently uses the stock `cpufreq-dt` ondemand governor, stock
+policy 1.008–1.296 GHz, all four CPUs online, and the observed SoC/GPU
+temperature was 59.545 C. No boot-time governor override is included. The
+previously probed 4.4.189 kernel supports LZO and gzip SquashFS but not LZ4,
+XZ or Zstandard; there is no controlled image-size/read-time comparison to
+justify a different compressor. LZO 512 KiB remains. Automatic vs forced
+KMSDRM likewise showed no meaningful warm-start gain. The cold 1.449 s SDL
+interval versus 141 ms warm remains unexplained between storage, driver and
+display readiness; traced timings were excluded due instrumentation overhead.
+Reaching under 5 s would require major verified reductions in the measured
+kernel/initramfs and cold application paths; this candidate is intentionally
+limited to a reversible systemd overlap and safe late-controller discovery.
+
+### USB Wi-Fi interruption evidence
+
+Green's kernel log records `panel_simple_disable`, then a USB disconnect of
+the Realtek `0bda:8179` adapter and driver `rtw_ndev_uninit`, followed by
+`panel_simple_unprepare` / `panel_simple_regulator_disable`. The panel later
+prepares and the adapter re-enumerates as a new USB device about one second
+later. ConnMan stayed running, no `connmanctl disable wifi` appeared, the
+observed radio target remained on, and ConnMan later associated and obtained
+DHCP. This establishes a real USB bus detach/re-enumeration at the display
+transition, rather than only stale UI state or an application disable request.
+
+Read-only after-state showed USB adapter `power/control=on` and
+`runtime_status=active`; its DWC2 parent was `power/control=auto`. The device
+tree has a panel `wifi_vcc_en_gpio` declaration and an RK817 3.3 V `vcc_wifi`
+regulator marked always-on/boot-on, but that regulator had no users in the
+debug view, the panel-related GPIO was unclaimed, and USB consumers used a
+dummy regulator. These are after-event snapshots and do not prove a transient
+rail drop. The available evidence therefore localizes the symptom to USB
+device/host enumeration during panel shutdown but does **not** distinguish
+kernel/host-controller behavior, firmware/driver reset, electrical rail or
+board-level coupling, or an adapter limitation. No application reconnect
+workaround is added. SSH briefly returned `No route to host`; a later
+read-only connection succeeded. No reboot, radio toggle or write was attempted.
+Resolve causality with timestamped USB/DRM,
+PM and regulator traces across repeated media transitions, and physical VBUS
+measurement if software state remains inconclusive.
+
+The candidate image and update bundle are host assembled only and have not
+been installed or physically validated. See `PASS16-INVESTIGATION.md` for
+artifact hashes, exact update/rollback commands, test status, and the single
+coordinated Green qualification checklist.

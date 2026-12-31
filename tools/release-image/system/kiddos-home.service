@@ -1,11 +1,12 @@
 [Unit]
 Description=KiddOS Home frontend
 DefaultDependencies=no
+Wants=kiddos-journal-storage.service
 Requires=kiddos-hardware.service
-After=local-fs.target kiddos-hardware.service
+After=kiddos-hardware.service kiddos-journal-storage.service
 Before=shutdown.target
 Conflicts=shutdown.target
-RequiresMountsFor=/storage/roms
+RequiresMountsFor=/storage/roms /tmp
 
 [Service]
 Type=exec
