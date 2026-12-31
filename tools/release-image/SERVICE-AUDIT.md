@@ -403,25 +403,23 @@ radio continuity behavior remain unvalidated until the candidate is installed.
 
 ## Pass 17 wireless reliability audit
 
-The Pass 17 binary and timeline evidence below supersede the earlier Pass 15
-re-audit's statement that the USB/DRM cause was not established. The DTB fix
-remains a candidate until Green confirms rail continuity and normal shutdown.
+The Pass 17 physical failure supersedes the earlier candidate rationale. The
+GPIO3 line 19 hog coincided with complete audio loss and Wi-Fi enable failure.
+The default builder is back on Pass 15 hardware configuration; the hog is
+retained only in the failed Pass 17 artifact/source history.
 
 | Component | Decision | Pass 17 finding or change |
 |---|---|---|
 | Pinned 8188eu module and stock fallback | Keep | Green has vendor `8188eu` bound to the USB NIC (version `v5.2.2.3_24783.20171030`); stock staging `r8188eu` is loaded but not bound. The detach occurs below ConnMan, so the driver selection is not changed. |
 | DWC2 host controller | Keep | Host mode remains unchanged. At the read-only snapshot the controller is `active` with runtime policy `auto`, and the USB child is `active` with policy `on`. The 5 V rail was not represented as a controller regulator dependency. No systemd or application lifecycle change is used to address continuity. |
-| DRM panel power GPIO | Transfer ownership in the candidate DTB | The pinned panel driver parses `vcc5v_en_gpio` (GPIO3 line 19 / GPIO 115) and its unprepare routine drives the corresponding panel field low. The USB 0bda:8179 disconnect follows that DRM unprepare in the saved trace. Pass 17 removes this line from panel ownership and holds the observed active-high state with a GPIO hog. Green must confirm VBUS and enumeration stay present through display handoff. |
+| DRM panel power GPIO | Restore Pass 15 ownership | The pinned driver initializes `vcc5v_en_gpio` (GPIO3 line 19 / GPIO 115) raw-low at probe, drives it raw-high during panel prepare, and raw-low during unprepare. Pass 17 removed that lifecycle and held it high from GPIO-controller startup; physical testing then found complete audio loss and Wi-Fi unable to enable. Keep the line under the validated panel sequence until board-level rail fanout and reset requirements are established. |
 | Wi-Fi 3.3 V regulator `vcc_wifi` | Keep | The existing PMIC regulator remains unchanged. It is not the GPIO3 5 V enable line, and its debug summary showed no active consumer for the USB adapter. |
 | ConnMan, D-Bus, firewall and policy | Keep on demand | Pass 17 adds no boot activation or service restart. Existing Parent Center initialization and firewall-first ordering remain. |
 | Parent Center scan/connection retry | Expose existing bounded retry path | A failed scan now labels the scan row `RETRY NETWORK SCAN`; A reruns the asynchronous ConnMan scan. A failed selected network displays `FAILED - PRESS A TO RETRY` and an explicit footer. No automatic service restart or radio power cycle is added. Persistent diagnostics record operation kind and outcome without SSIDs or credentials. |
 | Offline recovery marker and fallback | Keep unchanged | Existing explicit marker processing and wireless fallback remain. The pass does not alter their conditions or persistent state. |
 
-The GPIO hog is a board-level candidate because the pinned kernel source is
-not present in the repository. The shipped KERNEL binary was inspected: its
-panel probe maps the custom GPIO property to a structure field, and its
-`panel_simple_unprepare` machine code drives that field low. The source-level
-and DTB regression tests confirm that only GPIO3 line 19 changes ownership.
-The package is not a stable wireless release until physical Green validation
-confirms no USB detach, same-session retry recovery, normal display handoff,
-and normal shutdown/power-on.
+The failed Pass 17 card and its accessible boot diagnostics are preserved in
+the release-image report. STORAGE was mounted read-only for inspection; its
+private root-owned diagnostics could not be read without local sudo. No card
+content was changed during evidence collection. The retry UI is separated
+from the failed GPIO modification and packaged against Pass 15's exact DTB.

@@ -208,11 +208,15 @@ power experiments were not performed.
 
 ## Pass 17 — USB VBUS ownership and explicit retry
 
-This evidence supersedes the earlier Pass 16 notes that said the USB/DRM
-cause was not established. Pass 17 inspected the exact pinned kernel binary
-and established that panel unprepare drives the mapped GPIO low before the
-observed USB detach. Physical testing must still establish that keeping this
-line high prevents the adapter interruption on the board.
+The GPIO3 line 19 hog experiment failed on Green: the owner reported all audio
+absent and Wi-Fi unable to enable. The exact kernel analysis showed that this
+change did more than detach GPIO ownership from DRM: it removed the panel
+driver's low-at-probe / high-at-prepare power sequence for `vcc5v_en_gpio`.
+The line is named as a 5 V enable, and the same panel node declares a separate
+amplifier-enable GPIO. The software evidence does not prove the schematic's
+net fanout; the paired failure is consistent with a shared rail or required
+power-cycle. Restore the Pass 15 DTB and investigate the electrical net before
+any new ownership change.
 
 The Pass 16 handoff trace and the pinned 4.4.189 KERNEL were analyzed
 separately from ConnMan recovery. The loaded kernel maps the panel's
@@ -227,13 +231,10 @@ the DWC2 supplies as dummy regulators, while the 5 V GPIO is owned by the
 panel. The declared `wifi_vcc_en_gpio` property is not present in the pinned
 kernel's string table; the separately parsed `vcc5v_en_gpio` is.
 
-Pass 17 transfers GPIO3 line 19 from the panel to a GPIO hog configured
-output-high, matching the observed working Home state. The derived DTB removes
-only `vcc5v_en_gpio` from the panel and declares the hog; the panel pinctrl,
-Wi-Fi 3.3 V regulator, DWC2 controller, boot arguments and logo route remain
-unchanged. This prevents DRM unprepare from owning or switching the USB 5 V
-enable line. The adapter must remain enumerated across game-to-Home display
-handoff on Green before this board-level fix is called physically validated.
+The Pass 17 GPIO hog bundle is preserved as a failed hardware experiment and
+must not be reused. The default DTB builder has been restored to the validated
+Pass 15 hardware configuration. The separate retry UI remains independently
+available in a Pass 15-DTB candidate.
 
 The user-visible connection recovery is separate. After a failed or timed-out
 Parent Center scan, the existing scan row becomes `RETRY NETWORK SCAN`, and
@@ -245,12 +246,8 @@ persistent trace entries identify scan/list task start and result without
 logging SSIDs or credentials. A retry must restore scan/connect/DHCP in the
 same session after a forced or observed adapter re-enumeration.
 
-The test bundle includes the new UI action labels, the production A-key paths,
-and deterministic DTB ownership checks. Physical validation must separately
-confirm: (1) no USB disconnect across game-to-Home DRM handoff with Wi-Fi on,
-(2) Wi-Fi Off remains Off, (3) after a real interruption, the visible retry
-scan and selected-network retry restore connection without reboot, and
-(4) display and power-off behavior remain normal. The Pass 17 update is a
-candidate for that coordinated Green validation, not a claimed hardware pass.
-Candidate bundle checksums and rollback commands are in
-`tools/release-image/PASS17-WIRELESS-RELIABILITY.md`.
+The retry UI test bundle covers the new labels and production A-key paths.
+Physical validation of that UI must use the Pass 15 DTB: no audio loss, Wi-Fi
+enable/connect, Off-state persistence, scan and selected-network retry,
+display handoff, and shutdown/power-on are all required. Failed experiment
+and retry-only bundle checksums are documented in the release-image reports.

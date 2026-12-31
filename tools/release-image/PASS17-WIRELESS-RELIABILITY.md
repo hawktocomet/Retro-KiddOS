@@ -1,9 +1,11 @@
-# Pass 17 — Wireless Reliability Candidate
+# Pass 17 — Wireless Reliability Failed Hardware Experiment
 
-Pass 17 is a host-verified update candidate for coordinated physical
-qualification on Green. It is not yet a physically validated release. Boot
-optimization is suspended; the bundle contains no intentional startup-time
-optimization.
+Pass 17's GPIO3 line 19 DTB experiment failed physical validation on Green:
+the owner reports no audio anywhere on the handheld and Wi-Fi cannot be
+enabled. Pass 17 is a failed hardware experiment, not a release. The failed
+source, bundle, measurements and diagnostic evidence are retained. No further
+hardware workaround is accepted until the board power path is understood.
+Boot optimization remains suspended.
 
 ## Pass 16 disposition and preserved baseline
 
@@ -42,31 +44,36 @@ running. The shipped kernel did not contain a handler for the DT's separate
 `wifi_vcc_en_gpio` property.
 
 The exact pinned kernel (`3d93a7e8a2bd3e5b5a378ec8e0fcb841a85e9af1f95f62307bf41dc6629329be`)
-was inspected on Green. Its `panel_simple_probe` reads the
-`vcc5v_en_gpio` property into the panel structure. Its
-`panel_simple_unprepare` loads that GPIO and calls `gpiod_set_raw_value` with
-zero. The call is followed by the USB detach in the physical journal. This
-establishes the direct software control path: DRM panel unprepare drives the
-GPIO low, and the USB host device then disconnects. The vendor driver is
-cleaned up after USB reports the detach; that cleanup is not the initiating
-event. Evidence does not establish whether board wiring shares that switched
-rail with USB VBUS or whether a power-integrity issue also contributes, so
-physical continuity after this DT change remains a required Green test.
-The same pinned kernel image contains its GPIO-hog support string, and Green's
-live `/proc/kallsyms` exposes `gpiod_hog`, confirming this mechanism is
-implemented in the unchanged vendor kernel.
+was inspected. Its panel probe initializes the `vcc5v_en_gpio` to raw low;
+`panel_simple_prepare` sets it raw high, and `panel_simple_unprepare` sets it
+raw low. This is the vendor panel's power sequence. The panel node separately
+declares an amplifier-enable GPIO on GPIO3 line 21 and a
+`wifi_vcc_en_gpio` on GPIO2 line 9. The pinned kernel has no handler for the
+`wifi_vcc_en_gpio` property. The DWC2 regulator model also does not describe a
+dedicated VBUS supply.
 
-## Implemented candidate
+Pass 17 removed `vcc5v_en_gpio` from the panel node and set GPIO3 line 19
+high as a hog from GPIO-controller startup. That bypassed the vendor's
+low-at-probe / high-at-prepare sequencing and left no panel-managed
+power-cycle for this 5 V enable line. Green then lost both audio and Wi-Fi.
+The common failure is consistent with this line being part of a shared board
+power domain or required reset sequence. The DT names it as a 5 V enable and
+the panel node also names the amplifier enable, but the board schematic and
+live electrical measurements are not available here; the exact physical net
+fanout must not be asserted from software names alone. This is sufficient to
+reject the Pass 17 GPIO hog and restore Pass 15's vendor-controlled sequence.
 
-`build-owned-boot.py` now derives a DTB from the pinned vendor input. It
-removes only the exact panel mapping for GPIO3 line 19 and adds a GPIO hog on
-that line configured `output-high`. This transfers ownership away from panel
-DRM modesets, keeping the observed active-high rail state independent of
-game-to-Home display handoffs. The pinned kernel and bootloader remain byte for
-byte unchanged; boot arguments retain `loglevel=4`. The derivation rejects
-unexpected source mappings, validates the resulting DTB and is covered by a
-deterministic DTB regression test. No Wi-Fi-specific application action is
-used to hide or mask the bus disconnect.
+The same pinned kernel contains GPIO-hog support and Green's live symbol table
+exposed `gpiod_hog`; the experiment failed because support for the mechanism
+did not establish that overriding this board-level power sequence was safe.
+
+## Failed hardware experiment and independent retry UI
+
+The failed bundle derived a DTB that removed the panel mapping for GPIO3 line
+19 and added an `output-high` hog. That experiment is retained in the source
+history and failed bundle only. The default image builder has now been
+restored to the Pass 15 DTB derivation; no GPIO ownership change remains in
+the corrected candidate.
 
 The separate recovery failure was that the Green user saw
 `Network Request Failed - RETRY` after the USB adapter returned, but could not
@@ -112,9 +119,9 @@ embedded runtime inventory records and verifies those exact bytes. The update
 contains no duplicate `runtime/` payload tree. KERNEL is byte-identical to
 Pass 15. SYSTEM is 1,118,597,120 bytes, 4,096 bytes larger than Pass 15.
 
-## Bundle and commands
+## Preserved failed bundle and rollback
 
-Candidate update ZIP:
+Do not install this failed experiment again:
 
 - `/home/hawk/Projects/Retro-Pixel-Pocket/Build-Workspace/kiddos-pass17-wireless-green/kiddos-os-update.zip`
 - SHA-256 `7bbcae8e0ce0515de5089d431686c04802be25bdc5a29de860d31ce4a8af64b8`
@@ -122,33 +129,40 @@ Candidate update ZIP:
 - Derived DTB SHA-256 `6c36befadf0e50be0f76dc68eda3e42102968c879633fd28d691cfb3ec14c964`
 - Unchanged kernel SHA-256 `3d93a7e8a2bd3e5b5a378ec8e0fcb841a85e9af1f95f62307bf41dc6629329be`
 
-Install only after the coordinated Green card/device check and owner go-ahead:
-
-```sh
-sudo /home/hawk/Projects/Retro-Pixel-Pocket/Retro-KiddOS/tools/kiddos-update /dev/mmcblk0 /home/hawk/Projects/Retro-Pixel-Pocket/Build-Workspace/kiddos-pass17-wireless-green/kiddos-os-update.zip
-```
-
-Rollback to the validated Pass 15 implementation with the same guarded
-installer:
+After reviewing the backed-up failure diagnostics, restore Pass 15 with the
+guarded installer (which preserves and backs up STORAGE):
 
 ```sh
 sudo /home/hawk/Projects/Retro-Pixel-Pocket/Retro-KiddOS/tools/kiddos-update /dev/mmcblk0 /home/hawk/Projects/Retro-Pixel-Pocket/Build-Workspace/kiddos-pass15-green/kiddos-os-update.zip
 ```
 
-## Required physical qualification on Green
+## Physical failure and preserved diagnostics
 
-Pass 17 has not been installed or physically tested. On the confirmed Green
-card, record the candidate DTB and update checksums first. Then test multiple
-game, movie, TV and music transitions while observing USB enumeration and
-GPIO115; confirm no USB disconnect/re-enumeration at each DRM handoff. Test
-Wi-Fi Off remains Off across transitions, then enable Wi-Fi, scan, connect,
-disable and re-enable it. Force or observe a recoverable connection failure
-and confirm Parent Center visibly offers scan retry and selected-network
-retry without a reboot. Verify SSH only after a connection is confirmed,
-controller navigation, gameplay overlays, Hold-Select exit, audio volume,
-saves/resume, media controls, shutdown logo, normal shutdown and subsequent
-power-on. The DT hog also needs a shutdown/power test to confirm the board's
-power sequencing remains correct.
+The owner reported complete audio loss and inability to enable Wi-Fi. The
+attached card was identified as `/dev/mmcblk0`, serial `0x00000117`, with the
+expected RETROPIXEL / STORAGE / GAMES layout. Installed SYSTEM SHA-256
+`4655e86917aba730ae60623c36a51bbee5ea48b7acc86cb8353a14723e754ead` and
+installed DTB SHA-256
+`6c36befadf0e50be0f76dc68eda3e42102968c879633fd28d691cfb3ec14c964` match
+the failed Pass 17 bundle. No card data was changed. STORAGE was mounted
+`ro,noload` for inspection; its diagnostics directory is root-only and could
+not be read without local sudo authorization. SSH to Green had no route and
+no UART adapter was present.
 
-Do not describe physical USB continuity or Pass 17 functionality as validated
-until those checks are completed. No boot-time improvement is claimed.
+Accessible RETROPIXEL boot diagnostics and boot metadata were copied before
+any card update to:
+
+`/home/hawk/Projects/Retro-Pixel-Pocket/Build-Workspace/kiddos-pass17-green/physical-failure-2026-12-31/`
+
+The copied `factory-boot.log`, `.1`, and `.2` have SHA-256 values recorded in
+that directory's evidence manifest. The latest accessible boot-start record
+was 2026-12-31 19:18:50 UTC (`c6893899-995c-4734-9366-3e2141b36fb6`). The
+available FAT logs contain no post-boot ALSA mixer snapshot or live GPIO
+readback, so no ALSA state or regulator consumer state is claimed from this
+card capture. The card remains on Pass 17 until the guarded Pass 15 rollback
+is run with local authorization.
+
+The separate Parent Center retry UI is retained for independent evaluation.
+The corrected retry-only bundle uses the exact Pass 15 DTB and Pass 15
+hardware configuration; see `PASS17-RETRY-ONLY-CANDIDATE.md`. No audio or
+wireless hardware remedy beyond restoring Pass 15 power sequencing is claimed.

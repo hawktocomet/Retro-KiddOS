@@ -1582,104 +1582,14 @@ def validate_logo_dtb(dts: bytes, profile: str = "both") -> None:
         raise ValueError("accepted DSI panel is not the native 720x720 mode")
 
 
-def _dts_node_bounds(text: str, declaration: str) -> tuple[int, int]:
-    match = re.search(rf"(?m)^\s*{declaration}\s*\{{", text)
-    if not match:
-        raise ValueError(f"device tree node not found: {declaration}")
-    opening = text.find("{", match.start(), match.end())
-    depth = 0
-    in_string = False
-    escaped = False
-    for index in range(opening, len(text)):
-        char = text[index]
-        if in_string:
-            if escaped:
-                escaped = False
-            elif char == "\\":
-                escaped = True
-            elif char == '"':
-                in_string = False
-            continue
-        if char == '"':
-            in_string = True
-        elif char == "{":
-            depth += 1
-        elif char == "}":
-            depth -= 1
-            if depth == 0:
-                return opening, index + 1
-    raise ValueError(f"unterminated device tree node: {declaration}")
-
-
-def with_usb_vbus_keep_on(dts: bytes) -> bytes:
-    """Keep USB host VBUS independent of DRM panel power transitions.
-
-    The pinned 4.4.189 panel driver owns vcc5v_en_gpio and drives that line
-    low in panel_simple_unprepare(). On the RPP board it is GPIO3 line 19
-    (GPIO 115), which is high whenever the USB Wi-Fi adapter is enumerated.
-    Transfer ownership to a GPIO hog so display modesets cannot remove VBUS.
-    """
-    text = dts.decode("utf-8")
-    panel_open, panel_end = _dts_node_bounds(text, r"panel@0")
-    panel = text[panel_open:panel_end]
-    property_pattern = re.compile(
-        r"(?m)^\s*vcc5v_en_gpio\s*=\s*<\s*0x97\s+0x13\s+0x01\s*>;\s*$"
-    )
-    panel_without_vbus, removed = property_pattern.subn("", panel)
-    if removed != 1:
-        raise ValueError(
-            "expected exactly one pinned panel vcc5v_en_gpio mapping to GPIO3 line 19"
-        )
-    text = text[:panel_open] + panel_without_vbus + text[panel_end:]
-
-    gpio_open, gpio_end = _dts_node_bounds(
-        text, r"(?:gpio3:\s*)?gpio3@ff270000"
-    )
-    gpio = text[gpio_open:gpio_end]
-    if "kiddos-usb-host-vbus" in gpio:
-        raise ValueError("USB host VBUS GPIO hog is already present")
-    hog = (
-        "\n\t\t\tusb-host-vbus {\n"
-        "\t\t\t\tgpio-hog;\n"
-        "\t\t\t\tgpios = <0x13 0x00>;\n"
-        "\t\t\t\toutput-high;\n"
-        "\t\t\t\tline-name = \"kiddos-usb-host-vbus\";\n"
-        "\t\t\t};\n"
-    )
-    text = text[:gpio_end - 1] + hog + text[gpio_end - 1:]
-    return text.encode("utf-8")
-
-
-def validate_usb_vbus_dtb(dts: bytes) -> None:
-    text = dts.decode("utf-8")
-    panel_open, panel_end = _dts_node_bounds(text, r"panel@0")
-    panel = text[panel_open:panel_end]
-    if re.search(r"(?m)^\s*vcc5v_en_gpio\s*=", panel):
-        raise ValueError("DRM panel still owns the USB host VBUS GPIO")
-    gpio_open, gpio_end = _dts_node_bounds(
-        text, r"(?:gpio3:\s*)?gpio3@ff270000"
-    )
-    gpio = text[gpio_open:gpio_end]
-    expected = (
-        "usb-host-vbus {", "gpio-hog;", "gpios = <0x13 0x00>;",
-        "output-high;", 'line-name = "kiddos-usb-host-vbus";',
-    )
-    if not all(item in gpio for item in expected):
-        raise ValueError("GPIO3 line 19 lacks the expected always-high USB VBUS hog")
-
-
 def derive_dtb(source: Path, output: Path, work: Path, logo_profile: str = "both") -> None:
     require_hash(source, "dtb")
     dts = work / "bootargs.dts"
     adjusted = work / "bootargs-loglevel.dts"
     run(["dtc", "-I", "dtb", "-O", "dts", "-o", dts, source])
     logo_adjusted = with_dtb_logo_profile(dts.read_bytes(), logo_profile)
-    wireless_adjusted = with_usb_vbus_keep_on(logo_adjusted)
-    adjusted.write_bytes(with_dtb_loglevel(wireless_adjusted))
+    adjusted.write_bytes(with_dtb_loglevel(logo_adjusted))
     run(["dtc", "-I", "dts", "-O", "dtb", "-o", output, adjusted])
-    checked_dts = work / "bootargs-loglevel-checked.dts"
-    run(["dtc", "-I", "dtb", "-O", "dts", "-o", checked_dts, output])
-    validate_usb_vbus_dtb(checked_dts.read_bytes())
     require_hash(source, "dtb")
 
 

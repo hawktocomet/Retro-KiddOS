@@ -1186,10 +1186,9 @@ changes were reverted; Pass 15 remains the Pass 17 development baseline.
 
 ### Pass 17 — wireless reliability only
 
-Pass 17 suspends boot optimization. It changes the derived DTB's ownership of
-the USB host VBUS enable GPIO and adds explicit Parent Center retry feedback;
-it does not change boot services, kernel, boot arguments or frontend startup
-work. No new boot measurements or performance improvement are claimed. The
-host-verified candidate and exact checksums are recorded in
-[PASS17-WIRELESS-RELIABILITY.md](PASS17-WIRELESS-RELIABILITY.md). Physical
-Green qualification remains outstanding.
+Pass 17 suspends boot optimization. Its GPIO3 line 19 DTB experiment failed
+physical testing with complete audio loss and Wi-Fi unable to enable. No
+performance improvement is claimed. The failed source, package and captured
+evidence are preserved. Parent Center retry feedback is isolated in a
+corrected candidate using the exact Pass 15 hardware configuration; details
+are in [PASS17-RETRY-ONLY-CANDIDATE.md](PASS17-RETRY-ONLY-CANDIDATE.md).
