@@ -21,6 +21,7 @@ struct WifiState {
     int scrollOffset = 0;
     std::string listMessage = "SCAN FOR NETWORKS";
     bool scanAttempted = false;
+    bool networkScanRetryAvailable = false;
 
     std::string password;
     int passwordCursor = 0;
@@ -58,6 +59,9 @@ struct WifiState {
         KiddosServices::WifiTaskKind::None;
     KiddosServices::WifiMonitor monitor;
     bool monitorStarted = false;
+    bool mediaReturnObserveOnly = false;
+    bool mediaReturnTargetEnabled = false;
+    bool deferNetworkDiscoveryUntilSettings = false;
     bool pendingManualConnect = false;
     WifiNetwork pendingManualNetwork;
     std::string pendingManualPassword;

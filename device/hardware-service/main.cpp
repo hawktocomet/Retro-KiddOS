@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstddef>
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
@@ -789,8 +790,12 @@ int main(int argc, char** argv) {
         if (descriptors[0].revents & POLLIN) {
             while (true) {
                 char message[64]{};
-                const ssize_t count = recv(socketFd, message,
-                                           sizeof(message) - 1, 0);
+                sockaddr_un requester{};
+                socklen_t requesterLength = sizeof(requester);
+                const ssize_t count = recvfrom(socketFd, message,
+                    sizeof(message) - 1, 0,
+                    reinterpret_cast<sockaddr*>(&requester),
+                    &requesterLength);
                 if (count < 0 && errno == EINTR)
                     continue;
                 if (count < 0 &&
@@ -831,6 +836,23 @@ int main(int argc, char** argv) {
                     } else {
                         std::fprintf(stderr,
                             "Could not reload parent audio policy\n");
+                    }
+                } else if (std::strcmp(message, "PREPARE_GAME_AUDIO") == 0) {
+                    const bool prepared = volume_ready &&
+                        volume.prepareForPlayback();
+                    if (prepared) {
+                        std::printf("Audio route verified before gameplay\n");
+                    } else {
+                        std::fprintf(stderr,
+                            "Could not establish safe gameplay audio level\n");
+                    }
+                    if (requesterLength > offsetof(sockaddr_un, sun_path)) {
+                        const char* response = prepared
+                            ? "GAME_AUDIO_READY" : "GAME_AUDIO_FAILED";
+                        (void)sendto(socketFd, response, std::strlen(response),
+                            MSG_DONTWAIT,
+                            reinterpret_cast<const sockaddr*>(&requester),
+                            requesterLength);
                     }
                 } else if (std::strcmp(message, "RELOAD_BRIGHTNESS") == 0) {
                     pocketDiag("CONTROL_MESSAGE message=RELOAD_BRIGHTNESS "

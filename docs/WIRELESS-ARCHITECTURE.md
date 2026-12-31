@@ -40,6 +40,25 @@ When Parent Center opens Wi-Fi, it lists saved network entries without
 scanning. A scan runs only after Wi-Fi is confirmed on, either from the Scan
 row or after a parent enables the radio.
 
+## Media launch and return
+
+The frontend owns its ConnMan monitor and child commands while the SDL UI is
+open. Before game, movie or TV playback tears down that UI, it snapshots the
+parent's requested radio state and whether networking had been initialized.
+The UI-owned monitor and any in-flight commands are then cancelled. On return,
+the new Home UI reattaches to ConnMan and compares its observed radio state
+with that saved request; an interrupted service startup is restarted and an
+interrupted enable/disable is completed from the parent's target. Diagnostics
+record the handoff and return decision without recording a network name or
+credential.
+
+An untouched, never-initialized radio remains off and does not start ConnMan
+when a player returns. A radio the parent selected off remains targeted off;
+the media launch path never enables Wi-Fi on its own. Music playback keeps the
+SDL UI alive, so it does not tear down the Wi-Fi monitor or service operation.
+This is in-process state continuity and does not change the persisted setting
+or normal cold-boot activation policy.
+
 ## Explicit offline recovery
 
 The only boot-time network recovery request is
@@ -116,9 +135,11 @@ transaction. Pass 8 starts the health timer only when Parent Center or
 explicit recovery starts networking.
 
 The image's selected module is not evidence of Green's currently loaded
-module. SSH authentication to Green was rejected during this pass, so the
-running module, scans, association, DHCP, reconnect, SSH, and disable/re-enable
-behavior could not be observed. The Aircrack module, selector, health monitor
+module. The earlier driver-validation attempt did not establish a usable SSH
+session, so it did not observe the running module, scans, association, DHCP,
+reconnect, or disable/re-enable behavior. A later read-only session confirmed
+Green's expected hostname and current ConnMan radio/connection state, but did
+not exercise the driver. The Aircrack module, selector, health monitor
 and fallback remain in the image until Green validates the stock module.
 Removing them based on source inspection alone could remove the only working
 driver or its offline repair path.
@@ -134,3 +155,99 @@ consecutive recorded cold boots, and shutdown followed by power-on. Only after
 the stock driver passes those checks should it replace the Aircrack selection
 and its experimental selector/health/fallback files be retired. Blue and
 Purple are outside the test and deployment scope.
+
+## Pass 15: Wi-Fi across full-screen media
+
+The SDL UI owns its ConnMan event-monitor and helper child processes, so it
+cancels those local processes before a game, movie or TV player replaces the
+UI. The ConnMan service itself remains running. On return, the new Home UI
+attaches to the existing service and uses its live technology, service and
+supplicant observations as the connection source of truth. It does not restart
+firewall, D-Bus or ConnMan when those services are already ready. An online,
+ready, associating or otherwise active backend state suppresses network list
+discovery and any connection request. A genuine disconnected observation can
+resume the existing bounded saved-network reconnect policy.
+
+If the parent's radio target is off, media return only observes existing
+state; it does not initialize network services. An interrupted startup is
+normalized out of the UI's `Starting` phase while its actual radio state is
+reconciled. A never-initialized default-off device remains uninitialized.
+Explicitly opening Wi-Fi settings still enables the existing on-demand path.
+
+The Green feedback correction is covered by host tests for active ConnMan
+states, saved off intent, interrupted startup, and process-level media handoff.
+Physical validation of this corrected candidate must confirm that ConnMan
+remains connected beneath the UI indicator after returning from games, movies
+and TV, and that an off radio neither starts nor briefly reports initialization.
+
+### Pass 15 Green regression investigation
+
+The first Pass 15 media-return path replayed a snapshot of the radio target.
+If the live observation differed, it could run `connmanctl enable wifi` or
+`connmanctl disable wifi`; it also cleared the discovery deferral when the
+connection was absent, then launched a scan and the saved-network helper. The
+corrected candidate
+does not replay radio commands on media return and keeps scans/retries dormant
+until Wi-Fi Settings is explicitly opened. It attaches a read-only ConnMan
+monitor, logs the actual radio, ConnMan and supplicant states, and reports an
+unexpected difference without applying a stale target.
+
+Green's read-only journal for the observed game return showed
+`wifi-enabled=1`, a handoff target of `on`, ConnMan `Powered=True`, and no
+`connmanctl disable wifi` request. At the DRM transition the kernel logged a
+USB disconnect for the Realtek 0bda:8179 Wi-Fi NIC, `rtw_ndev_uninit`, and
+`SurpriseRemoved`; the device re-enumerated roughly one second later and
+ConnMan re-associated and obtained DHCP. Thus the captured event was a real
+USB device interruption and connection loss, not a ConnMan radio-disable
+command. `usb1` reports runtime power control `auto`, while the adapter itself
+reports `on`; this is evidence to investigate, not proof that runtime PM caused
+the disconnect. The panel driver powered down at the same timestamp. The
+cause of that USB/DRM correlation is not established, and this software update
+does not claim to prevent the bus-level interruption. Kernel, DTB and hardware
+power experiments were not performed.
+
+## Pass 17 — USB VBUS ownership and explicit retry
+
+The GPIO3 line 19 hog experiment failed on Green: the owner reported all audio
+absent and Wi-Fi unable to enable. The exact kernel analysis showed that this
+change did more than detach GPIO ownership from DRM: it removed the panel
+driver's low-at-probe / high-at-prepare power sequence for `vcc5v_en_gpio`.
+The line is named as a 5 V enable, and the same panel node declares a separate
+amplifier-enable GPIO. The software evidence does not prove the schematic's
+net fanout; the paired failure is consistent with a shared rail or required
+power-cycle. Restore the Pass 15 DTB and investigate the electrical net before
+any new ownership change.
+
+The Pass 16 handoff trace and the pinned 4.4.189 KERNEL were analyzed
+separately from ConnMan recovery. The loaded kernel maps the panel's
+`vcc5v_en_gpio` to GPIO3 line 19 (global GPIO 115). Its `panel_simple_unprepare`
+path drives that field low. On Green, the DRM panel unprepare log was followed
+by USB 0bda:8179 disconnect about 52 ms later; the vendor `8188eu` driver
+uninitialized after the USB removal and came back when the adapter
+re-enumerated. The active device reports USB `power/control=on` and
+`runtime_status=active`; DWC2 reports `runtime_status=active`. Those snapshots
+do not support device-level autosuspend as the cause. The device tree models
+the DWC2 supplies as dummy regulators, while the 5 V GPIO is owned by the
+panel. The declared `wifi_vcc_en_gpio` property is not present in the pinned
+kernel's string table; the separately parsed `vcc5v_en_gpio` is.
+
+The Pass 17 GPIO hog bundle is preserved as a failed hardware experiment and
+must not be reused. The default DTB builder has been restored to the validated
+Pass 15 hardware configuration. The separate retry UI remains independently
+available in a Pass 15-DTB candidate.
+
+The user-visible connection recovery is separate. After a failed or timed-out
+Parent Center scan, the existing scan row becomes `RETRY NETWORK SCAN`, and
+the A action starts another bounded asynchronous scan. A manually selected
+network with a failed connection is marked `FAILED - PRESS A TO RETRY` and
+the footer names the retry action. The attempt uses the existing ConnMan
+helper; the UI does not restart networking or hide a USB disconnect. New
+persistent trace entries identify scan/list task start and result without
+logging SSIDs or credentials. A retry must restore scan/connect/DHCP in the
+same session after a forced or observed adapter re-enumeration.
+
+The retry UI test bundle covers the new labels and production A-key paths.
+Physical validation of that UI must use the Pass 15 DTB: no audio loss, Wi-Fi
+enable/connect, Off-state persistence, scan and selected-network retry,
+display handoff, and shutdown/power-on are all required. Failed experiment
+and retry-only bundle checksums are documented in the release-image reports.

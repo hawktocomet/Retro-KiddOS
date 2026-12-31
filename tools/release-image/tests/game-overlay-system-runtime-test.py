@@ -27,8 +27,12 @@ assert "return execv(executable, arguments)" in SESSION
 assert 'exec "$KIDDOS_UI_EXECUTABLE_OVERRIDE"' in UI_WRAPPER
 assert "exec /usr/bin/kiddos-ui" in UI_WRAPPER
 assert "env -i" not in UI_WRAPPER and "unset LD_PRELOAD" not in UI_WRAPPER
-assert "loaded=yes" in LAUNCHER and "library-absent-from-process-maps" in LAUNCHER
-assert "fallback=retroarch-show-msg" in LAUNCHER
+assert "loaded=yes" in LAUNCHER and "library-absent-after-loader-grace" in LAUNCHER
+assert "GameplayOverlayLoadTracker" in LAUNCHER
+assert "overlayLoadTracker.shouldCheck(now)" in LAUNCHER
+assert "sendAudioState();" not in HARDWARE[
+    HARDWARE.index('"PREPARE_GAME_AUDIO"'):HARDWARE.index('"RELOAD_BRIGHTNESS"')]
+assert "fallback=retroarch-overlay-sequence" in LAUNCHER
 assert "install(GAME_OVERLAY," in BUILDER
 assert '"usr/lib/kiddos/libkiddos-system-overlay.so"' in BUILDER
 assert "build-system-overlay-hook.sh" in BUILD
@@ -60,5 +64,6 @@ assert hook == [{
 }]
 
 print("PASS: production RetroArch overlay injection is default-on from SYSTEM")
-print("PASS: marker-free activation and native RetroArch fallback remain")
+print("PASS: marker-free activation and RetroArch overlay-sequence fallback remains")
+print("PASS: early audio preparation cannot consume the overlay's first load check")
 print("PASS: exact Pass 8 overlay copies can be removed without touching custom files")

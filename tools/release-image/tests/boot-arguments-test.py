@@ -123,4 +123,4 @@ if __name__ == "__main__":
     test_extlinux()
     test_dtb_and_reproducibility()
     test_logo_route_profiles()
-    print("PASS: all logo route profiles preserve loglevel=4 and derive reproducible DTB properties")
+    print("PASS: boot arguments and logo route profiles derive reproducible DTBs")

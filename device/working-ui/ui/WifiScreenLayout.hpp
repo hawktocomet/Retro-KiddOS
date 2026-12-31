@@ -21,6 +21,16 @@ inline constexpr int kWifiListDetailOffsetY = 54;
 inline constexpr int kWifiListMessageY = 632;
 inline constexpr int kWifiListFooterY = 676;
 
+inline const char* wifiScanActionLabel(bool inProgress, bool retryAvailable) {
+    if (inProgress) return "SCANNING NETWORKS...";
+    return retryAvailable ? "RETRY NETWORK SCAN" : "SCAN FOR NETWORKS";
+}
+
+inline const char* wifiNetworkActionLabel(bool retrySelectedNetwork) {
+    return retrySelectedNetwork ? "A RETRY CONNECTION   X FORGET SAVED   B BACK"
+                                : "A CONNECT/DISCONNECT/POWER   X FORGET SAVED   B BACK";
+}
+
 template <typename Measure>
 std::string fitUtf8Text(const std::string& text, int maxWidth,
                         Measure measure) {

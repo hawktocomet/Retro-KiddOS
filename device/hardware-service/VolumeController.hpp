@@ -18,6 +18,9 @@ public:
     bool initialize(bool apply);
     bool poll();
     bool reloadSettings();
+    // Re-read the authoritative parent setting and establish the guarded
+    // output gain before a newly launched media process can emit audio.
+    bool prepareForPlayback();
     bool toggleMute();
     const KiddosAudio::Settings& settings() const noexcept { return settings_; }
 
@@ -44,7 +47,7 @@ private:
     bool writePlaybackPath(bool enabled);
     bool writeGuardMuted(bool muted);
     bool openGuardPcm();
-    bool applyPolicy();
+    bool applyPolicy(bool forceGuardedTransition = false);
     bool persist();
     bool adjust(int direction);
 };

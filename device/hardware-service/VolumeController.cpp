@@ -227,7 +227,7 @@ bool VolumeController::openGuardPcm() {
     return WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
-bool VolumeController::applyPolicy() {
+bool VolumeController::applyPolicy(bool forceGuardedTransition) {
     if (!guard_ready_) return false;
     KiddosAudio::normalize(settings_);
     auto execute = [&](const KiddosAudio::OutputStep& step) {
@@ -272,7 +272,13 @@ bool VolumeController::applyPolicy() {
         path_enabled_ = false;
         (void)writeMixer(kMixerVolumeMinimum);
     };
-    return KiddosAudio::applyOutputPlan(settings_, path_enabled_, execute,
+    // Route devices can restore a stale mixer value while a client opens the
+    // guarded PCM. A gameplay launch therefore takes the same muted, verified
+    // transition as startup, even when our cached route flag says enabled.
+    return KiddosAudio::applyOutputPlan(settings_,
+                                        path_enabled_ &&
+                                            !forceGuardedTransition,
+                                        execute,
                                         failSafe);
 }
 
@@ -348,6 +354,15 @@ bool VolumeController::reloadSettings() {
     settings_ = loaded;
     if (apply_ && !applyPolicy()) return false;
     return true;
+}
+
+bool VolumeController::prepareForPlayback() {
+    if (!apply_ || !guard_ready_) return false;
+    KiddosAudio::Settings loaded;
+    KiddosAudio::SettingsStore store(kSettings);
+    if (!store.load(loaded)) return false;
+    settings_ = loaded;
+    return applyPolicy(true);
 }
 
 bool VolumeController::toggleMute() {
