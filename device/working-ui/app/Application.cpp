@@ -143,9 +143,11 @@ int Application::run() {
     // reloads all categories when the slot or experience config changes.
     KiddosApp::CatalogRefreshController catalogRefreshController;
     auto homeReturnStarted = std::chrono::steady_clock::time_point{};
+    KiddosServices::WifiSessionModel wifiSession;
     bool firstInteractiveHomeFrame = true;
     while (running && !KiddosApp::terminationRequested) {
         UI ui;
+        ui.wifi.session = wifiSession;
         const bool initialUI = firstInteractiveHomeFrame;
         if (initialUI) {
             logBootTiming("catalog-work-start");
@@ -573,8 +575,12 @@ int Application::run() {
             hardwareMusicActive = false;
         }
 
+        const bool wifiConnectionWasActive = ui.wifi.connection.pid > 0;
         cancelWifiConnection(ui);
         cancelWifiServices(ui);
+        if (wifiConnectionWasActive)
+            ui.wifi.session.connectionCancelled();
+        wifiSession = ui.wifi.session;
         std::fill(ui.wifi.password.begin(), ui.wifi.password.end(), '\0');
 
         if (!running || KiddosApp::terminationRequested) {

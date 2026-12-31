@@ -2,6 +2,7 @@
 // Copyright (C) 2026 hawktocomet
 
 #include "../input/SelectHoldMonitor.hpp"
+#include "../ui/GameplaySelectHoldCard.hpp"
 #include "../ui/SelectHoldOverlaySpec.hpp"
 
 #include <cassert>
@@ -268,4 +269,21 @@ int main() {
     heldAcrossPocket.observeEvent(select, start + 5200ms);
     assert(!heldAcrossPocket.pollHomeRequest(start + 7199ms));
     assert(heldAcrossPocket.pollHomeRequest(start + 7200ms));
+
+    // RetroArch's dynamic system card advances directly and is removed on the
+    // first release update. A later hold publishes a fresh zeroed bar.
+    KiddosUI::GameplaySelectHoldCardState gameCard;
+    using CardAction = KiddosUI::GameplaySelectHoldCardAction;
+    assert(gameCard.update(true, 0) == CardAction::Publish);
+    assert(gameCard.visible() && gameCard.percent() == 0);
+    assert(gameCard.update(true, 4) == CardAction::None);
+    assert(gameCard.update(true, 5) == CardAction::Publish);
+    assert(gameCard.percent() == 5);
+    assert(gameCard.update(true, 100) == CardAction::Publish);
+    assert(gameCard.percent() == 100);
+    assert(gameCard.update(false, 100) == CardAction::Clear);
+    assert(!gameCard.visible() && gameCard.percent() == 0);
+    assert(gameCard.update(false, 0) == CardAction::None);
+    assert(gameCard.update(true, 0) == CardAction::Publish);
+    assert(gameCard.percent() == 0);
 }

@@ -558,14 +558,16 @@ WifiScanResult loadWifiNetworks(const std::string& helperPath, bool scan) {
         std::string strength;
 
         std::string favorite;
+        std::string autoConnect;
         if (!std::getline(fields, network.path, '\t') ||
             !std::getline(fields, network.name, '\t') ||
             !std::getline(fields, strength, '\t') ||
             !std::getline(fields, network.security, '\t') ||
             !std::getline(fields, network.state, '\t') ||
-            !std::getline(fields, favorite)) {
+            !std::getline(fields, favorite, '\t')) {
             continue;
         }
+        (void)std::getline(fields, autoConnect);
 
         try {
             network.strength = std::stoi(strength);
@@ -573,11 +575,322 @@ WifiScanResult loadWifiNetworks(const std::string& helperPath, bool scan) {
             network.strength = 0;
         }
         network.saved = favorite == "1";
+        network.autoConnect = autoConnect == "1";
 
         result.networks.push_back(std::move(network));
     }
 
     return result;
+}
+
+namespace {
+
+std::vector<WifiNetwork> parseWifiNetworks(const std::string& output) {
+    std::vector<WifiNetwork> networks;
+    std::istringstream lines(output);
+    std::string line;
+    while (std::getline(lines, line)) {
+        if (line.empty()) continue;
+        std::istringstream fields(line);
+        WifiNetwork network;
+        std::string strength;
+        std::string favorite;
+        std::string autoConnect;
+        if (!std::getline(fields, network.path, '\t') ||
+            !std::getline(fields, network.name, '\t') ||
+            !std::getline(fields, strength, '\t') ||
+            !std::getline(fields, network.security, '\t') ||
+            !std::getline(fields, network.state, '\t') ||
+            !std::getline(fields, favorite, '\t'))
+            continue;
+        if (std::getline(fields, autoConnect))
+            network.autoConnect = autoConnect == "1";
+        try {
+            network.strength = std::stoi(strength);
+        } catch (...) {
+            network.strength = 0;
+        }
+        network.saved = favorite == "1";
+        networks.push_back(std::move(network));
+    }
+    return networks;
+}
+
+bool parseWifiObservation(const std::string& line,
+                          WifiObservation& observation) {
+    std::istringstream fields(line);
+    std::string tag, technology, powerKnown, powered, strength, saved,
+        autoConnect, scanning;
+    WifiObservation parsed;
+    if (!std::getline(fields, tag, '\t') || tag != "STATE" ||
+        !std::getline(fields, technology, '\t') ||
+        !std::getline(fields, powerKnown, '\t') ||
+        !std::getline(fields, powered, '\t') ||
+        !std::getline(fields, parsed.connectionState, '\t') ||
+        !std::getline(fields, parsed.networkName, '\t') ||
+        !std::getline(fields, parsed.servicePath, '\t') ||
+        !std::getline(fields, strength, '\t') ||
+        !std::getline(fields, saved, '\t') ||
+        !std::getline(fields, autoConnect, '\t') ||
+        !std::getline(fields, parsed.ipv4, '\t') ||
+        !std::getline(fields, parsed.supplicantState, '\t') ||
+        !std::getline(fields, scanning)) return false;
+    parsed.technologyFound = technology == "1";
+    parsed.powerKnown = powerKnown == "1";
+    parsed.powered = powered == "1";
+    parsed.saved = saved == "1";
+    parsed.autoConnect = autoConnect == "1";
+    parsed.scanning = scanning == "1";
+    try { parsed.strength = std::stoi(strength); }
+    catch (...) { parsed.strength = -1; }
+    observation = std::move(parsed);
+    return true;
+}
+
+void closeTaskPipe(WifiTask& task) {
+    if (task.outputFd >= 0) close(task.outputFd);
+    task.outputFd = -1;
+}
+
+} // namespace
+
+bool startWifiNetworkTask(WifiTask& task, const std::string& helperPath,
+                          WifiTaskKind kind, const std::string& servicePath,
+                          std::chrono::milliseconds timeout) {
+    if (task.pid > 0 || kind == WifiTaskKind::None) return false;
+    const char* operation = nullptr;
+    switch (kind) {
+        case WifiTaskKind::List: operation = "ui-list"; break;
+        case WifiTaskKind::Scan: operation = "ui-scan"; break;
+        case WifiTaskKind::Forget: operation = "forget"; break;
+        case WifiTaskKind::Disconnect: operation = "disconnect"; break;
+        case WifiTaskKind::None: return false;
+    }
+    if ((kind == WifiTaskKind::Forget || kind == WifiTaskKind::Disconnect) &&
+        servicePath.empty()) return false;
+
+    int pipefd[2];
+    if (pipe(pipefd) != 0) return false;
+    const pid_t pid = fork();
+    if (pid < 0) {
+        close(pipefd[0]);
+        close(pipefd[1]);
+        return false;
+    }
+    if (pid == 0) {
+        (void)setpgid(0, 0);
+        close(pipefd[0]);
+        if (dup2(pipefd[1], STDOUT_FILENO) < 0) _exit(127);
+        close(pipefd[1]);
+        if (kind == WifiTaskKind::Forget || kind == WifiTaskKind::Disconnect) {
+            execl("/usr/bin/python3", "python3", helperPath.c_str(),
+                  operation, servicePath.c_str(), static_cast<char*>(nullptr));
+        } else {
+            execl("/usr/bin/python3", "python3", helperPath.c_str(),
+                  operation, static_cast<char*>(nullptr));
+        }
+        _exit(127);
+    }
+
+    close(pipefd[1]);
+    (void)setpgid(pid, pid);
+    const int oldFlags = fcntl(pipefd[0], F_GETFL, 0);
+    if (oldFlags >= 0)
+        (void)fcntl(pipefd[0], F_SETFL, oldFlags | O_NONBLOCK);
+    const int oldFdFlags = fcntl(pipefd[0], F_GETFD, 0);
+    if (oldFdFlags >= 0)
+        (void)fcntl(pipefd[0], F_SETFD, oldFdFlags | FD_CLOEXEC);
+    task.pid = pid;
+    task.outputFd = pipefd[0];
+    task.outputText.clear();
+    task.kind = kind;
+    task.deadline = std::chrono::steady_clock::now() + timeout;
+    task.cancelRequested = false;
+    task.killSent = false;
+    task.timedOut = false;
+    return true;
+}
+
+bool startWifiMonitor(WifiMonitor& monitor, const std::string& helperPath) {
+    if (monitor.pid > 0) return false;
+    int pipefd[2];
+    if (pipe(pipefd) != 0) return false;
+    const pid_t pid = fork();
+    if (pid < 0) {
+        close(pipefd[0]);
+        close(pipefd[1]);
+        return false;
+    }
+    if (pid == 0) {
+        (void)setpgid(0, 0);
+        close(pipefd[0]);
+        if (dup2(pipefd[1], STDOUT_FILENO) < 0) _exit(127);
+        close(pipefd[1]);
+        execl("/usr/bin/python3", "python3", helperPath.c_str(),
+              "watch", static_cast<char*>(nullptr));
+        _exit(127);
+    }
+    close(pipefd[1]);
+    (void)setpgid(pid, pid);
+    const int oldFlags = fcntl(pipefd[0], F_GETFL, 0);
+    if (oldFlags >= 0)
+        (void)fcntl(pipefd[0], F_SETFL, oldFlags | O_NONBLOCK);
+    monitor.pid = pid;
+    monitor.outputFd = pipefd[0];
+    monitor.pendingText.clear();
+    monitor.deadline = std::chrono::steady_clock::now() +
+        std::chrono::seconds(8);
+    monitor.ready = false;
+    monitor.failed = false;
+    return true;
+}
+
+WifiMonitorResult pollWifiMonitor(WifiMonitor& monitor,
+                                  WifiObservation& observation) {
+    if (monitor.pid <= 0) return WifiMonitorResult::Idle;
+    char buffer[1024];
+    for (;;) {
+        const ssize_t count = read(monitor.outputFd, buffer, sizeof(buffer));
+        if (count > 0) {
+            monitor.pendingText.append(buffer, static_cast<std::size_t>(count));
+            if (monitor.pendingText.size() > 16384)
+                monitor.pendingText.erase(0,
+                    monitor.pendingText.size() - 16384);
+        } else if (count < 0 && errno == EINTR) {
+            continue;
+        } else {
+            break;
+        }
+    }
+
+    bool readyNow = false;
+    bool updated = false;
+    std::size_t newline = 0;
+    while ((newline = monitor.pendingText.find('\n')) != std::string::npos) {
+        const std::string line = monitor.pendingText.substr(0, newline);
+        monitor.pendingText.erase(0, newline + 1);
+        if (line == "READY\t1") {
+            if (!monitor.ready) readyNow = true;
+            monitor.ready = true;
+        } else if (line == "READY\t0" ||
+                   line == "ERROR\tstate-monitor-unavailable") {
+            monitor.failed = true;
+        } else if (parseWifiObservation(line, observation)) {
+            updated = true;
+        }
+    }
+
+    int status = 0;
+    const pid_t waited = waitpid(monitor.pid, &status, WNOHANG);
+    if (waited == monitor.pid || (waited < 0 && errno != EINTR)) {
+        if (monitor.outputFd >= 0) close(monitor.outputFd);
+        monitor.outputFd = -1;
+        monitor.pid = -1;
+        return WifiMonitorResult::Exited;
+    }
+    if (!monitor.ready && std::chrono::steady_clock::now() >= monitor.deadline)
+        monitor.failed = true;
+    if (monitor.failed) return WifiMonitorResult::Failed;
+    if (readyNow) return WifiMonitorResult::Ready;
+    return updated ? WifiMonitorResult::Updated : WifiMonitorResult::Running;
+}
+
+void cancelWifiMonitor(WifiMonitor& monitor) {
+    if (monitor.pid > 0) {
+        (void)kill(-monitor.pid, SIGTERM);
+        (void)kill(monitor.pid, SIGTERM);
+        int status = 0;
+        if (waitpid(monitor.pid, &status, WNOHANG) == 0) {
+            (void)kill(-monitor.pid, SIGKILL);
+            (void)kill(monitor.pid, SIGKILL);
+            while (waitpid(monitor.pid, &status, 0) < 0 && errno == EINTR) {}
+        }
+        monitor.pid = -1;
+    }
+    if (monitor.outputFd >= 0) close(monitor.outputFd);
+    monitor.outputFd = -1;
+    monitor.pendingText.clear();
+    monitor.ready = false;
+    monitor.failed = false;
+}
+
+WifiTaskResult pollWifiNetworkTask(WifiTask& task,
+                                   std::vector<WifiNetwork>& networks) {
+    if (task.pid <= 0) return WifiTaskResult::Idle;
+    char buffer[1024];
+    for (;;) {
+        const ssize_t count = read(task.outputFd, buffer, sizeof(buffer));
+        if (count > 0) {
+            task.outputText.append(buffer, static_cast<std::size_t>(count));
+            if (task.outputText.size() > 1024 * 1024)
+                task.outputText.erase(0, task.outputText.size() - 1024 * 1024);
+        } else if (count < 0 && errno == EINTR) {
+            continue;
+        } else {
+            break;
+        }
+    }
+
+    const auto now = std::chrono::steady_clock::now();
+    if (!task.cancelRequested && now >= task.deadline) {
+        task.cancelRequested = true;
+        task.timedOut = true;
+        task.deadline = now + std::chrono::milliseconds(250);
+        (void)kill(-task.pid, SIGTERM);
+        (void)kill(task.pid, SIGTERM);
+    } else if (task.cancelRequested && !task.killSent && now >= task.deadline) {
+        task.killSent = true;
+        (void)kill(-task.pid, SIGKILL);
+        (void)kill(task.pid, SIGKILL);
+    }
+
+    int status = 0;
+    const pid_t waited = waitpid(task.pid, &status, WNOHANG);
+    if (waited == 0 || (waited < 0 && errno == EINTR))
+        return WifiTaskResult::Running;
+    if (waited < 0) {
+        closeTaskPipe(task);
+        task.pid = -1;
+        task.kind = WifiTaskKind::None;
+        return WifiTaskResult::Failed;
+    }
+
+    for (;;) {
+        const ssize_t count = read(task.outputFd, buffer, sizeof(buffer));
+        if (count > 0) {
+            task.outputText.append(buffer, static_cast<std::size_t>(count));
+        } else if (count < 0 && errno == EINTR) {
+            continue;
+        } else {
+            break;
+        }
+    }
+    const WifiTaskKind completedKind = task.kind;
+    const bool cancelled = task.cancelRequested && !task.timedOut;
+    const bool timedOut = task.timedOut;
+    const bool succeeded = WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    if (succeeded && (completedKind == WifiTaskKind::List ||
+                      completedKind == WifiTaskKind::Scan))
+        networks = parseWifiNetworks(task.outputText);
+    closeTaskPipe(task);
+    task.pid = -1;
+    task.kind = WifiTaskKind::None;
+    task.outputText.clear();
+    task.cancelRequested = false;
+    task.killSent = false;
+    task.timedOut = false;
+    if (cancelled) return WifiTaskResult::Cancelled;
+    if (timedOut) return WifiTaskResult::TimedOut;
+    return succeeded ? WifiTaskResult::Succeeded : WifiTaskResult::Failed;
+}
+
+void cancelWifiNetworkTask(WifiTask& task) {
+    if (task.pid <= 0 || task.cancelRequested) return;
+    task.cancelRequested = true;
+    task.deadline = std::chrono::steady_clock::now() +
+        std::chrono::milliseconds(250);
+    (void)kill(-task.pid, SIGTERM);
+    (void)kill(task.pid, SIGTERM);
 }
 
 
@@ -639,6 +952,13 @@ bool startWifiConnection(WifiConnection& connection,
     connection.pid = pid;
     connection.outputFd = outputPipe[0];
     connection.outputText.clear();
+    connection.progress = "connecting";
+    connection.deadline = std::chrono::steady_clock::now() +
+        std::chrono::seconds(65);
+    connection.cancelDeadline = {};
+    connection.cancelRequested = false;
+    connection.killSent = false;
+    connection.timedOut = false;
     return true;
 }
 
@@ -650,13 +970,36 @@ WifiConnectionResult pollWifiConnection(WifiConnection& connection) {
         ssize_t n = read(connection.outputFd, buffer, sizeof(buffer));
         if (n > 0) {
             connection.outputText.append(buffer, static_cast<size_t>(n));
-            if (connection.outputText.size() > 1024)
+            const std::string marker = "KIDDOS_WIFI_PROGRESS\t";
+            const auto markerAt = connection.outputText.rfind(marker);
+            if (markerAt != std::string::npos) {
+                const auto valueAt = markerAt + marker.size();
+                const auto endAt = connection.outputText.find('\n', valueAt);
+                if (endAt != std::string::npos)
+                    connection.progress = connection.outputText.substr(
+                        valueAt, endAt - valueAt);
+            }
+            if (connection.outputText.size() > 4096)
                 connection.outputText.erase(
-                    0, connection.outputText.size() - 1024);
+                    0, connection.outputText.size() - 4096);
         } else {
             if (n < 0 && errno == EINTR) continue;
             break;
         }
+    }
+
+    const auto now = std::chrono::steady_clock::now();
+    if (!connection.cancelRequested && now >= connection.deadline) {
+        connection.cancelRequested = true;
+        connection.timedOut = true;
+        connection.cancelDeadline = now + std::chrono::milliseconds(250);
+        (void)kill(-connection.pid, SIGTERM);
+        (void)kill(connection.pid, SIGTERM);
+    } else if (connection.cancelRequested && !connection.killSent &&
+               now >= connection.cancelDeadline) {
+        connection.killSent = true;
+        (void)kill(-connection.pid, SIGKILL);
+        (void)kill(connection.pid, SIGKILL);
     }
 
     int status = 0;
@@ -669,9 +1012,9 @@ WifiConnectionResult pollWifiConnection(WifiConnection& connection) {
         ssize_t n = read(connection.outputFd, buffer, sizeof(buffer));
         if (n > 0) {
             connection.outputText.append(buffer, static_cast<size_t>(n));
-            if (connection.outputText.size() > 1024)
+            if (connection.outputText.size() > 4096)
                 connection.outputText.erase(
-                    0, connection.outputText.size() - 1024);
+                    0, connection.outputText.size() - 4096);
         } else {
             if (n < 0 && errno == EINTR) continue;
             break;
@@ -681,55 +1024,38 @@ WifiConnectionResult pollWifiConnection(WifiConnection& connection) {
     close(connection.outputFd);
     connection.outputFd = -1;
     connection.pid = -1;
-
-    const bool connected =
-        result > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0 &&
-        connection.outputText.find("CONNECTED") != std::string::npos;
-    const bool needsPassword =
-        result > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 3 &&
-        connection.outputText.find("NEEDS_PASSWORD") != std::string::npos;
-
-    if (!connected && !needsPassword) {
-        std::fprintf(stderr, "Retro KiddOS: Wi-Fi connection helper failed: %s\n",
-                     connection.outputText.c_str());
-    }
-
+    const bool cancelled = connection.cancelRequested && !connection.timedOut;
+    const bool timedOut = connection.timedOut ||
+        (result > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 6);
+    const bool connected = result > 0 && WIFEXITED(status) &&
+        WEXITSTATUS(status) == 0 &&
+        connection.outputText.find("WIFI_RESULT\tconnected") !=
+            std::string::npos;
+    const bool needsPassword = result > 0 && WIFEXITED(status) &&
+        WEXITSTATUS(status) == 3;
+    const bool incorrectPassword = result > 0 && WIFEXITED(status) &&
+        WEXITSTATUS(status) == 5;
+    const bool helperCancelled = result > 0 && WIFEXITED(status) &&
+        WEXITSTATUS(status) == 4;
     connection.outputText.clear();
+    connection.cancelRequested = false;
+    connection.killSent = false;
+    connection.timedOut = false;
     if (connected) return WifiConnectionResult::Connected;
     if (needsPassword) return WifiConnectionResult::NeedsPassword;
+    if (incorrectPassword) return WifiConnectionResult::IncorrectPassword;
+    if (timedOut) return WifiConnectionResult::TimedOut;
+    if (cancelled || helperCancelled) return WifiConnectionResult::Cancelled;
     return WifiConnectionResult::Failed;
 }
 
 void cancelWifiConnection(WifiConnection& connection) {
-    if (connection.pid > 0) {
-        kill(connection.pid, SIGTERM);
-        int status = 0;
-        const auto deadline = std::chrono::steady_clock::now() +
-            std::chrono::seconds(1);
-        bool reaped = false;
-        while (std::chrono::steady_clock::now() < deadline) {
-            const pid_t result = waitpid(connection.pid, &status, WNOHANG);
-            if (result == connection.pid ||
-                (result < 0 && errno == ECHILD)) {
-                reaped = true;
-                break;
-            }
-            if (result < 0 && errno != EINTR)
-                break;
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        }
-        if (!reaped) {
-            kill(connection.pid, SIGKILL);
-            while (waitpid(connection.pid, &status, 0) < 0 &&
-                   errno == EINTR) {}
-        }
-        connection.pid = -1;
-    }
-    if (connection.outputFd >= 0) {
-        close(connection.outputFd);
-        connection.outputFd = -1;
-    }
-    connection.outputText.clear();
+    if (connection.pid <= 0 || connection.cancelRequested) return;
+    connection.cancelRequested = true;
+    connection.cancelDeadline = std::chrono::steady_clock::now() +
+        std::chrono::milliseconds(250);
+    (void)kill(-connection.pid, SIGTERM);
+    (void)kill(connection.pid, SIGTERM);
 }
 
 } // namespace KiddosServices

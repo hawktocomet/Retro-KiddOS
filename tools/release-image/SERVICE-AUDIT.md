@@ -327,3 +327,24 @@ Temporary systemd drop-ins and trace files were removed. The normal
 update installation was performed. Since SYSTEM was not changed, there is no
 new systemd graph to verify; the previous assembled SYSTEM verification
 remains applicable.
+
+## Pass 13 Wi-Fi and boot service findings
+
+| Component | Decision | Pass 13 evidence and rationale |
+|---|---|---|
+| `kiddos.target`, `kiddos-home.service`, and early hardware/integrity units | Keep unchanged | Wi-Fi changes do not add a boot dependency or a normal-boot ConnMan activation. Existing cold-boot ordering and runtime checks remain intact. |
+| ConnMan, D-Bus and firewall startup helpers | Keep on demand | Parent Center requests service startup; the existing asynchronous helper starts firewall protection before D-Bus/network services. The UI waits for ConnMan's real technology state before issuing the radio request. No radio is enabled by the UI at boot. |
+| ConnMan status monitoring | On demand, event driven | A single `wifi_helper.py watch` child subscribes to ConnMan Manager, Technology and Service signals after Parent Center initializes networking. Green read-only validation observed readiness and an online/powered event. It is not started on the normal Home boot path. |
+| Network list and saved-network forget operations | On demand, asynchronous | UI operations use a bounded child task and are polled without blocking SDL input. List selection is restored by ConnMan service path when the result set changes. |
+| Connect helper | On demand, bounded | Connection helper progress is read asynchronously, with a 60 s backend deadline and a 65 s UI watchdog. Automatic retries are bounded to three delays (2, 5 and 10 s); an explicitly identified incorrect password does not retry automatically. |
+| Wi-Fi state rendered by Home and Parent Center | One shared model | Both surfaces derive from the same requested-radio, observed-radio, service, scan, connection, failure and retry state. The UI no longer forks a synchronous `connmanctl technologies` probe during refresh. |
+| Wi-Fi policy, recovery marker and wireless fallback units | Keep unchanged | Pass 13 changes do not remove marker handling, the consumed-marker logic, fallback-driver machinery, firewall order or configured SSH path. Existing offline recovery regression tests pass. |
+| CPU policy | Keep normal `ondemand` | Green's reversible warm comparison had a 7 ms median difference with overlapping ranges. There is no boot performance service or persistent cpufreq override. |
+| SYSTEM SquashFS | Keep LZO image settings | Green's pinned kernel accepted gzip and LZO probes but rejected LZ4, XZ, Zstandard and LZMA. No full-system performance comparison supports changing compression or block size. |
+| Kernel, initramfs, bootloader, DTB, loglevel and systemd graph | Keep unchanged | Pass 13 makes no unit, dependency, accepted boot-argument or pinned firmware change. The package build verifies the same assembled SYSTEM unit graph. |
+
+Host tests exercise the on-demand state model, service startup from stopped
+ConnMan with no recovery marker, event stream parsing, bounded asynchronous
+tasks, cancellation, timeout and saved-network metadata. Green's event monitor
+was probed read-only; no radio action, restart, reboot or candidate installation
+was attempted. Physical connection UX and post-install validation remain open.

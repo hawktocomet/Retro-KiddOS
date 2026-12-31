@@ -883,3 +883,116 @@ isolates cold SDL/EGL initialization and first texture upload without
 materially perturbing them. Overlay, media, Wi-Fi, save and shutdown were not
 retested because no functional changes were made; Pass 10.2 Green validation
 remains the applicable checkpoint.
+
+## Pass 13 — CPU scaling, SYSTEM storage and Wi-Fi state work
+
+### Preserved startup baseline
+
+The six supplied Pass 10.2 physical cold-boot samples remain the performance
+baseline. First genuinely interactive Home was **9.809, 9.862, 9.627, 9.711,
+9.740 and 9.890 s** from kernel entry: median **9.775 s**, minimum **9.627 s**,
+maximum **9.890 s**, range **263 ms**. No Pass 13 candidate was installed for a
+cold-boot run, so these values are not presented as post-change measurements.
+The UI and Wi-Fi code changes do not change kernel, initramfs, units, startup
+ordering or boot arguments.
+
+### Green CPU frequency experiment
+
+Read-only inspection on Green confirmed Linux **4.4.189**, `cpufreq-dt`, one
+policy covering CPUs **0–3**, all four cores online, stock policy limits
+**1.008–1.296 GHz**, and the normal `ondemand` governor. The advertised governors
+were `interactive`, `conservative`, `userspace`, `powersave`, `ondemand`,
+`performance` and `schedutil`. Early-boot frequency transitions were not
+sampled: adding a boot-path sampler would perturb the path under investigation.
+During five warm Home service restarts with `ondemand`, 100 ms policy samples
+reached the stock 1.296 GHz maximum in every trial.
+
+The reversible `performance` test kept the same stock minimum and maximum and
+restored `ondemand` after the test. Application-entry-to-interactive-Home
+samples were:
+
+| Governor | Samples (ms) | Min / median / max |
+|---|---|---:|
+| `ondemand` | 820, 836, 817, 815, 822 | 815 / 820 / 836 |
+| `performance` | 832, 796, 801, 841, 813 | 796 / 813 / 841 |
+
+The median difference was **7 ms** and the ranges overlap by 21 ms. That is no
+reliable gain. The policy was restored to `ondemand`; Green was later read back
+at 1.200 GHz with the same 1.008–1.296 GHz limits. Thermal samples were about
+57–59 °C before the short trials and rose to about 65.4 °C afterward. No
+overclock, voltage-table change, thermal-control change or persistent governor
+unit was made. A temporary boot performance policy is not justified by these
+results.
+
+### SYSTEM SquashFS and cold storage
+
+The preserved SYSTEM is **1,118,568,448 bytes** and uses LZO `lzo1x_999`, level
+9, 512 KiB blocks, fragments and no tailends. The build uses the same fixed
+`mksquashfs` command and reproducible timestamp as the Pass 10.2 image. Green's
+boot partition is 2.0 GiB with about 950.3 MiB free at inspection; no partition
+layout or capacity change was attempted.
+
+I mounted small, temporary SquashFS probes on Green using its actual 4.4.189
+kernel and read back each payload. Gzip and LZO mounted and verified. LZ4, XZ,
+Zstandard and LZMA were rejected by that kernel. These probes establish kernel
+support only; they do not measure full-image startup performance. No candidate
+SYSTEM image, alternate block size, cache-drop run, raw partition read
+benchmark or file-ordering experiment was performed. The Pass 10.2 LZO image is
+therefore retained. The host's broader `mksquashfs` compressor list is not
+evidence of Green kernel support.
+
+### Cold graphics path
+
+The established cold video initialization measurement is about **1.449 s** on
+KMSDRM, while warm initialization is about **141 ms**. Pass 12's traced warm
+DRM operations completed in microseconds to hundreds of microseconds and its
+selected ioctl sum was **2.128 ms**; the trace itself changed SDL startup and
+was not used as a normal timing. Automatic backend selection remains in place.
+Pass 13 did not isolate the remaining cold gap into dynamic-linker cache misses,
+Mali/EGL initialization or hardware readiness. That causal split remains open;
+no SDL or graphics-stack change is claimed.
+
+### Wi-Fi work and startup impact
+
+Wi-Fi status and scan work now starts only after Parent Center requests
+networking. The normal cold-boot path remains Wi-Fi-off and unchanged. Host
+tests cover the asynchronous state stream and state transitions; the updated
+event monitor was also run read-only on Green and emitted ConnMan readiness and
+an online/powered state without exposing the SSID. No radio toggle, service
+restart, reboot or cold boot was used for this probe. The Pass 13 image has not
+been installed on Green, so no Pass 13 physical Wi-Fi UX or startup timing is
+claimed. The Pass 10.2 six-run startup baseline remains the before/after
+comparison; no measurable boot-time gain was established.
+
+### Remaining performance work
+
+The largest known cold-only interval remains SDL KMSDRM/video startup. The
+available warm CPU results rule out a material governor benefit in that test,
+but cannot partition the cold graphics cost. A meaningful next measurement
+needs a low-overhead cold library/driver trace or a candidate comparison with
+repeated physical cold boots. Do not infer a 7–8 s result from the warm numbers.
+
+### Pass 13 update package
+
+The Wi-Fi behavior update is a v3 non-destructive bundle at
+`/home/hawk/Projects/Retro-Pixel-Pocket/Build-Workspace/kiddos-pass13-wifi-green/kiddos-os-update.zip`
+with SHA-256
+`0f551667bc8b432facb7733770d95e0078a4227eef85e3d926b1e24db2935b2f`.
+Its SYSTEM payload is 1,118,584,832 bytes; the compiled and SYSTEM-embedded
+UI SHA-256 is
+`e423c581af0e139687097fa81842dac3020d1a9026483f3108233921a88126a0`.
+All nine payloads passed manifest SHA-256, size, ZIP CRC and mode checks.
+The image was not installed on Green, so this package has no post-change
+cold-boot or physical Wi-Fi interaction result.
+
+Install from Linux with:
+
+```sh
+sudo /home/hawk/Projects/Retro-Pixel-Pocket/Retro-KiddOS/tools/kiddos-update /dev/mmcblk0 /home/hawk/Projects/Retro-Pixel-Pocket/Build-Workspace/kiddos-pass13-wifi-green/kiddos-os-update.zip
+```
+
+Rollback to the preserved Pass 10.2 checkpoint with:
+
+```sh
+sudo /home/hawk/Projects/Retro-Pixel-Pocket/Retro-KiddOS/tools/kiddos-update /dev/mmcblk0 /home/hawk/Projects/Retro-Pixel-Pocket/Build-Workspace/kiddos-boot-optimization-pass10.2-green/kiddos-os-update.zip
+```

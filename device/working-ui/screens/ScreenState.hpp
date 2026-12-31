@@ -6,6 +6,7 @@
 #include "../models/Models.hpp"
 #include "../services/WifiOnDemandFlow.hpp"
 #include "../services/WifiService.hpp"
+#include "../services/WifiSessionModel.hpp"
 
 #include <cstdint>
 #include <string>
@@ -51,6 +52,15 @@ struct WifiState {
     std::uint32_t powerVerificationDeadline = 0;
     std::uint32_t nextPowerStatusPoll = 0;
     KiddosServices::WifiConnection connection;
+    KiddosServices::WifiSessionModel session;
+    KiddosServices::WifiTask networkTask;
+    KiddosServices::WifiTaskKind networkTaskKind =
+        KiddosServices::WifiTaskKind::None;
+    KiddosServices::WifiMonitor monitor;
+    bool monitorStarted = false;
+    bool pendingManualConnect = false;
+    WifiNetwork pendingManualNetwork;
+    std::string pendingManualPassword;
 };
 
 // Shared selection state; each media workflow keeps an independent instance.

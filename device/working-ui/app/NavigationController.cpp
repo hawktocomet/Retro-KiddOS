@@ -2,6 +2,7 @@
 // Copyright (C) 2026 hawktocomet
 
 #include "NavigationController.hpp"
+#include "../ui/WifiPasswordKeyboard.hpp"
 
 #include "MusicBrowserController.hpp"
 #include "MusicSeekPolicy.hpp"
@@ -135,6 +136,24 @@ void NavigationController::handleBack() {
         }
         ui.wifi.passwordCursor = static_cast<int>(ui.wifi.password.size());
     } else if (screen == Screen::WifiSettings) {
+        if (ui.wifi.connection.pid > 0) {
+            cancelWifiConnection(ui);
+            std::fill(ui.wifi.pendingManualPassword.begin(),
+                      ui.wifi.pendingManualPassword.end(), '\0');
+            ui.wifi.pendingManualPassword.clear();
+            ui.wifi.pendingManualNetwork = {};
+            ui.wifi.pendingManualConnect = false;
+            ui.wifi.session.connectionCancelled();
+            ui.wifi.listMessage = "CANCELLING CONNECTION...";
+            refreshWifiMenuText(ui);
+            return;
+        }
+        if (ui.wifi.session.retryArmed) {
+            ui.wifi.session.cancelRetry();
+            ui.wifi.listMessage = "AUTOMATIC RETRY CANCELLED";
+            refreshWifiMenuText(ui);
+            return;
+        }
         screen = Screen::ParentCenter;
     } else if (screen == Screen::ConfirmForgetWifi) {
         screen = Screen::WifiSettings;
@@ -461,13 +480,17 @@ NavigationCommand NavigationController::handleConfirm() {
         const int index = ui.wifi.selectedRow - 2;
         if (index >= 0 && index < static_cast<int>(ui.wifi.networks.size())) {
             const auto& network = ui.wifi.networks[static_cast<size_t>(index)];
-            const bool forgotten = KiddosServices::forgetWifiNetwork(
-                KiddosServices::RuntimePaths::kSystemWifiHelper,
-                network.path);
-            ui.wifi.listMessage = forgotten
-                ? "SAVED NETWORK FORGOTTEN" : "COULD NOT FORGET NETWORK";
-            updateWifiStatus(ui);
-            (void)loadWifiNetworks(ui, false);
+            if (ui.wifi.networkTask.pid <= 0 &&
+                KiddosServices::startWifiNetworkTask(
+                    ui.wifi.networkTask,
+                    KiddosServices::RuntimePaths::kSystemWifiHelper,
+                    KiddosServices::WifiTaskKind::Forget, network.path)) {
+                ui.wifi.networkTaskKind =
+                    KiddosServices::WifiTaskKind::Forget;
+                ui.wifi.listMessage = "FORGETTING SAVED NETWORK...";
+            } else {
+                ui.wifi.listMessage = "NETWORK REQUEST ALREADY RUNNING";
+            }
         } else {
             ui.wifi.listMessage = "NETWORK IS NO LONGER AVAILABLE";
         }
@@ -484,7 +507,29 @@ NavigationCommand NavigationController::handleConfirm() {
                    static_cast<int>(ui.wifi.networks.size())) {
             const auto& network =
                 ui.wifi.networks[static_cast<size_t>(ui.wifi.selectedRow - 2)];
-            startWifiConnection(ui, network, "");
+            if (network.path == ui.wifi.session.servicePath &&
+                (network.state == "ready" || network.state == "online")) {
+                if (ui.wifi.networkTask.pid <= 0 &&
+                    KiddosServices::startWifiNetworkTask(
+                        ui.wifi.networkTask,
+                        KiddosServices::RuntimePaths::kSystemWifiHelper,
+                        KiddosServices::WifiTaskKind::Disconnect,
+                        network.path)) {
+                    ui.wifi.networkTaskKind =
+                        KiddosServices::WifiTaskKind::Disconnect;
+                    ui.wifi.session.connectionDisconnected();
+                    ui.wifi.listMessage = "DISCONNECTING...";
+                } else {
+                    ui.wifi.listMessage = "NETWORK REQUEST ALREADY RUNNING";
+                }
+                return NavigationCommand::None;
+            }
+            const auto source = ui.wifi.session.connection ==
+                    KiddosServices::WifiConnectionPhase::Failed &&
+                    ui.wifi.session.servicePath == network.path
+                ? KiddosServices::WifiConnectionSource::ManualRetry
+                : KiddosServices::WifiConnectionSource::Manual;
+            startWifiConnection(ui, network, "", source);
         }
     } else if (screen == Screen::ConfirmShutdown) {
         return confirmationCommand(
@@ -811,8 +856,8 @@ void NavigationController::handleStart() {
             context_.navigation.show(Screen::MusicPlaylist);
         }
     } else if (screen == Screen::WifiPassword) {
-        ui.wifi.keyboardRow = 3;
-        ui.wifi.keyboardCol = 5;
+        ui.wifi.keyboardRow = KiddosUI::kWifiPasswordActionRow;
+        ui.wifi.keyboardCol = KiddosUI::kWifiPasswordConnectColumn;
         if (activateWifiKeyboardKey(ui)) {
             screen = Screen::WifiSettings;
             refreshWifiSettings(ui);

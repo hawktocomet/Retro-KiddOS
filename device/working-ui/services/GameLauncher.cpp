@@ -12,6 +12,7 @@
 #include "RetroArchLaunchArguments.hpp"
 #include "../ui/SelectHoldOverlay.hpp"
 #include "../ui/SelectHoldOverlaySpec.hpp"
+#include "../ui/GameplaySelectHoldCard.hpp"
 #include "../ui/SystemControlOverlay.hpp"
 #include "../ui/ThemePalette.hpp"
 
@@ -247,6 +248,18 @@ bool publishSystemControlCard(
     std::string pixels;
     if (!KiddosUI::renderSystemOverlayPixels(KIDDOS_FONT, card.label(),
             card.fillPercent(), theme.panel, theme.accent, theme.text, pixels))
+        return false;
+    return session.publishPixels(pixels);
+}
+
+bool publishGameplaySelectHoldCard(
+    const KiddosGames::GameControlCardSession& session, unsigned percent,
+    const KiddosThemePalette& theme) {
+    if (!session.enabled()) return false;
+    std::string pixels;
+    if (!KiddosUI::renderSystemOverlayPixels(KIDDOS_FONT,
+            KiddosUI::kSelectHoldOverlayLabel, percent, theme.panel,
+            theme.accent, theme.text, pixels))
         return false;
     return session.publishPixels(pixels);
 }
@@ -654,7 +667,38 @@ bool launchGame(const Game& game,
     bool themedCardVisible = false;
     bool themedCardFailed = false;
     bool overlayLoadChecked = !controlCard.enabled();
+    bool overlayLibraryMapped = false;
     bool overlayCommandAvailable = true;
+    KiddosUI::GameplaySelectHoldCardState selectHoldCard;
+    const auto checkOverlayLibrary = [&]() {
+        if (overlayLoadChecked) return overlayLibraryMapped;
+        overlayLoadChecked = true;
+        const std::string mapsPath = "/proc/" + std::to_string(child) +
+            "/maps";
+        std::ifstream maps(mapsPath);
+        std::string line;
+        while (std::getline(maps, line)) {
+            if (line.find(controlCard.hookPath()) != std::string::npos) {
+                overlayLibraryMapped = true;
+                break;
+            }
+        }
+        if (overlayLibraryMapped) {
+            std::fprintf(stderr,
+                "KiddOS game overlay injection: loaded=yes library=%s "
+                "process=%ld\n",
+                controlCard.hookPath(), static_cast<long>(child));
+        } else {
+            std::fprintf(stderr,
+                "KiddOS game overlay injection: loaded=no "
+                "reason=library-absent-from-process-maps library=%s "
+                "process=%ld fallback=retroarch-overlay-sequence\n",
+                controlCard.hookPath(), static_cast<long>(child));
+            controlCard.clear();
+            themedCardFailed = true;
+        }
+        return overlayLibraryMapped;
+    };
     const auto selectOverlayPage = [&](unsigned page) {
         overlaySequence.requestPage(page);
     };
@@ -694,9 +738,8 @@ bool launchGame(const Game& game,
             selectHold.overlayActive(holdNow));
         const unsigned progress = holdOverlayVisible
             ? selectHold.progressPercent(holdNow) : 0;
-        selectOverlayPage(KiddosUI::selectHoldOverlayPage(
-            progress, holdOverlayVisible));
-        advanceOverlayPage();
+        const auto holdCardAction = selectHoldCard.update(
+            holdOverlayVisible, progress);
 
         KiddosControl::Event controlEvent;
         while (controls.receive(controlEvent)) {
@@ -709,33 +752,42 @@ bool launchGame(const Game& game,
         // Coalesce repeated presses and throttle the native text fallback
         // to avoid a backlog of stale levels or disturbing the hold ring.
         const auto* card = systemControl.current(holdNow, selectHold.selectDown());
-        if (card && controlCard.enabled() && !overlayLoadChecked) {
-            overlayLoadChecked = true;
-            const std::string mapsPath = "/proc/" + std::to_string(child) +
-                "/maps";
-            std::ifstream maps(mapsPath);
-            std::string line;
-            bool mapped = false;
-            while (std::getline(maps, line)) {
-                if (line.find(controlCard.hookPath()) != std::string::npos) {
-                    mapped = true;
-                    break;
+        if ((card || holdOverlayVisible) && controlCard.enabled() &&
+            !overlayLoadChecked)
+            (void)checkOverlayLibrary();
+
+        const bool useSystemCard = controlCard.enabled() &&
+            overlayLoadChecked && overlayLibraryMapped && !themedCardFailed;
+        if (useSystemCard) {
+            if (holdCardAction ==
+                KiddosUI::GameplaySelectHoldCardAction::Publish) {
+                if (publishGameplaySelectHoldCard(controlCard, progress,
+                                                   theme)) {
+                    themedCardVisible = true;
+                } else {
+                    controlCard.clear();
+                    themedCardVisible = false;
+                    themedCardFailed = true;
+                    std::fprintf(stderr,
+                        "KiddOS: gameplay hold card publish failed; "
+                        "using RetroArch overlay sequence\n");
                 }
-            }
-            if (mapped) {
-                std::fprintf(stderr,
-                    "KiddOS game overlay injection: loaded=yes library=%s "
-                    "process=%ld\n",
-                    controlCard.hookPath(), static_cast<long>(child));
-            } else {
-                std::fprintf(stderr,
-                    "KiddOS game overlay injection: loaded=no "
-                    "reason=library-absent-from-process-maps library=%s "
-                    "process=%ld fallback=retroarch-show-msg\n",
-                    controlCard.hookPath(), static_cast<long>(child));
+            } else if (holdCardAction ==
+                       KiddosUI::GameplaySelectHoldCardAction::Clear) {
                 controlCard.clear();
-                themedCardFailed = true;
+                themedCardVisible = false;
             }
+        }
+
+        // Keep the legacy RetroArch page sequence as the fallback for builds
+        // where the validated preload hook cannot be used. The normal Hold
+        // Select path publishes the already-tested themed system card, which
+        // clears on the first released-input iteration and starts at zero on
+        // the next attempt.
+        if (!useSystemCard || themedCardFailed) {
+            selectOverlayPage(KiddosUI::selectHoldOverlayPage(
+                progress, holdOverlayVisible));
+            advanceOverlayPage();
         }
         if (controlCard.enabled() && !themedCardFailed) {
             if (card && (controlPending || !themedCardVisible)) {
@@ -749,7 +801,7 @@ bool launchGame(const Game& game,
                     controlPending = true;
                     std::fprintf(stderr, "KiddOS: game card unavailable; using native message fallback\n");
                 }
-            } else if (!card && themedCardVisible) {
+            } else if (!card && themedCardVisible && !holdOverlayVisible) {
                 controlCard.clear();
                 themedCardVisible = false;
             }

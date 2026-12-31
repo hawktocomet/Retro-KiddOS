@@ -36,15 +36,23 @@ def list_services():
             "autoconnect": bool(props.get("AutoConnect", False)),
         })
 
-    services.sort(
-        key=lambda item: (
-            item["state"] == "online",
-            item["strength"],
-        ),
-        reverse=True,
-    )
+    return sort_services(services)
 
-    return services
+
+def sort_services(services):
+    state_priority = {
+        "online": 0,
+        "ready": 1,
+        "configuration": 2,
+        "association": 3,
+    }
+    return sorted(services, key=lambda item: (
+        state_priority.get(item["state"], 4),
+        not item["favorite"],
+        -item["strength"],
+        (item["name"] or "").casefold(),
+        item["path"],
+    ))
 
 
 def scan_wifi():
@@ -72,8 +80,154 @@ def print_ui_services(services):
             security,
             item["state"],
             "1" if item["favorite"] else "0",
+            "1" if item["autoconnect"] else "0",
         )
         print(chr(9).join(fields))
+
+
+def _watch_field(value):
+    return str(value or "").replace("\t", " ").replace("\n", " ").replace("\r", " ")
+
+
+def format_watch_state(technology_found, powered, service=None,
+                       supplicant=None):
+    """Build the private UI pipe record; it is never persisted or logged."""
+    service = service or {}
+    supplicant = supplicant or {}
+    return "\t".join((
+        "STATE",
+        "1" if technology_found else "0",
+        "1" if powered is not None else "0",
+        "1" if powered else "0",
+        _watch_field(service.get("state", "unknown")),
+        _watch_field(service.get("name", "")),
+        _watch_field(service.get("path", "")),
+        str(int(service.get("strength", -1))),
+        "1" if service.get("favorite", False) else "0",
+        "1" if service.get("autoconnect", False) else "0",
+        _watch_field(service.get("ipv4", "")),
+        _watch_field(supplicant.get("state", "unknown")),
+        "1" if supplicant.get("scanning", False) else "0",
+    ))
+
+
+def disconnect_service(service_path):
+    """Disconnect one ConnMan Wi-Fi service after validating its object path."""
+    prefix = "/net/connman/service/"
+    value = str(service_path)
+    identifier = value[len(prefix):] if value.startswith(prefix) else ""
+    if not identifier.startswith("wifi_") or "/" in identifier or any(
+        char in value for char in "\r\n\t"
+    ):
+        raise ValueError("invalid Wi-Fi service path")
+    bus = dbus.SystemBus()
+    service = dbus.Interface(
+        bus.get_object("net.connman", value),
+        "net.connman.Service",
+    )
+    service.Disconnect()
+
+
+def watch_wifi():
+    """Stream ConnMan and supplicant state changes without command polling."""
+    import ctypes
+    import dbus.mainloop.glib
+
+    dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+    bus = dbus.SystemBus()
+    manager = dbus.Interface(
+        bus.get_object("net.connman", "/"), "net.connman.Manager"
+    )
+    technology_path = "/net/connman/technology/wifi"
+    last_record = None
+    announced_ready = False
+
+    glib = ctypes.CDLL("libglib-2.0.so.0")
+    glib.g_main_loop_new.restype = ctypes.c_void_p
+    glib.g_main_loop_new.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    glib.g_main_loop_run.argtypes = [ctypes.c_void_p]
+    loop = glib.g_main_loop_new(None, False)
+
+    def emit_snapshot(*_args, **_kwargs):
+        nonlocal last_record, announced_ready
+        technology_found = False
+        powered = None
+        chosen = {}
+        try:
+            technology = dbus.Interface(
+                bus.get_object("net.connman", technology_path),
+                "net.connman.Technology",
+            )
+            properties = technology.GetProperties(timeout=2)
+            technology_found = True
+            if "Powered" in properties:
+                powered = bool(properties["Powered"])
+        except Exception:
+            pass
+
+        if technology_found and not announced_ready:
+            print("READY\t1", flush=True)
+            announced_ready = True
+        try:
+            services = list_services()
+            priorities = {
+                "online": 0, "ready": 1, "configuration": 2,
+                "association": 3, "disconnect": 4,
+            }
+            wifi = [item for item in services if item.get("path")]
+            wifi.sort(key=lambda item: (
+                priorities.get(item.get("state", ""), 5),
+                not item.get("autoconnect", False),
+                not item.get("favorite", False),
+                -int(item.get("strength", 0)),
+                item.get("path", ""),
+            ))
+            if wifi:
+                chosen = dict(wifi[0])
+                try:
+                    service = dbus.Interface(
+                        bus.get_object("net.connman", chosen["path"]),
+                        "net.connman.Service",
+                    )
+                    service_properties = service.GetProperties(timeout=2)
+                    ipv4 = service_properties.get("IPv4", {})
+                    if hasattr(ipv4, "get"):
+                        chosen["ipv4"] = str(ipv4.get("Address", ""))
+                except Exception:
+                    chosen["ipv4"] = ""
+        except Exception:
+            chosen = {}
+
+        supplicant = read_supplicant_status()
+        record = format_watch_state(
+            technology_found, powered, chosen, supplicant
+        )
+        if record != last_record:
+            print(record, flush=True)
+            last_record = record
+
+    def connman_owner_changed(name, _old_owner, _new_owner):
+        if str(name) == "net.connman":
+            emit_snapshot()
+
+    bus.add_signal_receiver(
+        emit_snapshot, signal_name="ServicesChanged",
+        dbus_interface="net.connman.Manager", path="/",
+    )
+    bus.add_signal_receiver(
+        emit_snapshot, signal_name="PropertyChanged",
+        dbus_interface="net.connman.Technology", path=technology_path,
+    )
+    bus.add_signal_receiver(
+        emit_snapshot, signal_name="PropertyChanged",
+        dbus_interface="net.connman.Service",
+    )
+    bus.add_signal_receiver(
+        connman_owner_changed, signal_name="NameOwnerChanged",
+        dbus_interface="org.freedesktop.DBus", arg0="net.connman",
+    )
+    emit_snapshot()
+    glib.g_main_loop_run(loop)
 
 
 def forget_service(service_path):
@@ -108,7 +262,7 @@ SUPPLICANT_IN_PROGRESS_STATES = frozenset((
     "scanning", "authenticating", "associating", "associated",
     "4way_handshake", "group_handshake",
 ))
-CONNECTION_DEADLINE_SECONDS = 900.0
+CONNECTION_DEADLINE_SECONDS = 60.0
 CONNECTION_FAILURE_QUIET_SECONDS = 12.0
 
 
@@ -348,8 +502,8 @@ def disable_wifi_power_save():
         return False
 
 
-def wait_for_connection_state(service, timeout_seconds=900.0,
-                              result=None, service_name=None):
+def wait_for_connection_state(service, timeout_seconds=CONNECTION_DEADLINE_SECONDS,
+                              result=None, service_name=None, progress=None):
     """Wait until both ConnMan and wpa_supplicant settle the current attempt.
 
     ConnMan 1.41 can report ``idle`` while wpa_supplicant is still scanning,
@@ -382,6 +536,16 @@ def wait_for_connection_state(service, timeout_seconds=900.0,
         supplicant_pending = supplicant_attempt_matches(
             supplicant, service_name
         )
+        if progress is not None:
+            supplicant_state = str(supplicant.get("state", "unknown")).lower()
+            if state == "configuration":
+                progress("obtaining-ip")
+            elif supplicant_state in (
+                "authenticating", "4way_handshake", "group_handshake"
+            ):
+                progress("authenticating")
+            elif connman_pending or supplicant_pending:
+                progress("connecting")
         if connman_pending or supplicant_pending:
             settled_since = None
         elif settled_since is None:
@@ -562,7 +726,15 @@ def connect_service(service_path, password):
         "needs_password": False,
         "already_connected": False,
         "cancelled": False,
+        "incorrect_password": False,
     }
+    last_progress = None
+
+    def emit_progress(stage):
+        nonlocal last_progress
+        if stage != last_progress:
+            print("KIDDOS_WIFI_PROGRESS\t" + stage, flush=True)
+            last_progress = stage
     previous_sigterm = signal.getsignal(signal.SIGTERM)
 
     def handle_cancel(_signum, _frame):
@@ -605,7 +777,8 @@ def connect_service(service_path, password):
         def ReportError(self, requested_path, error):
             result["error"] = "Connection failed: " + str(error)
             if is_authentication_error(error):
-                result["needs_password"] = True
+                result["incorrect_password"] = bool(password)
+                result["needs_password"] = not bool(password)
             result["done"] = True
             glib.g_main_loop_quit(loop)
 
@@ -656,11 +829,13 @@ def connect_service(service_path, password):
         if error_name == "net.connman.Error.AlreadyConnected":
             result["already_connected"] = True
         if is_authentication_error(error):
-            result["needs_password"] = True
+            result["incorrect_password"] = bool(password)
+            result["needs_password"] = not bool(password)
         result["done"] = True
         glib.g_main_loop_quit(loop)
 
     try:
+        emit_progress("connecting")
         manager.RegisterAgent(AGENT_PATH)
         registered = True
 
@@ -688,13 +863,15 @@ def connect_service(service_path, password):
             state = str(final_properties.get("State", ""))
             if state not in CONNECTED_STATES:
                 state = wait_for_connection_state(
-                    final_service, result=result, service_name=service_name
+                    final_service, result=result, service_name=service_name,
+                    progress=emit_progress,
                 )
             if state not in CONNECTED_STATES:
                 raise RuntimeError(
                     "ConnMan finished the connection attempt in state " +
                     state
                 )
+            emit_progress("obtaining-ip")
             if not wait_for_service_ip(final_service):
                 raise RuntimeError(
                     "Wi-Fi associated but did not receive an IPv4 address"
@@ -706,6 +883,7 @@ def connect_service(service_path, password):
                 ipv4=interface_has_ipv4("wlan0"),
                 elapsed_s=round(time.monotonic() - connection_started, 2),
             )
+            emit_progress("connected")
             return True
 
         # Respect an attempt already in progress in either state machine.
@@ -721,7 +899,7 @@ def connect_service(service_path, password):
         # restarting a legitimate asynchronous association after a UI retry.
         state = wait_for_connection_state(
             service, timeout_seconds=remaining_seconds(), result=result,
-            service_name=service_name
+            service_name=service_name, progress=emit_progress
         )
         if state in CONNECTED_STATES:
             return finalize_connected()
@@ -757,6 +935,7 @@ def connect_service(service_path, password):
                 timeout_seconds=remaining_seconds(),
                 result=result,
                 service_name=service_name,
+                progress=emit_progress,
             )
             if state in CONNECTED_STATES:
                 return finalize_connected()
@@ -801,6 +980,8 @@ def connect_service(service_path, password):
 
             if result["needs_password"]:
                 raise PasswordRequired("Password required")
+            if result["incorrect_password"]:
+                raise IncorrectPassword("Incorrect password")
 
             refreshed = refresh_service(2.0)
             if refreshed:
@@ -817,7 +998,7 @@ def connect_service(service_path, password):
             # retrying association.
             state = wait_for_connection_state(
                 service, timeout_seconds=remaining_seconds(), result=result,
-                service_name=service_name
+                service_name=service_name, progress=emit_progress
             )
             if state in CONNECTED_STATES:
                 return finalize_connected()
@@ -874,6 +1055,7 @@ def connect_service(service_path, password):
                     timeout_seconds=remaining_seconds(),
                     result=result,
                     service_name=service_name,
+                    progress=emit_progress,
                 )
                 if state in CONNECTED_STATES:
                     return finalize_connected()
@@ -917,6 +1099,7 @@ def connect_service(service_path, password):
                     timeout_seconds=remaining_seconds(),
                     result=result,
                     service_name=service_name,
+                    progress=emit_progress,
                 )
                 if state in CONNECTED_STATES:
                     return finalize_connected()
@@ -925,7 +1108,7 @@ def connect_service(service_path, password):
             # wpa_supplicant started another association, wait instead.
             state = wait_for_connection_state(
                 service, timeout_seconds=remaining_seconds(), result=result,
-                service_name=service_name
+                service_name=service_name, progress=emit_progress
             )
             if state in CONNECTED_STATES:
                 return finalize_connected()
@@ -945,17 +1128,35 @@ class PasswordRequired(Exception):
     pass
 
 
+class IncorrectPassword(Exception):
+    pass
+
+
 class ConnectionCancelled(Exception):
     pass
 
 
 def main():
+    if len(sys.argv) == 2 and sys.argv[1] == "watch":
+        try:
+            watch_wifi()
+            return 0
+        except Exception:
+            print("ERROR\tstate-monitor-unavailable", flush=True)
+            return 1
     if len(sys.argv) == 3 and sys.argv[1] == "forget":
         try:
             forget_service(sys.argv[2])
             return 0
         except Exception:
             print("COULD NOT FORGET WI-FI NETWORK", file=sys.stderr)
+            return 1
+    if len(sys.argv) == 3 and sys.argv[1] == "disconnect":
+        try:
+            disconnect_service(sys.argv[2])
+            return 0
+        except Exception:
+            print("COULD NOT DISCONNECT WI-FI NETWORK", file=sys.stderr)
             return 1
     if len(sys.argv) == 3 and sys.argv[1] == "connect":
         try:
@@ -964,22 +1165,29 @@ def main():
                 raise ValueError("Invalid ConnMan service path")
             password = sys.stdin.readline().rstrip("\r\n")
             connect_service(service_path, password)
-            print("CONNECTED", flush=True)
+            print("WIFI_RESULT\tconnected", flush=True)
             return 0
         except PasswordRequired:
-            print("NEEDS_PASSWORD", flush=True)
+            print("WIFI_RESULT\tpassword-required", flush=True)
             return 3
+        except IncorrectPassword:
+            print("WIFI_RESULT\tincorrect-password", flush=True)
+            return 5
         except ConnectionCancelled:
-            print("CANCELLED", flush=True)
+            print("WIFI_RESULT\tcancelled", flush=True)
             return 4
+        except TimeoutError:
+            print("WIFI_RESULT\ttimed-out", flush=True)
+            return 6
         except Exception as exc:
+            print("WIFI_RESULT\tfailed", flush=True)
             print("CONNECTION FAILED: " + str(exc), file=sys.stderr, flush=True)
             return 1
     if len(sys.argv) != 2 or sys.argv[1] not in (
         "list", "scan", "ui-list", "ui-scan"
     ):
         print(
-            "Usage: wifi_helper.py list|scan|ui-list|ui-scan|connect SERVICE_PATH|forget SERVICE_PATH",
+            "Usage: wifi_helper.py list|scan|ui-list|ui-scan|watch|connect SERVICE_PATH|disconnect SERVICE_PATH|forget SERVICE_PATH",
             file=sys.stderr,
         )
         return 2
