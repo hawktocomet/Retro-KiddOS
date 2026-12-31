@@ -58,6 +58,9 @@ struct WifiState {
         KiddosServices::WifiTaskKind::None;
     KiddosServices::WifiMonitor monitor;
     bool monitorStarted = false;
+    bool mediaReturnObserveOnly = false;
+    bool mediaReturnTargetEnabled = false;
+    bool deferNetworkDiscoveryUntilSettings = false;
     bool pendingManualConnect = false;
     WifiNetwork pendingManualNetwork;
     std::string pendingManualPassword;

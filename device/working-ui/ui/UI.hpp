@@ -10,6 +10,7 @@
 #include <string>
 
 #include "../screens/ScreenState.hpp"
+#include "../services/WifiMediaLaunchHandoff.hpp"
 #include "ThemePalette.hpp"
 #include "SystemControlOverlay.hpp"
 #include "SharedHeader.hpp"
@@ -146,6 +147,8 @@ void cancelWifiConnection(UI& ui);
 void openWifiSettings(UI& ui);
 void pollWifiServices(UI& ui);
 void cancelWifiServices(UI& ui);
+void resumeWifiAfterMediaLaunch(UI& ui,
+    const KiddosServices::WifiMediaLaunchHandoff& handoff);
 void moveWifiSelection(UI& ui, int direction);
 void refreshWifiMenuText(UI& ui);
 void refreshWifiSettings(UI& ui);

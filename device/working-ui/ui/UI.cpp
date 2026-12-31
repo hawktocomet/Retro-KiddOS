@@ -474,7 +474,7 @@ void beginWifiStartup(UI& ui) {
     refreshWifiMenuText(ui);
 }
 
-void finishWifiPowerRequest(UI& ui) {
+void finishWifiPowerRequest(UI& ui, bool discoverAfterEnable = true) {
     const bool requestedPower = ui.wifi.pendingPowerEnabled;
     KiddosServices::recordWifiDiagnostic(std::string("ui radio-request confirmed power=") +
         (requestedPower ? "on" : "off"));
@@ -507,13 +507,14 @@ void finishWifiPowerRequest(UI& ui) {
         KiddosServices::cancelWifiConnection(ui.wifi.connection);
         KiddosServices::cancelWifiNetworkTask(ui.wifi.networkTask);
         ui.wifi.networkTaskKind = KiddosServices::WifiTaskKind::None;
-    } else if (ui.wifi.powered) {
+    } else if (ui.wifi.powered && discoverAfterEnable) {
         (void)loadWifiNetworks(ui, true);
     }
     refreshWifiMenuText(ui);
 }
 
-bool finishWifiPowerFromObservation(UI& ui, const char* source) {
+bool finishWifiPowerFromObservation(UI& ui, const char* source,
+                                    bool discoverAfterEnable = true) {
     if (!ui.wifi.pendingPowerRequest ||
         !ui.wifi.session.radioRequestSatisfied())
         return false;
@@ -524,7 +525,7 @@ bool finishWifiPowerFromObservation(UI& ui, const char* source) {
     // on the wrapper and make the UI reflect the observed radio immediately.
     KiddosServices::cancelWifiOperation(ui.wifi.powerChange);
     ui.wifi.powerCommandIssued = false;
-    finishWifiPowerRequest(ui);
+    finishWifiPowerRequest(ui, discoverAfterEnable);
     return true;
 }
 
@@ -543,14 +544,14 @@ void refreshWifiMonitorSnapshot(UI& ui) {
         "radio-verification requested-fresh-connman-snapshot");
 }
 
-void beginWifiPowerRequest(UI& ui) {
+void beginWifiPowerRequest(UI& ui, bool discoverAfterEnable = true) {
     if (!ui.wifi.pendingPowerRequest || ui.wifi.powerCommandIssued ||
         ui.wifi.powerVerificationPending || !ui.wifi.monitor.ready)
         return;
     if (ui.wifi.powerKnown &&
         ui.wifi.powered == ui.wifi.pendingPowerEnabled) {
         KiddosServices::recordWifiDiagnostic("ui radio-request already-at-requested-state");
-        finishWifiPowerRequest(ui);
+        finishWifiPowerRequest(ui, discoverAfterEnable);
         return;
     }
     if (!KiddosServices::setWifiPowerAsync(
@@ -570,6 +571,8 @@ void beginWifiPowerRequest(UI& ui) {
 } // namespace
 
 void openWifiSettings(UI& ui) {
+    ui.wifi.deferNetworkDiscoveryUntilSettings = false;
+    ui.wifi.mediaReturnObserveOnly = false;
     if (ui.wifi.pagePhase == KiddosServices::WifiPagePhase::Ready) {
         refreshWifiSettings(ui);
         if (!ui.wifi.monitorStarted) {
@@ -624,6 +627,7 @@ void pollWifiServices(UI& ui) {
         const auto result = KiddosServices::pollWifiMonitor(
             ui.wifi.monitor, observation);
         if (result == KiddosServices::WifiMonitorResult::Ready) {
+            const bool mediaReturn = ui.wifi.mediaReturnObserveOnly;
             ui.wifi.pagePhase = KiddosServices::WifiPagePhase::Ready;
             ui.wifi.session.servicesReady();
             const bool previousPowerKnown = ui.wifi.session.actualPowerKnown;
@@ -635,12 +639,41 @@ void pollWifiServices(UI& ui) {
                 KiddosServices::recordWifiDiagnostic(
                     std::string("radio-observation source=monitor-ready powered=") +
                     (observation.powered ? "on" : "off"));
-            if (!ui.wifi.pendingPowerRequest)
+            if (mediaReturn) {
+                KiddosServices::recordWifiDiagnostic(
+                    std::string("media-return live-state power=") +
+                    (!observation.powerKnown ? "unknown" :
+                        observation.powered ? "on" : "off") +
+                    " connman=" +
+                    (observation.connectionState.empty()
+                        ? "unknown" : observation.connectionState) +
+                    " supplicant=" +
+                    (observation.supplicantState.empty()
+                        ? "unknown" : observation.supplicantState) +
+                    " action=observe-only");
+                if (observation.powerKnown &&
+                    !ui.wifi.pendingPowerRequest) {
+                    if (observation.powered !=
+                        ui.wifi.mediaReturnTargetEnabled)
+                        KiddosServices::recordWifiDiagnostic(
+                            std::string("media-return observed-radio-drift target=") +
+                            (ui.wifi.mediaReturnTargetEnabled ? "on" : "off") +
+                            " actual=" +
+                            (observation.powered ? "on" : "off") +
+                            " action=observe-only");
+                    // The monitor is authoritative after full-screen media.
+                    // A stale snapshot must never issue connmanctl enable or
+                    // disable and turn a transient device loss into a radio
+                    // power cycle.
+                    ui.wifi.session.requestPower(observation.powered);
+                }
+            } else if (!ui.wifi.pendingPowerRequest) {
                 ui.wifi.session.requestPower(observation.powered);
-            const bool observationActive = observation.connectionState == "online" ||
-                observation.connectionState == "ready" ||
-                observation.connectionState == "configuration" ||
-                observation.connectionState == "association";
+            }
+            const bool observationActive =
+                KiddosServices::wifiObservationHasActiveConnection(
+                    observation.connectionState.c_str(),
+                    observation.supplicantState.c_str());
             if (!observation.servicePath.empty() &&
                 (observationActive ||
                  ui.wifi.session.servicePath == observation.servicePath) &&
@@ -664,11 +697,15 @@ void pollWifiServices(UI& ui) {
             updateWifiStatus(ui);
             if ((ui.wifi.powerCommandIssued ||
                  ui.wifi.powerVerificationPending) &&
-                finishWifiPowerFromObservation(ui, "monitor-ready"))
+                finishWifiPowerFromObservation(ui, "monitor-ready",
+                    !ui.wifi.deferNetworkDiscoveryUntilSettings))
                 return;
-            if (ui.wifi.networks.empty())
+            if (ui.wifi.networks.empty() &&
+                !ui.wifi.deferNetworkDiscoveryUntilSettings)
                 (void)loadWifiNetworks(ui, ui.wifi.powered);
-            beginWifiPowerRequest(ui);
+            ui.wifi.mediaReturnObserveOnly = false;
+            beginWifiPowerRequest(ui,
+                !ui.wifi.deferNetworkDiscoveryUntilSettings);
             refreshWifiMenuText(ui);
         } else if (result == KiddosServices::WifiMonitorResult::Updated) {
             const auto previous = ui.wifi.session.connection;
@@ -683,10 +720,10 @@ void pollWifiServices(UI& ui) {
                     (observation.powered ? "on" : "off"));
             if (!ui.wifi.pendingPowerRequest)
                 ui.wifi.session.requestPower(observation.powered);
-            const bool observationActive = observation.connectionState == "online" ||
-                observation.connectionState == "ready" ||
-                observation.connectionState == "configuration" ||
-                observation.connectionState == "association";
+            const bool observationActive =
+                KiddosServices::wifiObservationHasActiveConnection(
+                    observation.connectionState.c_str(),
+                    observation.supplicantState.c_str());
             if (!observation.servicePath.empty() &&
                 (observationActive ||
                  ui.wifi.session.servicePath == observation.servicePath) &&
@@ -716,6 +753,7 @@ void pollWifiServices(UI& ui) {
                 finishWifiPowerFromObservation(ui, "monitor-change"))
                 return;
             if (ui.wifi.networks.empty() &&
+                     !ui.wifi.deferNetworkDiscoveryUntilSettings &&
                      ui.wifi.networkTask.pid <= 0)
                 (void)loadWifiNetworks(ui, ui.wifi.powered);
             refreshWifiMenuText(ui);
@@ -823,7 +861,8 @@ void pollWifiServices(UI& ui) {
         if (ui.wifi.session.radioRequestSatisfied()) {
             KiddosServices::recordWifiDiagnostic(
                 "radio-verification matched source=pre-exit-observation");
-            finishWifiPowerRequest(ui);
+            finishWifiPowerRequest(ui,
+                !ui.wifi.deferNetworkDiscoveryUntilSettings);
             return;
         }
         ui.wifi.powerVerificationPending = true;
@@ -837,7 +876,8 @@ void pollWifiServices(UI& ui) {
             "WI-FI RADIO DID NOT RESPOND - PRESS A TO RETRY");
     }
 
-    if (ui.wifi.session.retryDue(
+    if (!ui.wifi.deferNetworkDiscoveryUntilSettings &&
+        ui.wifi.session.retryDue(
             KiddosServices::WifiSessionModel::Clock::now())) {
         const auto target = std::find_if(ui.wifi.networks.begin(),
             ui.wifi.networks.end(), [&](const WifiNetwork& network) {
@@ -876,6 +916,47 @@ void cancelWifiServices(UI& ui) {
     ui.wifi.pendingManualPassword.clear();
     ui.wifi.pendingManualNetwork = {};
     ui.wifi.pendingManualConnect = false;
+}
+
+void resumeWifiAfterMediaLaunch(
+        UI& ui,
+        const KiddosServices::WifiMediaLaunchHandoff& handoff) {
+    using KiddosServices::WifiMediaResumeAction;
+    const auto action = KiddosServices::wifiMediaResumeAction(handoff);
+    KiddosServices::recordWifiDiagnostic(
+        std::string("media-return radio-target=") +
+        (handoff.requestedEnabled ? "on" : "off") +
+        " prior-actual-known=" + (handoff.actualPowerKnown ? "1" : "0") +
+        " prior-actual=" + (handoff.actualEnabled ? "on" : "off") +
+        " action=" + (action == WifiMediaResumeAction::LeaveUninitialized
+            ? "leave-uninitialized"
+            : "observe-existing"));
+    if (action == WifiMediaResumeAction::LeaveUninitialized) return;
+
+    if (handoff.servicesWereReady) {
+        ui.wifi.pagePhase = KiddosServices::WifiPagePhase::Ready;
+        ui.wifi.session.servicesReady();
+    } else {
+        ui.wifi.pagePhase = KiddosServices::WifiPagePhase::Uninitialized;
+        ui.wifi.session.services = KiddosServices::WifiPagePhase::Uninitialized;
+    }
+    // A radio command cancelled during UI teardown is not replayed against a
+    // later ConnMan snapshot. Parent Center can issue a new explicit request.
+    ui.wifi.pendingPowerRequest = false;
+    ui.wifi.powerCommandIssued = false;
+    ui.wifi.powerVerificationPending = false;
+    ui.wifi.pendingPowerEnabled = handoff.requestedEnabled;
+    ui.wifi.mediaReturnObserveOnly = true;
+    ui.wifi.mediaReturnTargetEnabled = handoff.requestedEnabled;
+    ui.wifi.deferNetworkDiscoveryUntilSettings = true;
+    ui.wifi.monitorStarted = KiddosServices::startWifiMonitor(
+        ui.wifi.monitor, KiddosServices::RuntimePaths::kSystemWifiHelper);
+    if (!ui.wifi.monitorStarted) {
+        KiddosServices::recordWifiDiagnostic(
+            "media-return monitor-start-failed; no radio command or scan issued");
+        ui.wifi.commandError = true;
+        ui.wifi.listMessage = "WI-FI STATUS UNAVAILABLE - PRESS A TO RETRY";
+    }
 }
 
 void toggleWifiPower(UI& ui) {

@@ -996,3 +996,173 @@ Rollback to the preserved Pass 10.2 checkpoint with:
 ```sh
 sudo /home/hawk/Projects/Retro-Pixel-Pocket/Retro-KiddOS/tools/kiddos-update /dev/mmcblk0 /home/hawk/Projects/Retro-Pixel-Pocket/Build-Workspace/kiddos-boot-optimization-pass10.2-green/kiddos-os-update.zip
 ```
+
+## Pass 15 — Wi-Fi media continuity; boot investigation unchanged
+
+Pass 15 retains the Pass 13 six-cold-boot performance baseline carried
+through Pass 14: **9.809, 9.862, 9.627, 9.711, 9.740 and 9.890 s** from kernel
+entry to a genuinely interactive Home frame. The median is **9.775 s**, the
+minimum **9.627 s**, maximum **9.890 s**, and range **263 ms**. Green physically
+exercised the first Pass 15 candidate, but no new cold-boot timing series was
+reported; these remain the measured baseline, not after-change results.
+
+| Known baseline phase | Min / median / max | Evidence and limit |
+|---|---:|---|
+| Kernel and initramfs | 3.560 / 3.570 / 3.597 s | Six recorded startup summaries; the pinned kernel and boot path are unchanged. |
+| systemd userspace | 6.040 / 6.103 / 6.210 s | Six startup summaries; this interval overlaps some application work. |
+| Pre-application userspace | 3.112 / 3.222 / 3.396 s | Kernel-relative app-entry markers. Runtime integrity's approximately 2 s systemd service window includes work outside its measured 184 ms verifier execution and is not entirely on the observed Home critical chain. |
+| Application startup | 2.923 / 2.955 / 3.088 s | App entry to interactive Home; includes cold SDL/KMSDRM work and first-frame preparation. UI initialization and catalog discovery overlap. |
+| SDL cold video initialization | 1.401 / 1.449 / 1.463 s | Prior Green cold measurements. Warm service restarts were about 141 ms; prior syscall tracing perturbed the measurement. |
+| First Home draw | 144 / 177 / 307 ms | Prior Green draw-start to presentation measurements; this is not the entire application interval. |
+| Interactive Home | 9.627 / 9.775 / 9.890 s | Six physical cold boots, kernel-relative rather than power-on time. |
+
+### Pass 15 experiments and decision
+
+The initial Pass 15 performance investigation could not reach Green, so no
+live CPU, storage, graphics, systemd or radio experiment was made at that
+time. A later read-only SSH check confirmed the expected Green hostname and
+queried ConnMan without changing radio or service state. No reboot, Wi-Fi
+toggle or service change was attempted. The already collected Green CPU experiment
+compared stock `ondemand` and `performance` policies over five warm launches:
+Home medians differed by 7 ms with overlapping 815–836 ms and 796–841 ms
+ranges. The performance policy was restored; this does not justify a boot
+governor change. The actual 4.4.189 kernel accepted LZO and gzip SquashFS
+probes and rejected LZ4, XZ, Zstandard and LZMA. No full-image timing result
+supports a different compressor or block size. The existing reproducible LZO
+SYSTEM and automatic KMSDRM backend remain.
+
+The Pass 15 changes run after Home is already interactive and add no startup
+services, boot waits, or normal-boot Wi-Fi initialization. No boot-time
+improvement is claimed. Reaching the long-term under-5-second goal
+would require reducing the measured roughly 3.57-second kernel/initramfs
+floor and most of the remaining early userspace and cold graphics path. The
+available experiments do not support achieving that safely with a governor,
+compressor or backend flag change. A smaller result needs new controlled
+Green measurements and likely a separately justified kernel/initramfs or
+graphics architecture phase.
+
+### Wi-Fi radio continuity
+
+Source inspection found no radio-disable command in the game, movie, TV or
+music launcher. The shared full-screen media transition did cancel an active
+UI-owned ConnMan power command and monitor, then created a new Home UI without
+re-observing actual ConnMan power. Pass 15 preserves the requested target
+(including a pending toggle) and starts a monitor or restarts an interrupted
+on-demand service transaction after the media child exits. ConnMan's actual
+radio observation decides whether to dispatch a corrective enable or disable.
+The never-initialized default-off state takes no action. This root cause is
+source-level; physical confirmation of the reported radio-off behavior still
+requires Green.
+
+**Superseded after Green physical feedback:** the replayed-target correction
+above was not sufficient. It could issue a stale enable/disable command and
+could initiate scan/reconnect work on Home return. The current candidate
+attaches a read-only monitor only, reports live ConnMan/supplicant/radio state,
+and leaves discovery/retry deferred until Parent Center Wi-Fi Settings is
+opened. It does not issue a radio command or launch a scan just because media
+ended.
+
+Green's latest read-only log captured an enabled/connected radio before a game
+and an `on` handoff target on return. No `connmanctl disable wifi` command was
+logged. At the return, kernel logs recorded a USB disconnect for the Realtek
+0bda:8179 Wi-Fi NIC, driver `SurpriseRemoved`, and device re-enumeration during
+the same DRM panel shutdown interval. ConnMan subsequently associated and
+obtained DHCP. This proves a real USB-device interruption and connection loss
+in that trace, but not its cause. The adapter currently reports
+`power/control=on`; its USB host reports `auto`. No write or experiment was
+performed on Green. The candidate does not claim to prevent that kernel/USB
+event, so physical Wi-Fi continuity still requires validation and may need a
+separate kernel/DTB or hardware power investigation.
+
+### Initial Pass 15 package (superseded)
+
+The first Pass 15 v3 bundle at
+`/home/hawk/Projects/Retro-Pixel-Pocket/Build-Workspace/kiddos-pass15-green/kiddos-os-update.zip`
+had SHA-256 `15dd90b9283efb1afcfc5e2f787f9b14a0dcf8b98c4ab94396087c0d7918fd98`
+and UI SHA-256 `458f211b49e30c3ab557816735ddd45602aec9a7cc38a60e6c7fd1983ebb0160`.
+Green feedback found audio and Wi-Fi return issues, so this file is retained
+under the build workspace's non-release intermediate archive and is not the
+install candidate. The corrected package and checksum are recorded below.
+
+### Pass 15 correction after Green physical feedback
+
+The Pass 15 candidate was reported to preserve the Wi-Fi radio choice, but
+Home return could still initiate connection work and briefly show `Starting`
+when the selected state was off. The media teardown cancelled the old UI's
+ConnMan monitor, while the first implementation could reuse a cached state or
+restart an interrupted startup. The corrected path reattaches a read-only
+monitor to an already-ready ConnMan service, checks live technology and
+service state, and suppresses discovery while a connection remains active.
+When the selected state is off, an interrupted startup is observed without
+starting network services or showing a synthetic `Starting` phase. Default-off
+Wi-Fi remains uninitialized on a normal boot.
+
+Green feedback also found that a game could begin audio before the currently
+stored parent volume was re-established. The launch path had no hardware
+readiness handshake, and the shared policy documents that enabling the route
+can reset mixer gain. GameLauncher now waits for a bounded hardware-service
+acknowledgement before it forks RetroArch. The service reloads authoritative
+settings, closes the shared ALSA guard, applies the parent-capped mixer value,
+verifies it, and opens the guard last. Any failure keeps output fail-closed
+and prevents the game launch.
+This is a safety/readiness correction; no audio timing or cold-boot gain is
+claimed from host tests.
+
+The corrected image changes no boot unit, kernel, initramfs, boot argument,
+systemd dependency, Wi-Fi boot policy, or media feature. Startup remains
+compared against the preserved **9.775 s Pass 13/14 median**; a new cold-boot
+measurement requires installing and physically validating this bundle on
+Green. Host coverage includes a real Unix-datagram request/reply integration
+test, production launch ordering, radio handoff state cases, active ConnMan
+state classification, and existing Wi-Fi/gameplay regressions.
+
+Green subsequently reported that gameplay overlays were absent and Wi-Fi
+still dropped on return. The overlay root cause is now identified from the
+device journal: the hardware service's new `PREPARE_GAME_AUDIO` handler sent
+an Audio control event before RetroArch startup. GameLauncher performed its
+single `/proc/<pid>/maps` check on that event and cached the not-yet-loaded
+preload as permanently absent. The corrected candidate removes only the
+unneeded `sendAudioState()` event, retains the verified volume handshake, and
+allows a bounded 3 s loader grace with 50 ms map checks.
+
+For Wi-Fi, source review found a stale-target replay and an early release of
+the post-media discovery deferral. Both are removed in the corrected
+candidate. It does not issue a radio command, scan, or retry as part of Home
+return. The observed Green trace did not contain a disable command; it showed
+the USB NIC disconnecting/re-enumerating at the DRM transition. That hardware
+event remains unresolved and this update cannot be called physically
+validated for radio continuity.
+
+### Corrected Pass 15 package
+
+- Update ZIP: `/home/hawk/Projects/Retro-Pixel-Pocket/Build-Workspace/kiddos-pass15-green/kiddos-os-update.zip`
+- ZIP SHA-256: `56364ebaddabcac171857a712267089c86a6b550bdacaf2f7bafb8210aea58fe`
+- SYSTEM SHA-256: `c19430edd3a996c6ebe28c8be09bb05b357204f3572e9b39a913ff62463b3375`
+- Compiled and SYSTEM-embedded UI SHA-256: `17c02c29fac216ffdc34411d26495eba81651c644b13f70ffb9a2b93f81cb564`
+- Hardware service SHA-256: `d2a91d15b54816b98c59f521f3720763b656e50af342b0c0702b0dbb9c13750b`
+- Runtime inventory SHA-256: `efa4f8d7e54ed54742985f1c9397be71b045deb452b0f663c256c8835d0dbce4`
+- SYSTEM size: 1,118,593,024 bytes, LZO with 512 KiB blocks
+- Pass 14 rollback ZIP SHA-256: `4556fa9e71e51774449c25d40de9fec0516c5767f4d1db35220f0527319016d6`
+
+The bundle contains nine v3 payload entries, no duplicate `runtime/` tree,
+and passes ZIP CRC, payload size/hash/mode, runtime inventory and UI coherence
+checks. Kernel, DTB, extlinux files and boot logos match the Pass 14 rollback
+bundle byte for byte. `systemd-analyze verify` passes against the assembled
+SYSTEM dependency graph. The owner reports physical Green validation of the
+corrected Pass 15: gameplay overlays, Select-hold behavior, pre-game audio
+initialization and the other tested functionality passed. No cold-boot count
+or new timing was supplied. The read-only Green trace showed a USB WLAN
+disconnect during DRM panel shutdown; that bus-level interruption remains
+unresolved and is not claimed as fixed by the observation-only Wi-Fi change.
+
+Install on the validated Green card from Linux:
+
+```sh
+sudo /home/hawk/Projects/Retro-Pixel-Pocket/Retro-KiddOS/tools/kiddos-update /dev/mmcblk0 /home/hawk/Projects/Retro-Pixel-Pocket/Build-Workspace/kiddos-pass15-green/kiddos-os-update.zip
+```
+
+Rollback to Pass 14:
+
+```sh
+sudo /home/hawk/Projects/Retro-Pixel-Pocket/Retro-KiddOS/tools/kiddos-update /dev/mmcblk0 /home/hawk/Projects/Retro-Pixel-Pocket/Build-Workspace/kiddos-pass14-wifi-gameplay-green/kiddos-os-update.zip
+```

@@ -348,3 +348,55 @@ ConnMan with no recovery marker, event stream parsing, bounded asynchronous
 tasks, cancellation, timeout and saved-network metadata. Green's event monitor
 was probed read-only; no radio action, restart, reboot or candidate installation
 was attempted. Physical connection UX and post-install validation remain open.
+
+## Pass 15 media radio lifecycle
+
+| Component | Pass 15 decision | Evidence and reason |
+|---|---|---|
+| `connman.service`, firewall and Wi-Fi policy | Keep on demand | No normal-boot service dependency changed. A never-initialized default-off radio does not start networking after a media return. |
+| UI-owned ConnMan monitor and child operations | Cancel at SDL teardown; reattach on return | Their process handles belong to the old UI instance. The common game/movie/TV boundary snapshots the parent target before cancelling them. Home starts a monitor or restarts an interrupted startup, then reconciles the actual radio state asynchronously. |
+| Music playback | Keep live UI ownership | Music runs its player child while KiddOS remains in the SDL loop, so it does not cross the UI teardown boundary or cancel Wi-Fi observation. |
+| `kiddos-home.service` and cold-boot graph | Keep unchanged | Pass 15 adds no units, dependencies, waits, radio startup or boot arguments. No new boot measurement is claimed. |
+
+Source inspection found no media launcher call to `connmanctl disable wifi`,
+rfkill, or a systemd stop of the network stack. The shared UI teardown does
+kill outstanding ConnMan and service-start child process groups, and the old
+Home instance did not re-observe the radio after returning from a player. This
+explains how an incomplete toggle could be abandoned and why the UI could
+retain stale radio state. The first Pass 15 source investigation had no SSH
+session; a later read-only ConnMan query succeeded, but no radio action or
+media-return transition was performed. The handoff preserves a pending user
+target and reconciles it from ConnMan when Home returns.
+
+## Pass 15 physical-feedback correction
+
+| Component | Decision | Corrected behavior and evidence |
+|---|---|---|
+| ConnMan and firewall services | Keep on demand | When ConnMan is already ready, media return attaches the event monitor and reads live radio/service state. It does not rerun service startup. Discovery stays deferred while the backend reports an active connection. |
+| Wi-Fi-off media return | Keep stopped/uninitialized | An interrupted initialization with a parent-selected off state is observed without restarting the service transaction. The UI clears the stale initializing phase, so Home reports Off while it reconciles actual radio state. |
+| `kiddos-hardware.service` | Keep; add pre-game readiness command | Before RetroArch is forked, the UI requests a bounded acknowledgement. The service reloads current settings and applies the guarded, verified mixer transition; failure leaves the audio output muted and prevents launch. |
+| ALSA output guard and parent audio settings | Keep | Settings, parent volume cap, mute policy and fail-closed mixer behavior are preserved. The command is only on game launch and does not add boot work. |
+
+These changes add no systemd units or dependencies. Host state-machine,
+process-level IPC, production-launch-order, hardware-policy, overlay and media
+regressions pass. The owner reports that the corrected Pass 15 was physically
+validated on Green, including gameplay overlays, Select-hold behavior, audio
+initialization and the other tested functionality. The USB WLAN interruption
+at media/display transitions remains unresolved; this observation-only return
+path does not claim to prevent device disconnect/re-enumeration. No cold-boot
+count or timing was supplied.
+
+## Pass 15 Green regression re-audit
+
+| Component | Decision | Green evidence and corrected behavior |
+|---|---|---|
+| `kiddos-hardware.service` pre-game audio handshake | Keep; no control-channel state broadcast | The handshake re-reads and verifies the parent audio policy before RetroArch is forked. The Pass 15 handler also sent `sendAudioState()`, placing an Audio event on the UI control socket before RetroArch had loaded `LD_PRELOAD`. Remove that unrelated event; the readiness ACK and guarded volume application remain. |
+| RetroArch overlay-map probe | Keep; make asynchronous and bounded | Green's journal showed `loaded=no` before RetroArch startup lines, then `prepared=yes` with the system preload configured. The first absent `/proc/<pid>/maps` result was incorrectly cached as final. The launcher now polls at 50 ms intervals for up to three seconds, then uses its existing fallback only if the SYSTEM hook remains absent. |
+| Media-return radio command path | Observe only | The prior Pass 15 code could replay a captured target with `connmanctl enable/disable wifi`. The corrected candidate attaches the ConnMan monitor without replaying that snapshot, and does not start services or scans on return. Network discovery/retry resumes when Parent Center Wi-Fi Settings is opened. |
+| ConnMan and systemd services | Keep unchanged | Read-only Green logs showed ConnMan and network services stayed active; no disable command was issued on the captured `radio-target=on` game return. No service stop/restart or dependency change is added. |
+| USB WLAN device and DRM transition | Physical follow-up required | Kernel logs showed USB 0bda:8179 disconnect, Realtek `SurpriseRemoved`, and re-enumeration at the same timestamp as DRM panel shutdown. ConnMan later reconnected. The causal hardware/kernel/power mechanism is not established; this candidate does not claim to prevent the USB interruption. |
+
+Green was inspected read-only. Host builds and focused regression tests cover
+the audio request ordering, late preload visibility, observe-only return and
+no-default-Wi-Fi-work behavior. Physical overlay restoration and the USB/DRM
+radio continuity behavior remain unvalidated until the candidate is installed.

@@ -144,6 +144,8 @@ int Application::run() {
     KiddosApp::CatalogRefreshController catalogRefreshController;
     auto homeReturnStarted = std::chrono::steady_clock::time_point{};
     KiddosServices::WifiSessionModel wifiSession;
+    KiddosServices::WifiMediaLaunchHandoff wifiMediaHandoff;
+    bool wifiResumeAfterMedia = false;
     bool firstInteractiveHomeFrame = true;
     while (running && !KiddosApp::terminationRequested) {
         UI ui;
@@ -189,6 +191,10 @@ int Application::run() {
             syncMediaSelections();
         } else if (!openUI(ui, false)) {
             return 1;
+        }
+        if (wifiResumeAfterMedia) {
+            resumeWifiAfterMediaLaunch(ui, wifiMediaHandoff);
+            wifiResumeAfterMedia = false;
         }
         ui.mediaBrowser = &mediaBrowser_;
         // Home needs one image per category; build gallery textures on entry.
@@ -576,6 +582,24 @@ int Application::run() {
         }
 
         const bool wifiConnectionWasActive = ui.wifi.connection.pid > 0;
+        const bool returningFromMedia = launch || launchMovie || launchTVShow;
+        if (returningFromMedia) {
+            wifiMediaHandoff =
+                KiddosServices::captureWifiMediaLaunchHandoff(
+                    ui.wifi.session, ui.wifi.pendingPowerRequest,
+                    ui.wifi.pendingPowerEnabled,
+                    ui.wifi.serviceStartup.pid > 0);
+            wifiResumeAfterMedia = true;
+            KiddosServices::recordWifiDiagnostic(
+                std::string("media-handoff radio-target=") +
+                (wifiMediaHandoff.requestedEnabled ? "on" : "off") +
+                " managed=" +
+                (wifiMediaHandoff.radioWasManaged ? "yes" : "no") +
+                " services-ready=" +
+                (wifiMediaHandoff.servicesWereReady ? "yes" : "no") +
+                " startup-in-flight=" +
+                (wifiMediaHandoff.serviceStartupWasInFlight ? "yes" : "no"));
+        }
         cancelWifiConnection(ui);
         cancelWifiServices(ui);
         if (wifiConnectionWasActive)

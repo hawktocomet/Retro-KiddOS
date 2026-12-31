@@ -7,7 +7,9 @@
 #include "GameProgressTrace.hpp"
 #include "GameDisplayProfileStore.hpp"
 #include "GameControlCardSession.hpp"
+#include "GameplayOverlayLoadTracker.hpp"
 #include "GameLaunchProfile.hpp"
+#include "HardwareServiceClient.hpp"
 #include "RetroArchJoypadAutoconfig.hpp"
 #include "RetroArchLaunchArguments.hpp"
 #include "../ui/SelectHoldOverlay.hpp"
@@ -592,6 +594,29 @@ bool launchGame(const Game& game,
             std::getenv("HOME") ? std::getenv("HOME") : "<unset>");
     }
 
+    // RetroArch can open its ALSA device and produce a frame immediately.
+    // Ask the hardware service to reload the authoritative parent setting,
+    // close the shared output guard, apply and verify the capped mixer value,
+    // then acknowledge before creating the child process.
+    KiddosServices::HardwareServiceClient hardwareService;
+    if (!hardwareService.prepareGameplayAudio()) {
+        std::fprintf(stderr,
+            "KiddOS: gameplay audio level could not be verified; refusing to launch game\n");
+        std::error_code cleanupError;
+        std::filesystem::remove(runtimeProfile, cleanupError);
+        if (!coreOptionsPath.empty())
+            std::filesystem::remove(coreOptionsPath, cleanupError);
+        if (!overlayConfigPath.empty())
+            std::filesystem::remove(overlayConfigPath, cleanupError);
+        if (!overlayAssetsDirectory.empty())
+            std::filesystem::remove_all(overlayAssetsDirectory, cleanupError);
+        if (!joypadAutoconfigDir.empty())
+            std::filesystem::remove_all(joypadAutoconfigDir, cleanupError);
+        return false;
+    }
+    std::fprintf(stderr,
+        "KiddOS: verified current parent audio policy before RetroArch launch\n");
+
     int commandSockets[2] = {-1, -1};
     if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0,
                    commandSockets) != 0) {
@@ -668,11 +693,13 @@ bool launchGame(const Game& game,
     bool themedCardFailed = false;
     bool overlayLoadChecked = !controlCard.enabled();
     bool overlayLibraryMapped = false;
+    KiddosGames::GameplayOverlayLoadTracker overlayLoadTracker;
     bool overlayCommandAvailable = true;
     KiddosUI::GameplaySelectHoldCardState selectHoldCard;
     const auto checkOverlayLibrary = [&]() {
         if (overlayLoadChecked) return overlayLibraryMapped;
-        overlayLoadChecked = true;
+        const auto now = KiddosGames::GameplayOverlayLoadTracker::Clock::now();
+        if (!overlayLoadTracker.shouldCheck(now)) return false;
         const std::string mapsPath = "/proc/" + std::to_string(child) +
             "/maps";
         std::ifstream maps(mapsPath);
@@ -684,14 +711,18 @@ bool launchGame(const Game& game,
             }
         }
         if (overlayLibraryMapped) {
+            (void)overlayLoadTracker.observe(now, true);
+            overlayLoadChecked = true;
             std::fprintf(stderr,
                 "KiddOS game overlay injection: loaded=yes library=%s "
                 "process=%ld\n",
                 controlCard.hookPath(), static_cast<long>(child));
-        } else {
+        } else if (overlayLoadTracker.observe(now, false) ==
+                   KiddosGames::GameplayOverlayLoadTracker::State::Unavailable) {
+            overlayLoadChecked = true;
             std::fprintf(stderr,
                 "KiddOS game overlay injection: loaded=no "
-                "reason=library-absent-from-process-maps library=%s "
+                "reason=library-absent-after-loader-grace library=%s "
                 "process=%ld fallback=retroarch-overlay-sequence\n",
                 controlCard.hookPath(), static_cast<long>(child));
             controlCard.clear();
