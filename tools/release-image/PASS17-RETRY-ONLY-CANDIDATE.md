@@ -1,4 +1,4 @@
-# Pass 17 retry-only candidate — Pass 15 hardware configuration
+# Pass 17 retry-only milestone — Pass 15 hardware configuration
 
 This candidate separates the Parent Center retry feedback from the failed
 GPIO3 line 19 experiment. It is assembled against the exact validated Pass 15
@@ -58,15 +58,23 @@ To return to the unmodified Pass 15 package instead:
 sudo /home/hawk/Projects/Retro-Pixel-Pocket/Retro-KiddOS/tools/kiddos-update /dev/mmcblk0 /home/hawk/Projects/Retro-Pixel-Pocket/Build-Workspace/kiddos-pass15-green/kiddos-os-update.zip
 ```
 
-## Green validation required
+## Green physical validation — passed
 
-After restoring Pass 15 DTB configuration, first confirm speaker and
-headphone audio and normal volume controls. Then test Wi-Fi enable, scan,
-connect, disable and re-enable; Parent Center scan retry and failed-network
-retry; and a game/media display handoff. Confirm the radio stays present and
-the existing audio route remains available. Also check gameplay overlays,
-Hold-Select exit, save/resume, media controls, shutdown branding and
-shutdown/power-on. This retry-only candidate is not physically validated.
+On 2026-12-31, the owner reported that the retry-only bundle passed physical
+validation on Green. Audio and Wi-Fi work again, and the existing tested
+functionality is working. This validates the retry-only package using the
+Pass 15 hardware configuration; it does not validate or revive the separate
+GPIO3 line 19 experiment.
+
+The USB Wi-Fi adapter disconnect during display handoff remains an acknowledged
+limitation. It has not been independently verified as resolved by this
+validation, so no USB continuity fix is claimed.
+
+The update ZIP was rechecked after the physical report: its SHA-256 remains
+`789e4eafa64a14e6b9d009afbf286faca08f85b2d7174427a067d5bb8b65f393`, and the
+ZIP integrity and payload manifest checks pass. The validated bundle is
+preserved at the path listed above. Pass 15's rollback ZIP and the failed Pass
+17 GPIO bundle remain preserved separately with their recorded checksums.
 
 The original Pass 17 GPIO experiment must not be retried until the actual
 GPIO3 line 19 rail fanout and required power-up/down sequence are confirmed

@@ -159,10 +159,14 @@ that directory's evidence manifest. The latest accessible boot-start record
 was 2026-12-31 19:18:50 UTC (`c6893899-995c-4734-9366-3e2141b36fb6`). The
 available FAT logs contain no post-boot ALSA mixer snapshot or live GPIO
 readback, so no ALSA state or regulator consumer state is claimed from this
-card capture. The card remains on Pass 17 until the guarded Pass 15 rollback
-is run with local authorization.
+card capture. At the time of evidence collection, the card remained on Pass
+17 pending an authorized update; the later owner-reported installation and
+validation of the retry-only bundle is recorded below.
 
-The separate Parent Center retry UI is retained for independent evaluation.
-The corrected retry-only bundle uses the exact Pass 15 DTB and Pass 15
-hardware configuration; see `PASS17-RETRY-ONLY-CANDIDATE.md`. No audio or
-wireless hardware remedy beyond restoring Pass 15 power sequencing is claimed.
+The separate Parent Center retry UI was packaged using the exact Pass 15 DTB
+and Pass 15 hardware configuration. The owner subsequently reported that this
+retry-only package passed physical validation on Green: audio, Wi-Fi, and
+existing functionality work again. See `PASS17-RETRY-ONLY-CANDIDATE.md` for
+the stable milestone and package checksum. This does not establish that the
+USB disconnect during display handoff is resolved. No GPIO3 line 19 hardware
+remedy is claimed; the failed experiment and its diagnostics remain preserved.
