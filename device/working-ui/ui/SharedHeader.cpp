@@ -310,19 +310,17 @@ void drawSharedHeader(UI& ui, KiddosUI::HeaderContext context) {
         ui.headerClockPeriodValue = clock.period;
     }
 
-    const std::string wifiValue = KiddosServices::wifiPowerDisplayLabel(
-        ui.wifi.pagePhase, ui.wifi.powerKnown, ui.wifi.powered);
+    const std::string wifiValue = ui.wifi.session.compact(
+        KiddosServices::WifiSessionModel::Clock::now());
     if (wifiValue != ui.headerWifiStateValue) {
         destroyText(ui.headerWifiStateText);
-        const SDL_Color color = ui.wifi.pagePhase ==
-                KiddosServices::WifiPagePhase::Failed ||
-                (ui.wifi.pagePhase == KiddosServices::WifiPagePhase::Ready &&
-                 !ui.wifi.powerKnown)
+        const SDL_Color color = ui.wifi.session.services ==
+                KiddosServices::WifiPagePhase::Failed
             ? ui.palette.error :
-        ui.wifi.pagePhase == KiddosServices::WifiPagePhase::Ready &&
-                ui.wifi.powerKnown && ui.wifi.powered
+        ui.wifi.session.connection ==
+                KiddosServices::WifiConnectionPhase::Connected
             ? ui.palette.success : ui.palette.muted;
-        ui.headerWifiStateText = makeText(ui.renderer, ui.labelFont,
+        ui.headerWifiStateText = makeText(ui.renderer, ui.footerFont,
             wifiValue.c_str(), color);
         ui.headerWifiStateValue = wifiValue;
     }

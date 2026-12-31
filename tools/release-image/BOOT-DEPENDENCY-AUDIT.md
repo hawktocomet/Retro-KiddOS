@@ -49,12 +49,13 @@ condition is present.
 ## Ordering checks
 
 `storage-roms.mount` has `Requires=storage.mount` and `After=storage.mount`,
-with no `After=local-fs.target`. `kiddos-runtime-integrity.service` uses
-`RequiresMountsFor=/storage/roms`, is wanted by `sysinit.target`, and remains
-before `basic.target`. KiddOS hardware remains after local filesystems,
-udev trigger and runtime integrity. Home remains after local filesystems and
-hardware. The swap regression test reproduces the historical early-swap
-cycle and rejects reintroduction. The image builder runs
+with no `After=local-fs.target`. `kiddos-runtime-integrity.service` now uses
+`RequiresMountsFor=/storage`, is wanted by `sysinit.target`, and remains
+before `basic.target`; its SYSTEM-only verifier does not wait for GAMES.
+KiddOS hardware remains after local filesystems, udev trigger and runtime
+integrity. Home remains after local filesystems and hardware. The swap
+regression test reproduces the historical early-swap cycle and rejects
+reintroduction. The image builder runs
 `systemd-analyze verify` against the assembled SYSTEM and rejects cycle,
 missing-unit and startup-inventory errors.
 

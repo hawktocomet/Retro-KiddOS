@@ -30,8 +30,13 @@ constexpr int hintIconSize = 30;
 constexpr int moveRowY = 14;
 constexpr int selectRowY = 50;
 constexpr int hintTextX = 508;
-constexpr int wifiIconX = 603;
+// The compact status label is centered near the right edge. Keep the Wi-Fi
+// glyph left of its widest label so "Connected" and retry states cannot
+// collide with the icon.
+constexpr int wifiIconX = 584;
 constexpr int wifiIconY = 16;
+constexpr int wifiIconWidth = 23;
+constexpr int statusTextMaximumWidth = 100;
 constexpr int batteryIconX = 603;
 constexpr int batteryIconY = 53;
 constexpr int statusTextCenterX = 668;

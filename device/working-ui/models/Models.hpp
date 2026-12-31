@@ -58,4 +58,5 @@ struct WifiNetwork {
     std::string security;
     std::string state;
     bool saved = false;
+    bool autoConnect = false;
 };

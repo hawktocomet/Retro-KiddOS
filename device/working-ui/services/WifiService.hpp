@@ -6,6 +6,7 @@
 #include "../models/Models.hpp"
 
 #include <chrono>
+#include <cstdint>
 #include <sys/types.h>
 #include <string>
 #include <vector>
@@ -47,6 +48,52 @@ struct WifiConnection {
     pid_t pid = -1;
     int outputFd = -1;
     std::string outputText;
+    std::string progress;
+    std::chrono::steady_clock::time_point deadline{};
+    std::chrono::steady_clock::time_point cancelDeadline{};
+    bool cancelRequested = false;
+    bool killSent = false;
+    bool timedOut = false;
+};
+
+enum class WifiTaskKind { None, List, Scan, Forget, Disconnect };
+enum class WifiTaskResult { Idle, Running, Succeeded, Failed, TimedOut, Cancelled };
+
+struct WifiTask {
+    pid_t pid = -1;
+    int outputFd = -1;
+    std::string outputText;
+    std::chrono::steady_clock::time_point deadline{};
+    WifiTaskKind kind = WifiTaskKind::None;
+    bool cancelRequested = false;
+    bool killSent = false;
+    bool timedOut = false;
+};
+
+struct WifiObservation {
+    bool technologyFound = false;
+    bool powerKnown = false;
+    bool powered = false;
+    bool scanning = false;
+    std::string connectionState;
+    std::string networkName;
+    std::string servicePath;
+    std::string ipv4;
+    std::string supplicantState;
+    int strength = -1;
+    bool saved = false;
+    bool autoConnect = false;
+};
+
+enum class WifiMonitorResult { Idle, Running, Ready, Updated, Failed, Exited };
+
+struct WifiMonitor {
+    pid_t pid = -1;
+    int outputFd = -1;
+    std::string pendingText;
+    std::chrono::steady_clock::time_point deadline{};
+    bool ready = false;
+    bool failed = false;
 };
 
 // Long-running service and radio operations are polled from the SDL loop so
@@ -72,6 +119,9 @@ enum class WifiConnectionResult {
     Running,
     Connected,
     NeedsPassword,
+    IncorrectPassword,
+    TimedOut,
+    Cancelled,
     Failed
 };
 
@@ -94,6 +144,18 @@ bool forgetWifiNetwork(const std::string& helperPath,
                        const std::string& servicePath);
 
 WifiScanResult loadWifiNetworks(const std::string& helperPath, bool scan);
+bool startWifiNetworkTask(WifiTask& task, const std::string& helperPath,
+                          WifiTaskKind kind, const std::string& servicePath = {},
+                          std::chrono::milliseconds timeout =
+                              std::chrono::seconds(45));
+WifiTaskResult pollWifiNetworkTask(WifiTask& task,
+                                   std::vector<WifiNetwork>& networks);
+void cancelWifiNetworkTask(WifiTask& task);
+
+bool startWifiMonitor(WifiMonitor& monitor, const std::string& helperPath);
+WifiMonitorResult pollWifiMonitor(WifiMonitor& monitor,
+                                  WifiObservation& observation);
+void cancelWifiMonitor(WifiMonitor& monitor);
 
 bool startWifiConnection(WifiConnection& connection,
                          const std::string& helperPath,

@@ -49,7 +49,19 @@ require(marker > frame,
 require(all(f'logUIStartupTiming(logStartupPhases, "{phase}")' in ui
             for phase in ("ui-open-start", "ui-sdl-libraries-ready",
                           "ui-renderer-ready", "ui-home-controls-ready",
-                          "ui-parent-icons-ready", "ui-fonts-ready",
+                          "ui-fonts-ready",
                           "ui-text-and-theme-ready")),
         "initial SDL and asset setup phases are separately timestamped")
+
+open_ui = ui.split("bool openUI(", 1)[1].split("bool ensureParentCenterIcons(", 1)[0]
+parent_loader = ui.split("bool ensureParentCenterIcons(", 1)[1].split("\n}\n", 1)[0]
+parent_icon_load = re.compile(
+    r"IMG_LoadTexture\(\s*ui\.renderer,\s*paths\[index\](?:\.c_str\(\))?\s*\)"
+)
+require(not parent_icon_load.search(open_ui) and
+        parent_icon_load.search(parent_loader),
+        "Parent Center icons are loaded on demand after Home startup")
+require('logUIStartupTiming(true, "ui-parent-icons-ready")' in parent_loader and
+        app.index("ensureParentCenterIcons(ui)") < app.index("drawParentCenter(ui"),
+        "Parent Center icons are ready before its first rendered frame")
 PY

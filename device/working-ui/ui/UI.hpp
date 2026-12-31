@@ -132,12 +132,15 @@ void drawSimplePanel(UI& ui);
 
 bool openUI(UI& ui, bool initializeLibraryArtwork = true,
             bool logStartupPhases = false);
+bool ensureParentCenterIcons(UI& ui);
 void closeUI(UI& ui);
 
 void updateWifiStatus(UI& ui);
 bool loadWifiNetworks(UI& ui, bool scan);
 void startWifiConnection(UI& ui, const WifiNetwork& network,
-                         const std::string& password);
+                         const std::string& password,
+                         KiddosServices::WifiConnectionSource source =
+                             KiddosServices::WifiConnectionSource::Manual);
 void pollWifiConnection(UI& ui);
 void cancelWifiConnection(UI& ui);
 void openWifiSettings(UI& ui);

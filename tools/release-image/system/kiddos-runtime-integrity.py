@@ -34,6 +34,10 @@ UPDATE_MANIFEST = Path(os.environ.get(
 DIAGNOSTICS = Path(os.environ.get(
     "KIDDOS_BOOT_DIAGNOSTICS", "/usr/libexec/kiddos-boot-diagnostics"
 ))
+SYSTEM_ROOT = Path(os.environ.get("KIDDOS_RUNTIME_SYSTEM_ROOT", "/"))
+RUNTIME_ENV_FILE = Path(os.environ.get(
+    "KIDDOS_RUNTIME_ENV_FILE", "/run/kiddos-runtime-overrides.env"
+))
 
 UPDATE_GENERATION_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 RUNTIME_UPDATE_PROTOCOL = "authorized-runtime-updates-v1"
@@ -169,7 +173,7 @@ def read_update_manifest(manifest_path: Path) -> tuple[str, list[dict]]:
         raise ValueError("authorized update has no files")
 
     factory_document = json.loads(MANIFEST.read_text(encoding="utf-8"))
-    if factory_document.get("version") != 1 or not isinstance(
+    if factory_document.get("version") not in (1, 2) or not isinstance(
         factory_document.get("files"), list
     ):
         raise ValueError("factory runtime inventory unavailable for update policy")
@@ -406,6 +410,15 @@ def stamp_matches(stamp_path: Path, expected_stamp: str,
 
 
 def verify_runtime() -> int:
+    try:
+        first_document = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        event(f"runtime-integrity result=failed error={type(error).__name__}")
+        print(f"runtime integrity failed: {error}", file=sys.stderr)
+        return 1
+    if isinstance(first_document, dict) and first_document.get("version") == 2:
+        return verify_system_runtime(first_document)
+
     total_started = time.perf_counter_ns()
     phase_started = total_started
     try:
@@ -512,6 +525,114 @@ def verify_runtime() -> int:
         )
         return 0
     except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+        event(f"runtime-integrity result=failed error={type(error).__name__}")
+        print(f"runtime integrity failed: {error}", file=sys.stderr)
+        return 1
+
+
+def system_record(raw_entry: object) -> dict:
+    entry = valid_record(raw_entry)
+    system_path = raw_entry.get("system_path") if isinstance(raw_entry, dict) else None
+    if not isinstance(system_path, str):
+        raise ValueError("SYSTEM runtime inventory entry has no system path")
+    safe_relative(system_path)
+    entry["system_path"] = system_path
+    return entry
+
+
+def matches_system(path: Path, entry: dict) -> bool:
+    try:
+        info = path.lstat()
+        return (
+            stat.S_ISREG(info.st_mode)
+            and not path.is_symlink()
+            and info.st_size == entry["size"]
+            and stat.S_IMODE(info.st_mode) == entry["mode"]
+            and sha256(path) == entry["sha256"]
+        )
+    except (OSError, KeyError, TypeError):
+        return False
+
+
+def write_runtime_environment(generation: str, updates: list[dict]) -> None:
+    ui_override = next((entry for entry in updates
+                        if entry["path"] == ".kiddos/kiddos-ui"), None)
+    asset_override = any(entry["path"].startswith(".kiddos-ui-assets/")
+                         for entry in updates)
+    values = []
+    if generation and ui_override:
+        values.append(
+            "KIDDOS_UI_EXECUTABLE_OVERRIDE="
+            f"{UPDATE_ROOT / generation / '.kiddos/kiddos-ui'}"
+        )
+    if generation and asset_override:
+        values.append(
+            "KIDDOS_UI_ASSET_OVERRIDE_DIR="
+            f"{UPDATE_ROOT / generation / '.kiddos-ui-assets'}"
+        )
+    if not values:
+        try:
+            RUNTIME_ENV_FILE.unlink()
+        except FileNotFoundError:
+            pass
+        return
+
+    RUNTIME_ENV_FILE.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{RUNTIME_ENV_FILE.name}.", dir=RUNTIME_ENV_FILE.parent
+    )
+    temporary = Path(temporary_name)
+    try:
+        with os.fdopen(descriptor, "w", encoding="ascii") as output:
+            output.write("\n".join(values) + "\n")
+            output.flush()
+            os.fsync(output.fileno())
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, RUNTIME_ENV_FILE)
+        fsync_directory(RUNTIME_ENV_FILE.parent)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def verify_system_runtime(document: dict) -> int:
+    """Verify immutable SYSTEM files and only explicitly authorized GAMES overrides."""
+    started = time.perf_counter_ns()
+    try:
+        raw_entries = document.get("files")
+        if not isinstance(raw_entries, list) or not raw_entries:
+            raise ValueError("unsupported or empty SYSTEM runtime inventory")
+        entries = [system_record(item) for item in raw_entries]
+        logical_paths = [entry["path"] for entry in entries]
+        system_paths = [entry["system_path"] for entry in entries]
+        if len(set(logical_paths)) != len(logical_paths) or len(set(system_paths)) != len(system_paths):
+            raise ValueError("duplicate SYSTEM runtime inventory path")
+
+        for entry in entries:
+            relative = safe_relative(entry["system_path"])
+            target = no_symlink_path(SYSTEM_ROOT, relative)
+            if not matches_system(target, entry):
+                raise ValueError(
+                    f"SYSTEM runtime dependency failed integrity validation: {entry['system_path']}"
+                )
+
+        generation, update_entries = load_authorized_updates()
+        write_runtime_environment(generation, update_entries)
+        elapsed = (time.perf_counter_ns() - started) // 1_000_000
+        event(
+            f"runtime-integrity result=system-verified files={len(entries)} "
+            f"authorized-updates={len(update_entries)}"
+        )
+        print(
+            f"verified {len(entries)} immutable SYSTEM runtime files; "
+            f"authorized updates {len(update_entries)}"
+        )
+        print(f"runtime-integrity profile_ms total={elapsed}")
+        return 0
+    except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+        try:
+            RUNTIME_ENV_FILE.unlink()
+        except OSError:
+            pass
         event(f"runtime-integrity result=failed error={type(error).__name__}")
         print(f"runtime integrity failed: {error}", file=sys.stderr)
         return 1

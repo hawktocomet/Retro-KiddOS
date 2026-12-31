@@ -53,5 +53,10 @@ int main(int argc, char** argv) {
                   "Home header must remain above the existing tile grid");
     static_assert(clockCenterX == 360,
                   "Home clock remains horizontally centered");
+    static_assert(wifiIconX + 23 + 8 <=
+                      statusTextCenterX - statusTextMaximumWidth / 2,
+                  "Wi-Fi status label must clear its icon");
+    static_assert(statusTextCenterX + statusTextMaximumWidth / 2 <= width,
+                  "Wi-Fi status label must remain inside the screen");
     return 0;
 }

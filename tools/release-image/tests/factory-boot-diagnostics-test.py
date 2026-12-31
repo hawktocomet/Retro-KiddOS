@@ -147,9 +147,9 @@ def test_units() -> None:
     require("OnBootSec=60s" in timer and "OnUnitActiveSec=60s" in timer and
             "WantedBy=sysinit.target" in timer,
             "deferred systemd monitoring is not independent of KiddOS Home")
-    require("ExecStart=/storage/roms/.kiddos/kiddos-ui" in home and
+    require("ExecStart=/usr/libexec/kiddos-ui-launch" in home and
             "kiddos-boot-diagnostics" not in home,
-            "diagnostic code can gate or replace the KiddOS executable")
+            "diagnostic code can gate or replace the SYSTEM KiddOS frontend")
     require("kiddos-boot-diagnostics.timer" not in target,
             "diagnostics depend on KiddOS target completion")
     require("After=var.mount local-fs.target storage.mount" in journal and

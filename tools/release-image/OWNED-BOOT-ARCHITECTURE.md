@@ -3,7 +3,8 @@
 KiddOS is a dedicated gaming and media appliance built on the pinned vendor
 platform. The image builder keeps the accepted U-Boot, kernel, initramfs,
 device tree, system libraries, emulator and media binaries. Pass 8 changes
-systemd configuration and the KiddOS UI service request path; it does not
+systemd configuration and the KiddOS UI service request path; Pass 10 also
+consolidates the mandatory KiddOS runtime into read-only SYSTEM. It does not
 replace the kernel or bootloader.
 
 ## Startup sequence
@@ -13,9 +14,9 @@ Retained U-Boot and native KiddOS boot logo
   → retained kernel, initramfs and accepted DTB with loglevel=4 / nosplash
   → STORAGE mount
   → GAMES mount after STORAGE, as part of local-fs.target
-  → runtime integrity starts with STORAGE and GAMES ready, parallel to other local mounts
+  → runtime integrity starts when STORAGE is ready and validates direct SYSTEM runtime files
   → udev completes, then KiddOS hardware service applies hardware policy
-  → KiddOS UI starts after the verified runtime, hardware and mount gates
+  → KiddOS UI and hardware start from SYSTEM after runtime, udev and mount gates
   → catalog batch and SDL setup overlap before a real interactive Home frame
 ```
 
@@ -26,14 +27,14 @@ partition layout. `storage.mount` uses the established STORAGE UUID.
 waits for `local-fs.target` before mounting. Both mounts remain members of
 `local-fs.target`.
 
-Runtime integrity is mandatory. `RequiresMountsFor=/storage/roms` supplies
-the exact persistent mount dependencies; the service is wanted by
-`sysinit.target` and remains `Before=basic.target`. This lets verification
-run as soon as its own data is mounted while independent local filesystem
-work continues. Hardware still requires completed udev triggers and runtime
-integrity. Home still requires the hardware service and GAMES mount. The
-existing deferred swap dependency remains after Home; the Pass 3 regression
-test continues to reject an edge back to early `swap.target`.
+Runtime integrity is mandatory. `RequiresMountsFor=/storage` supplies its
+only persistent-data dependency; the service is wanted by `sysinit.target`
+and remains `Before=basic.target`. It validates the UI, hardware service,
+Wi-Fi helper, core fallback and immutable UI assets directly in SYSTEM.
+Hardware still requires completed udev triggers and runtime integrity. Home
+still requires hardware and the GAMES mount for user catalogs. The existing
+deferred swap dependency remains after Home; the Pass 3 regression test
+continues to reject an edge back to early `swap.target`.
 
 Startup catalog setup discovers Games, Movies, Music and TV Shows in one
 shared pass. Parent Center and Home use the resolved catalog snapshot while
@@ -81,13 +82,39 @@ branding. It does not change splash durations or display ownership.
 - **STORAGE:** persistent saves, settings, ConnMan profiles, machine
   identity, Wi-Fi preference, logs, recovery records and the GAMES mount
   point. Pass 8 does not write or reformat the user's STORAGE volume.
-- **GAMES:** media, games, runtime executables and generated UI assets.
-  Runtime repair copies only checksum-verified factory files or authorized
-  update generations from immutable SYSTEM.
+- **GAMES:** ROMs, movies, TV shows, music, audiobooks, user artwork and media
+  metadata. The empty `.kiddos` directory remains only as the legacy card
+  marker used by Media Manager. Factory executables and system UI artwork no
+  longer live on this writable partition.
 
-The runtime inventory keeps same-size tampering detection, safe path checks,
-atomic repairs, authorized updates and rollback. Pass 8 changes only when
-verification starts; it does not reduce the verification set or trust model.
+The version 2 runtime inventory verifies the direct SYSTEM runtime files by
+SHA-256, size, mode and canonical path before execution. Full hashing remains
+enabled; same-size corruption is detected. Authorized UI and asset update
+generations still use a private STORAGE manifest and checksum-verified GAMES
+payloads. The integrity service writes a root-owned EnvironmentFile, and the
+SYSTEM launcher uses an override only after that validation; invalid or
+missing overrides fall back to the SYSTEM UI. No normal-boot runtime copy or
+repair is written to GAMES.
+
+Pass 10 update bundles use format v3 and contain the accepted SYSTEM and boot
+payloads without a duplicate `runtime/` UI payload. The bundle records exact
+Pass 8 and Pass 9 legacy hashes. The guarded installer backs up and removes
+only files whose current path, size, mode and SHA-256 match that allowlist;
+modified or unknown files remain, and service paths cannot execute them. The
+older v2 bundle format remains installable and can restore its GAMES runtime
+files for rollback. STORAGE and media are never moved or rewritten.
+
+SquashFS read-only mounting is not a cryptographic trust root. The installer
+checks bundle payloads and SYSTEM readback against SHA-256, while the runtime
+inventory detects runtime file corruption. Bundles are checksummed but not
+signed. If a SYSTEM runtime file fails on-device validation, Home remains
+gated and persistent diagnostics record the failure; reapply the verified
+update or the retained Pass 8 bundle from a host. Authorized UI overrides
+that fail validation fall back automatically to the SYSTEM frontend.
+Persistent diagnostics and bounded journal snapshots remain enabled. The
+expensive journal, mount, unit and hardware snapshot begins at 60 seconds,
+outside the Home critical path. The explicit network recovery marker remains
+available when SSH cannot be reached.
 Persistent diagnostics and bounded journal snapshots remain enabled. The
 expensive journal, mount, unit and hardware snapshot begins at 60 seconds,
 outside the Home critical path. The explicit network recovery marker remains

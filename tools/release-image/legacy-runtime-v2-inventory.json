@@ -1,0 +1,251 @@
+{
+  "description": "Exact factory runtime files from validated Pass 8 and Pass 9 package inputs plus the Pass 8 themed overlay test build. Only matching files may be removed during SYSTEM migration.",
+  "files": [
+    {
+      "mode": 420,
+      "path": ".kiddos-ui-assets/LICENSE",
+      "release": "pass8-stable-55131e5",
+      "sha256": "b740a1d46122672da62833e97f7e7c8a13fa85cbc7445b584b297cc00dde93db",
+      "size": 1073
+    },
+    {
+      "mode": 420,
+      "path": ".kiddos-ui-assets/LICENSE",
+      "release": "pass9-candidate-green",
+      "sha256": "b740a1d46122672da62833e97f7e7c8a13fa85cbc7445b584b297cc00dde93db",
+      "size": 1073
+    },
+    {
+      "mode": 420,
+      "path": ".kiddos-ui-assets/arrows-move.png",
+      "release": "pass8-stable-55131e5",
+      "sha256": "0ca653176e13abe813f67fb0a52183eee04fb068ac040b5fc0047f19e31e5fcf",
+      "size": 770
+    },
+    {
+      "mode": 420,
+      "path": ".kiddos-ui-assets/arrows-move.png",
+      "release": "pass9-candidate-green",
+      "sha256": "0ca653176e13abe813f67fb0a52183eee04fb068ac040b5fc0047f19e31e5fcf",
+      "size": 770
+    },
+    {
+      "mode": 420,
+      "path": ".kiddos-ui-assets/circle-letter-a.png",
+      "release": "pass8-stable-55131e5",
+      "sha256": "2da2dd0fbff02b10129f42d5051eeefb2885ceb496c59d8b5849842adc51fd33",
+      "size": 1726
+    },
+    {
+      "mode": 420,
+      "path": ".kiddos-ui-assets/circle-letter-a.png",
+      "release": "pass9-candidate-green",
+      "sha256": "2da2dd0fbff02b10129f42d5051eeefb2885ceb496c59d8b5849842adc51fd33",
+      "size": 1726
+    },
+    {
+      "mode": 420,
+      "path": ".kiddos-ui-assets/games.png",
+      "release": "pass8-stable-55131e5",
+      "sha256": "7445e7609fbce7c89da15940fec12b0c4c27650dc04ab37c7f3ada569377ef60",
+      "size": 2073
+    },
+    {
+      "mode": 420,
+      "path": ".kiddos-ui-assets/games.png",
+      "release": "pass9-candidate-green",
+      "sha256": "7445e7609fbce7c89da15940fec12b0c4c27650dc04ab37c7f3ada569377ef60",
+      "size": 2073
+    },
+    {
+      "mode": 420,
+      "path": ".kiddos-ui-assets/kiddos-home-badge.png",
+      "release": "pass8-stable-55131e5",
+      "sha256": "8592c47c049f7ba593c031e3fe6e55faf3d0071381382c7d7ad8880a7f1ac33e",
+      "size": 119745
+    },
+    {
+      "mode": 420,
+      "path": ".kiddos-ui-assets/kiddos-home-badge.png",
+      "release": "pass9-candidate-green",
+      "sha256": "8592c47c049f7ba593c031e3fe6e55faf3d0071381382c7d7ad8880a7f1ac33e",
+      "size": 119745
+    },
+    {
+      "mode": 420,
+      "path": ".kiddos-ui-assets/lock.png",
+      "release": "pass8-stable-55131e5",
+      "sha256": "1189b517adc6d8c8ea5b34ef043650b4f08dc0f883574f0affcd535cb07b0d21",
+      "size": 4184
+    },
+    {
+      "mode": 420,
+      "path": ".kiddos-ui-assets/lock.png",
+      "release": "pass9-candidate-green",
+      "sha256": "1189b517adc6d8c8ea5b34ef043650b4f08dc0f883574f0affcd535cb07b0d21",
+      "size": 4184
+    },
+    {
+      "mode": 420,
+      "path": ".kiddos-ui-assets/lucide-icons-LICENSE.txt",
+      "release": "pass8-stable-55131e5",
+      "sha256": "f0bdd1a4574499d7203b1f0c92709073ba9aea8d3767e5d0c29daf58e67485d1",
+      "size": 760
+    },
+    {
+      "mode": 420,
+      "path": ".kiddos-ui-assets/lucide-icons-LICENSE.txt",
+      "release": "pass9-candidate-green",
+      "sha256": "f0bdd1a4574499d7203b1f0c92709073ba9aea8d3767e5d0c29daf58e67485d1",
+      "size": 760
+    },
+    {
+      "mode": 420,
+      "path": ".kiddos-ui-assets/movies.png",
+      "release": "pass8-stable-55131e5",
+      "sha256": "0a0ae04351e9b4365347a06c4462db2a2ecb000ffc921031b35238e41d64049e",
+      "size": 1419
+    },
+    {
+      "mode": 420,
+      "path": ".kiddos-ui-assets/movies.png",
+      "release": "pass9-candidate-green",
+      "sha256": "0a0ae04351e9b4365347a06c4462db2a2ecb000ffc921031b35238e41d64049e",
+      "size": 1419
+    },
+    {
+      "mode": 420,
+      "path": ".kiddos-ui-assets/music.png",
+      "release": "pass8-stable-55131e5",
+      "sha256": "696eef28bcd9ce8d2c2b594f35ea7487aa274b384400a1368a8943d8f9aab1d8",
+      "size": 1133
+    },
+    {
+      "mode": 420,
+      "path": ".kiddos-ui-assets/music.png",
+      "release": "pass9-candidate-green",
+      "sha256": "696eef28bcd9ce8d2c2b594f35ea7487aa274b384400a1368a8943d8f9aab1d8",
+      "size": 1133
+    },
+    {
+      "mode": 420,
+      "path": ".kiddos-ui-assets/platform-icons.png",
+      "release": "pass8-stable-55131e5",
+      "sha256": "4be939bc25fa05ab9783445ac00e499a386ef6146d721f5df84f871e3573fafb",
+      "size": 34382
+    },
+    {
+      "mode": 420,
+      "path": ".kiddos-ui-assets/platform-icons.png",
+      "release": "pass9-candidate-green",
+      "sha256": "4be939bc25fa05ab9783445ac00e499a386ef6146d721f5df84f871e3573fafb",
+      "size": 34382
+    },
+    {
+      "mode": 420,
+      "path": ".kiddos-ui-assets/retro-kiddos-emblem.png",
+      "release": "pass8-stable-55131e5",
+      "sha256": "c9b33bf7c13bae32f70ec21c281fb5914501b27e43c840a731700032dc34ba49",
+      "size": 1408814
+    },
+    {
+      "mode": 420,
+      "path": ".kiddos-ui-assets/retro-kiddos-emblem.png",
+      "release": "pass9-candidate-green",
+      "sha256": "c9b33bf7c13bae32f70ec21c281fb5914501b27e43c840a731700032dc34ba49",
+      "size": 1408814
+    },
+    {
+      "mode": 420,
+      "path": ".kiddos-ui-assets/settings.png",
+      "release": "pass8-stable-55131e5",
+      "sha256": "027517efe137726d310d877138c23fb2e6c1b2cf13ff41128061dd3ee0abdb50",
+      "size": 5738
+    },
+    {
+      "mode": 420,
+      "path": ".kiddos-ui-assets/settings.png",
+      "release": "pass9-candidate-green",
+      "sha256": "027517efe137726d310d877138c23fb2e6c1b2cf13ff41128061dd3ee0abdb50",
+      "size": 5738
+    },
+    {
+      "mode": 420,
+      "path": ".kiddos-ui-assets/tv-shows.png",
+      "release": "pass8-stable-55131e5",
+      "sha256": "bd50ab0400c935016e19bcf770779fa8cf83d3cdd503ac97dc5f8b15744f1e91",
+      "size": 1346
+    },
+    {
+      "mode": 420,
+      "path": ".kiddos-ui-assets/tv-shows.png",
+      "release": "pass9-candidate-green",
+      "sha256": "bd50ab0400c935016e19bcf770779fa8cf83d3cdd503ac97dc5f8b15744f1e91",
+      "size": 1346
+    },
+    {
+      "mode": 420,
+      "path": ".kiddos/cores/gambatte_libretro.so",
+      "release": "pass8-stable-55131e5",
+      "sha256": "e4f709c6cfbdfce7f3d5cef0896828a89a663ab3741fd4fb95af2b44957a27ff",
+      "size": 4360040
+    },
+    {
+      "mode": 420,
+      "path": ".kiddos/cores/gambatte_libretro.so",
+      "release": "pass9-candidate-green",
+      "sha256": "e4f709c6cfbdfce7f3d5cef0896828a89a663ab3741fd4fb95af2b44957a27ff",
+      "size": 4360040
+    },
+    {
+      "mode": 493,
+      "path": ".kiddos/libkiddos-system-overlay.so",
+      "release": "pass8-themed-overlay-test",
+      "sha256": "22f9c9b18ccb91876e1d0148f1babf0be008766d4cdbdcdc09ed61473fedac4f",
+      "size": 72544
+    },
+    {
+      "mode": 493,
+      "path": ".kiddos/kiddos-ui",
+      "release": "pass8-stable-55131e5",
+      "sha256": "efdcbffe61627a15b2b06af6cb0a6f3a0c90b9f7ba5136ebaa23d981197d7398",
+      "size": 1095168
+    },
+    {
+      "mode": 493,
+      "path": ".kiddos/kiddos-ui",
+      "release": "pass9-candidate-green",
+      "sha256": "6edc2dbf808afbc6f30ff317afb061b27b95b05c9ce572e1bc34ee8bb57d3ea9",
+      "size": 1105384
+    },
+    {
+      "mode": 493,
+      "path": ".kiddos/retropixel-server",
+      "release": "pass8-stable-55131e5",
+      "sha256": "16b2024033fd49fc8732922b5762914b8d43fcde914f563eb397b8431fd01587",
+      "size": 147208
+    },
+    {
+      "mode": 493,
+      "path": ".kiddos/retropixel-server",
+      "release": "pass9-candidate-green",
+      "sha256": "16b2024033fd49fc8732922b5762914b8d43fcde914f563eb397b8431fd01587",
+      "size": 147208
+    },
+    {
+      "mode": 493,
+      "path": ".kiddos/wifi_helper.py",
+      "release": "pass8-stable-55131e5",
+      "sha256": "445999df314313e235db4ea2067096c3203ad3784224794c17f067bebf4b1001",
+      "size": 37358
+    },
+    {
+      "mode": 493,
+      "path": ".kiddos/wifi_helper.py",
+      "release": "pass9-candidate-green",
+      "sha256": "445999df314313e235db4ea2067096c3203ad3784224794c17f067bebf4b1001",
+      "size": 37358
+    }
+  ],
+  "version": 1
+}

@@ -1,0 +1,4 @@
+#!/usr/bin/env python3
+from kiddos_update import main
+
+raise SystemExit(main())

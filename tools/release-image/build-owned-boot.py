@@ -42,11 +42,12 @@ UI = Path(os.environ.get(
     str(INPUTS / "kiddos-ui-stabilization-2026-12-09"),
 ))
 HARDWARE = Path(os.environ.get("KIDDOS_ACCEPTED_HARDWARE", str(INPUTS / "retropixel-server")))
-TEST_GAME_OVERLAY = os.environ.get("KIDDOS_TEST_GAME_OVERLAY") == "1"
-TEST_GAME_OVERLAY_LIB = Path(os.environ.get("KIDDOS_TEST_GAME_OVERLAY_LIBRARY", ""))
-TEST_GAME_OVERLAY_HASH = os.environ.get("KIDDOS_TEST_GAME_OVERLAY_SHA256", "")
 WORKSPACE = Path(os.environ.get(
     "KIDDOS_BUILD_WORKSPACE", str(ROOT.parent / "Build-Workspace")
+))
+GAME_OVERLAY = Path(os.environ.get(
+    "KIDDOS_ACCEPTED_GAME_OVERLAY",
+    str(WORKSPACE / "build/arm64/libkiddos-system-overlay.so"),
 ))
 SCRATCH_ROOT = Path(os.environ.get(
     "KIDDOS_IMAGE_SCRATCH_ROOT", str(WORKSPACE / ".kiddos-image-scratch")
@@ -110,6 +111,10 @@ EXPECTED = {
     "dtb": os.environ.get("KIDDOS_EXPECTED_DTB_SHA256", "5f4036f72c614ecd93fe2b580c4a4143e244be9c3999b814d1f350878cd8d34c"),
     "ui": os.environ.get("KIDDOS_EXPECTED_UI_SHA256", "6ad86f3cc308569f6447a3f255d7a9bbe2ce03393617d689753aa29d76e5fcf0"),
     "hardware": os.environ.get("KIDDOS_EXPECTED_HARDWARE_SHA256", "16b2024033fd49fc8732922b5762914b8d43fcde914f563eb397b8431fd01587"),
+    "game_overlay": os.environ.get(
+        "KIDDOS_EXPECTED_GAME_OVERLAY_SHA256",
+        "22f9c9b18ccb91876e1d0148f1babf0be008766d4cdbdcdc09ed61473fedac4f",
+    ),
 }
 EXPECTED_DEVICE_TREE = "0efe60aa0d500f83d054e6b7b8ed9f6c67bc9b42"
 DEVELOPMENT_BASE_COMMIT = "cf37f1fe677f29fc2059c71fa86f5de0d56b2088"
@@ -233,18 +238,13 @@ def validate_inputs(*, development_intermediate: bool = False) -> None:
     else:
         require_hash(UI, "ui")
     require_hash(HARDWARE, "hardware")
+    require_hash(GAME_OVERLAY, "game_overlay")
+    overlay_header = run(["readelf", "-h", GAME_OVERLAY], capture=True)
+    if "AArch64" not in overlay_header or "DYN" not in overlay_header:
+        raise ValueError("game-control overlay must be an ARM64 shared object")
     device_tree = run(
         ["git", "-C", ROOT, "rev-parse", "HEAD:device"], capture=True
     ).strip()
-    if TEST_GAME_OVERLAY:
-        if not development_intermediate:
-            raise ValueError("game overlay test is permitted only in a development image")
-        if (not TEST_GAME_OVERLAY_LIB.is_file() or
-                sha256(TEST_GAME_OVERLAY_LIB) != TEST_GAME_OVERLAY_HASH):
-            raise ValueError("test game overlay library missing or hash mismatch")
-        header = run(["readelf", "-h", TEST_GAME_OVERLAY_LIB], capture=True)
-        if "AArch64" not in header or "DYN" not in header:
-            raise ValueError("test game overlay must be an ARM64 shared object")
     if not development_intermediate and device_tree != EXPECTED_DEVICE_TREE:
         raise ValueError("release application source tree differs from its pinned baseline")
     if not development_intermediate:
@@ -525,7 +525,6 @@ def create_games_tree(rootfs: Path, storage: Path, games: Path,
                       branding: Path) -> None:
     roms = games
     runtime = roms / ".kiddos"
-    assets = roms / ".kiddos-ui-assets"
     for name in (
         "gb", "gbc", "gba", "arcade", "snes", "genesis", "megadrive",
         "nes", "ngp", "ngpc", "movies", "music", "tvshows",
@@ -536,20 +535,13 @@ def create_games_tree(rootfs: Path, storage: Path, games: Path,
         parents=True, exist_ok=True
     )
     (storage / "roms").mkdir(parents=True, exist_ok=True)
-    (runtime / "cores").mkdir(parents=True, exist_ok=True)
-    assets.mkdir(parents=True, exist_ok=True)
-    for name in ("kiddos-ui", "retropixel-server"):
-        source = UI if name == "kiddos-ui" else HARDWARE
-        install(source, runtime / name, 0o755)
-    if TEST_GAME_OVERLAY:
-        install(TEST_GAME_OVERLAY_LIB, runtime / "libkiddos-system-overlay.so", 0o755)
-        marker = runtime / "experimental-game-system-overlay"
-        marker.write_text("experimental-themed-game-overlay\n", encoding="ascii")
-        marker.chmod(0o644)
-    install(ROOT / "device/working-ui/wifi_helper.py", runtime / "wifi_helper.py", 0o755)
-    install(rootfs / "usr/lib/libretro/gambatte_libretro.so",
-            runtime / "cores/gambatte_libretro.so", 0o644)
-
+    runtime.mkdir(parents=True, exist_ok=True)  # Legacy card marker; no runtime payloads.
+    install(UI, rootfs / "usr/bin/kiddos-ui", 0o755)
+    install(HARDWARE, rootfs / "usr/libexec/kiddos/retropixel-server", 0o755)
+    install(ROOT / "device/working-ui/wifi_helper.py",
+            rootfs / "usr/libexec/kiddos/wifi-helper", 0o755)
+    install(GAME_OVERLAY,
+            rootfs / "usr/lib/kiddos/libkiddos-system-overlay.so", 0o755)
     asset_root = ROOT / "device/working-ui/assets"
     asset_files = (
         asset_root / "cc0-icons/games.png",
@@ -566,11 +558,12 @@ def create_games_tree(rootfs: Path, storage: Path, games: Path,
         asset_root / "tabler-icons/LICENSE",
         asset_root / "lucide-icons/LICENSE",
     )
+    system_assets = rootfs / "usr/share/kiddos/ui-assets"
     for source in asset_files:
         name = source.name
         if source.parent.name == "lucide-icons":
             name = "lucide-icons-LICENSE.txt"
-        install(source, assets / name, 0o644)
+        install(source, system_assets / name, 0o644)
     install(branding / "kiddos-boot-logo-720.png",
             rootfs / "usr/share/kiddos-release/branding/kiddos-boot-logo-720.png", 0o644)
     install(branding / "kiddos-boot-logo-640x480.png",
@@ -637,8 +630,6 @@ def create_games_tree(rootfs: Path, storage: Path, games: Path,
     (storage / ".kiddos-diagnostics").mkdir(mode=0o700, parents=True, exist_ok=True)
     (storage / ".tmp").mkdir(parents=True, exist_ok=True)
     (storage / "cores").mkdir(parents=True, exist_ok=True)
-    install(rootfs / "usr/lib/libretro/gambatte_libretro.so",
-            storage / "cores/gambatte_libretro.so", 0o644)
     for name in ("joypads", "assets", "overlays", "shaders", "database"):
         (storage / name).mkdir(parents=True, exist_ok=True)
     for name in ("cores", "joypads", "assets", "overlays", "shaders", "database"):
@@ -688,38 +679,46 @@ def create_wireless_state(storage: Path, module: Path) -> None:
     state.chmod(0o700)
 
 
-def runtime_manifest(games: Path, fallback: Path) -> dict:
-    managed_roots = (games / ".kiddos", games / ".kiddos-ui-assets")
+def runtime_manifest(rootfs: Path) -> dict:
+    """Describe the single authoritative runtime copy installed in SYSTEM."""
+    specs = [
+        (".kiddos/kiddos-ui", "usr/bin/kiddos-ui"),
+        (".kiddos/kiddos-ui-launch", "usr/libexec/kiddos-ui-launch"),
+        (".kiddos/retropixel-server", "usr/libexec/kiddos/retropixel-server"),
+        (".kiddos/wifi_helper.py", "usr/libexec/kiddos/wifi-helper"),
+        (".kiddos/libkiddos-system-overlay.so",
+         "usr/lib/kiddos/libkiddos-system-overlay.so"),
+        (".kiddos/cores/gambatte_libretro.so",
+         "usr/lib/libretro/gambatte_libretro.so"),
+    ]
+    for name in (
+        "LICENSE", "arrows-move.png", "circle-letter-a.png", "games.png",
+        "kiddos-home-badge.png", "lock.png", "lucide-icons-LICENSE.txt",
+        "movies.png", "music.png", "platform-icons.png",
+        "retro-kiddos-emblem.png", "settings.png", "tv-shows.png",
+    ):
+        specs.append((f".kiddos-ui-assets/{name}", f"usr/share/kiddos/ui-assets/{name}"))
+
     entries = []
-    for root in managed_roots:
-        if not root.is_dir():
-            continue
-        for source in sorted(root.rglob("*")):
-            if source.is_dir():
-                continue
-            if source.is_symlink() or not source.is_file():
-                raise ValueError(f"runtime inventory contains a non-regular file: {source}")
-            relative = source.relative_to(games).as_posix()
-            entries.append({
-                "path": relative,
-                "sha256": sha256(source),
-                "size": source.stat().st_size,
-                "mode": stat.S_IMODE(source.stat().st_mode),
-            })
+    for logical_path, system_path in specs:
+        source = rootfs / system_path
+        if source.is_symlink() or not source.is_file():
+            raise ValueError(f"mandatory SYSTEM runtime file is missing or unsafe: {system_path}")
+        entries.append({
+            "path": logical_path,
+            "system_path": system_path,
+            "sha256": sha256(source),
+            "size": source.stat().st_size,
+            "mode": stat.S_IMODE(source.stat().st_mode),
+        })
     entries.sort(key=lambda entry: entry["path"])
-    if not entries:
-        raise ValueError("mandatory KiddOS runtime inventory is empty")
-    fallback.mkdir(parents=True, exist_ok=True)
-    for root in managed_roots:
-        if root.exists():
-            target = fallback / root.relative_to(games)
-            shutil.copytree(root, target, dirs_exist_ok=True, symlinks=False)
-    document = {"version": 1, "files": entries}
-    (fallback.parent / "runtime-inventory.json").write_text(
-        json.dumps(document, sort_keys=True, separators=(",", ":")) + "\n",
-        encoding="utf-8",
-    )
-    return document
+    if sha256(rootfs / "usr/bin/kiddos-ui") != EXPECTED["ui"]:
+        raise ValueError("SYSTEM UI differs from the sole accepted compiled UI")
+    if sha256(rootfs / "usr/libexec/kiddos/retropixel-server") != EXPECTED["hardware"]:
+        raise ValueError("SYSTEM hardware service differs from the accepted binary")
+    if sha256(rootfs / "usr/lib/kiddos/libkiddos-system-overlay.so") != EXPECTED["game_overlay"]:
+        raise ValueError("SYSTEM game-control overlay differs from the accepted source build")
+    return {"version": 2, "files": entries}
 
 
 def unit_link(rootfs: Path, directory: str, unit: str) -> None:
@@ -852,10 +851,18 @@ def prepare_rootfs(rootfs: Path, storage: Path, games: Path,
             branding_target / "kiddos-boot-logo-720.png", 0o644)
     install(branding / "kiddos-boot-logo-720.bmp",
             branding_target / "kiddos-boot-logo-720.bmp", 0o644)
-    fallback = rootfs / "usr/share/kiddos-release/runtime/roms"
-    inventory = runtime_manifest(games, fallback)
+    runtime_root = rootfs / "usr/share/kiddos-release/runtime"
+    old_runtime_root = runtime_root / "roms"
+    if old_runtime_root.exists():
+        shutil.rmtree(old_runtime_root)
+    inventory = runtime_manifest(rootfs)
+    install(
+        SCRIPT_DIR / "legacy-runtime-v2-inventory.json",
+        runtime_root / "legacy-v2-inventory.json", 0o644,
+    )
     for source_name, destination in (
         ("kiddos-runtime-integrity.py", "usr/libexec/kiddos-runtime-integrity"),
+        ("kiddos-ui-launch", "usr/libexec/kiddos-ui-launch"),
         ("kiddos-boot-diagnostics.py", "usr/libexec/kiddos-boot-diagnostics"),
         ("kiddos_mountinfo.py", "usr/libexec/kiddos_mountinfo.py"),
         ("kiddos-offline-network-recovery.py",
@@ -907,7 +914,7 @@ def prepare_rootfs(rootfs: Path, storage: Path, games: Path,
     hc_text = re.sub(r"AIRCRACK_SRC=\$\{KIDDOS_HEALTH_AIRCRACK_SRC:-[^}]+\}", f"AIRCRACK_SRC=${{KIDDOS_HEALTH_AIRCRACK_SRC:-{AIRCRACK_SRCVERSION}}}", hc_text)
     hc_text = re.sub(r"AIRCRACK_VERSION=\$\{KIDDOS_HEALTH_AIRCRACK_VERSION:-[^}]+\}", f"AIRCRACK_VERSION=${{KIDDOS_HEALTH_AIRCRACK_VERSION:-{AIRCRACK_VERSION}}}", hc_text)
     hc_target.write_text(hc_text, encoding="utf-8")
-    runtime_doc = rootfs / "usr/share/kiddos-release/runtime/runtime-inventory.json"
+    runtime_doc = runtime_root / "runtime-inventory.json"
     runtime_doc.parent.mkdir(parents=True, exist_ok=True)
     runtime_doc.write_text(
         json.dumps(inventory, sort_keys=True, separators=(",", ":")) + "\n",
@@ -1209,38 +1216,28 @@ def validate_units(rootfs: Path) -> None:
         rootfs / "usr/lib/systemd/system" / "shutdown.target",
         rootfs / "usr/lib/systemd/system" / "systemd-journal-flush.service",
     ])
-    probe_root = rootfs / "storage/roms/.kiddos"
-    probes = (probe_root / "kiddos-ui", probe_root / "retropixel-server")
-    created_dirs: list[Path] = []
-    if probe_root.is_symlink():
-        raise ValueError("systemd validation path unexpectedly resolves through a symlink")
-    if not probe_root.exists():
-        cursor = probe_root
-        while not cursor.exists():
-            created_dirs.append(cursor)
-            cursor = cursor.parent
-        for directory in reversed(created_dirs):
-            directory.mkdir()
-    if any(path.exists() or path.is_symlink() for path in probes):
-        raise ValueError("temporary systemd validation paths unexpectedly already exist")
-    for probe in probes:
-        probe.write_text("#!/bin/sh\nexit 0\n", encoding="ascii")
-        probe.chmod(0o755)
+    direct_runtime = (
+        rootfs / "usr/libexec/kiddos-ui-launch",
+        rootfs / "usr/bin/kiddos-ui",
+        rootfs / "usr/libexec/kiddos/retropixel-server",
+        rootfs / "usr/libexec/kiddos/wifi-helper",
+    )
+    if any(path.is_symlink() or not path.is_file() or not os.access(path, os.X_OK)
+           for path in direct_runtime):
+        raise ValueError("assembled SYSTEM lacks an executable direct runtime component")
+    home_unit = (rootfs / "usr/lib/systemd/system/kiddos-home.service").read_text()
+    hardware_unit = (rootfs / "usr/lib/systemd/system/kiddos-hardware.service").read_text()
+    if "/usr/libexec/kiddos-ui-launch" not in home_unit or \
+            "/storage/roms/.kiddos/kiddos-ui" in home_unit or \
+            "/usr/libexec/kiddos/retropixel-server --apply" not in hardware_unit or \
+            "/storage/roms/.kiddos/retropixel-server" in hardware_unit:
+        raise ValueError("KiddOS services do not execute their SYSTEM runtime components")
     try:
-        try:
-            output = run(["systemd-analyze", "verify", "--man=no", f"--root={rootfs}", *paths], capture=True)
-            if re.search(r"ordering cycle|deleted to break|transaction order is cyclic", output, re.IGNORECASE):
-                raise ValueError(f"systemd attempted to break a startup ordering cycle:\n{output}")
-        except subprocess.CalledProcessError as exc:
-            raise ValueError(f"systemd-analyze verify failed:\n{exc.stdout}") from exc
-    finally:
-        for probe in probes:
-            probe.unlink(missing_ok=True)
-        for directory in created_dirs:
-            try:
-                directory.rmdir()
-            except OSError:
-                pass
+        output = run(["systemd-analyze", "verify", "--man=no", f"--root={rootfs}", *paths], capture=True)
+        if re.search(r"ordering cycle|deleted to break|transaction order is cyclic", output, re.IGNORECASE):
+            raise ValueError(f"systemd attempted to break a startup ordering cycle:\n{output}")
+    except subprocess.CalledProcessError as exc:
+        raise ValueError(f"systemd-analyze verify failed:\n{exc.stdout}") from exc
 
 
 def prepare_filesystems(rootfs: Path, storage: Path, games: Path,
@@ -1387,16 +1384,14 @@ def populate_games_filesystem(games_raw: Path, games: Path, build: Path) -> None
                 raise ValueError(f"empty catalog default is invalid: {folder}")
         if any((mountpoint / "gamedata/retroarch").iterdir()):
             raise ValueError("GAMES contains personal RetroArch media or settings")
-        for relative in (
-            ".kiddos/kiddos-ui", ".kiddos/retropixel-server",
-            ".kiddos/cores/gambatte_libretro.so", ".kiddos/wifi_helper.py",
-        ):
-            if not (mountpoint / relative).is_file():
-                raise ValueError(f"mandatory GAMES runtime file is missing: {relative}")
-        for relative in (".kiddos/kiddos-ui", ".kiddos/retropixel-server"):
-            executable = mountpoint / relative
-            if not os.access(executable, os.X_OK):
-                raise ValueError(f"GAMES mount does not expose the required executable: {relative}")
+        for relative in (".kiddos/kiddos-ui", ".kiddos/retropixel-server",
+                         ".kiddos/wifi_helper.py", ".kiddos/cores/gambatte_libretro.so",
+                         ".kiddos/libkiddos-system-overlay.so",
+                         ".kiddos-ui-assets"):
+            if (mountpoint / relative).exists():
+                raise ValueError(f"GAMES contains an obsolete factory runtime duplicate: {relative}")
+        if not (mountpoint / ".kiddos").is_dir():
+            raise ValueError("GAMES lost the legacy KiddOS card marker directory")
         options = run(
             ["findmnt", "-rn", "-o", "OPTIONS", "--target", mountpoint], capture=True
         ).strip().split(",")
@@ -1487,12 +1482,14 @@ def verify_games_inventory(games_raw: Path, games_tree: Path, build: Path) -> No
     for name in (
         "gb", "gbc", "gba", "arcade", "snes", "genesis", "megadrive",
         "nes", "ngp", "ngpc", "movies", "music", "tvshows", "gamedata",
-        ".kiddos", ".kiddos-ui-assets",
+        ".kiddos",
     ):
         if f"Path: /{name}" not in output:
             raise ValueError(f"GAMES exFAT inventory lacks the required path: {name}")
-    if "kiddos-ui" not in output or "retropixel-server" not in output:
-        raise ValueError("GAMES exFAT inventory does not contain KiddOS executables")
+    if ("kiddos-ui" in output or "retropixel-server" in output or
+            "libkiddos-system-overlay.so" in output or
+            ".kiddos-ui-assets" in output):
+        raise ValueError("GAMES exFAT still contains duplicated immutable KiddOS runtime files")
     if "KIDDOSFACTORY" in output:
         raise ValueError("temporary exFAT volume label remains in the production GAMES filesystem")
 
@@ -1837,10 +1834,11 @@ def verify_systemd_inventory(rootfs: Path) -> None:
     if not (sysinit_wants / "kiddos-runtime-integrity.service").is_symlink():
         raise ValueError("runtime integrity is not started with sysinit.target")
     integrity_text = (rootfs / "usr/lib/systemd/system/kiddos-runtime-integrity.service").read_text()
-    if "RequiresMountsFor=/storage/roms" not in integrity_text or \
+    if "RequiresMountsFor=/storage" not in integrity_text or \
+            "RequiresMountsFor=/storage/roms" in integrity_text or \
             "Before=basic.target" not in integrity_text or \
             "local-fs.target" in integrity_text:
-        raise ValueError("runtime integrity is not gated only by its required mounts")
+        raise ValueError("runtime integrity is not gated only by STORAGE readiness")
     basic_wants = rootfs / "usr/lib/systemd/system/basic.target.wants"
     if (basic_wants / "kiddos-runtime-integrity.service").exists():
         raise ValueError("runtime integrity still waits for basic.target")
@@ -1951,52 +1949,29 @@ def verify_storage_defaults(storage: Path) -> None:
         raise ValueError("factory Wi-Fi preference is not readable by root")
 
 
-def verify_runtime_inventory(games: Path, inventory: dict[str, object],
-                             fallback: Path | None = None) -> None:
+def verify_runtime_inventory(rootfs: Path, inventory: dict[str, object]) -> None:
+    if inventory.get("version") != 2:
+        raise ValueError("SYSTEM runtime inventory has an unsupported version")
     records = {entry["path"]: entry for entry in inventory["files"]}
+    if len(records) != len(inventory["files"]):
+        raise ValueError("SYSTEM runtime inventory contains duplicate logical paths")
+    for entry in inventory["files"]:
+        system_path = entry.get("system_path")
+        if not isinstance(system_path, str) or system_path.startswith("/") or ".." in Path(system_path).parts:
+            raise ValueError(f"unsafe direct SYSTEM runtime path: {system_path}")
+        path = rootfs / system_path
+        if (path.is_symlink() or not path.is_file() or
+                sha256(path) != entry.get("sha256") or
+                path.stat().st_size != entry.get("size") or
+                stat.S_IMODE(path.stat().st_mode) != entry.get("mode")):
+            raise ValueError(f"SYSTEM runtime inventory does not match {system_path}")
     for relative, expected in ((".kiddos/kiddos-ui", EXPECTED["ui"]),
-                               (".kiddos/retropixel-server", EXPECTED["hardware"])):
-        path = games / relative
-        if relative not in records or sha256(path) != expected:
-            raise ValueError(f"accepted executable hash mismatch: {relative}")
-        record = records[relative]
-        source_mode = stat.S_IMODE(path.stat().st_mode)
-        if (record.get("sha256") != expected or record.get("size") != path.stat().st_size or
-                record.get("mode") != source_mode):
-            raise ValueError(f"runtime inventory does not describe the accepted executable: {relative}")
-    if fallback is not None:
-        inventory_path = fallback.parent / "runtime-inventory.json"
-        try:
-            fallback_inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as error:
-            raise ValueError("SYSTEM runtime inventory is missing or invalid") from error
-        if fallback_inventory != inventory:
-            raise ValueError("SYSTEM and GAMES runtime inventories diverged")
-        for relative, record in records.items():
-            source = games / relative
-            embedded = fallback / relative
-            if (not embedded.is_file() or embedded.is_symlink() or
-                    embedded.stat().st_size != record.get("size") or
-                    stat.S_IMODE(embedded.stat().st_mode) != record.get("mode") or
-                    sha256(embedded) != record.get("sha256") or
-                    sha256(source) != sha256(embedded)):
-                raise ValueError(
-                    f"SYSTEM embedded runtime differs from GAMES inventory: {relative}")
-    if TEST_GAME_OVERLAY:
-        relative = ".kiddos/libkiddos-system-overlay.so"
-        if relative not in records or sha256(games / relative) != TEST_GAME_OVERLAY_HASH:
-            raise ValueError("test game overlay not in verified runtime inventory")
-        marker = ".kiddos/experimental-game-system-overlay"
-        if marker not in records or (games / marker).read_text() != "experimental-themed-game-overlay\n":
-            raise ValueError("test game overlay opt-in not in verified runtime inventory")
-    for relative in (".kiddos-ui-assets/games.png", ".kiddos-ui-assets/music.png",
-                     ".kiddos-ui-assets/movies.png", ".kiddos-ui-assets/tv-shows.png",
-                     ".kiddos-ui-assets/retro-kiddos-emblem.png",
-                     ".kiddos-ui-assets/kiddos-home-badge.png",
-                     ".kiddos-ui-assets/platform-icons.png",
-                     ):
-        if not (games / relative).is_file():
-            raise ValueError(f"mandatory KiddOS UI asset is missing: {relative}")
+                               (".kiddos/retropixel-server", EXPECTED["hardware"]),
+                               (".kiddos/libkiddos-system-overlay.so",
+                                EXPECTED["game_overlay"])):
+        entry = records.get(relative)
+        if not entry or entry["sha256"] != expected:
+            raise ValueError(f"accepted SYSTEM executable hash mismatch: {relative}")
 
 
 def validate_assembled_storage(image: Path, build: Path) -> None:
@@ -2173,16 +2148,25 @@ def validate_assembled_diagnostics(system_root: Path, storage_final: Path) -> li
 
 
 def build_runtime_inventory_test(rootfs: Path, scratch: Path) -> None:
-    source = rootfs / "usr/share/kiddos-release/runtime/roms"
     manifest = rootfs / "usr/share/kiddos-release/runtime/runtime-inventory.json"
-    live = scratch / "runtime-live"
-    shutil.copytree(source, live)
+    document = json.loads(manifest.read_text(encoding="utf-8"))
+    system = scratch / "runtime-system"
+    for entry in document.get("files", []):
+        source = rootfs / entry["system_path"]
+        target = system / entry["system_path"]
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+        target.chmod(entry["mode"])
     env = os.environ.copy()
     env.update({
-        "KIDDOS_RUNTIME_ROOT": str(live),
-        "KIDDOS_RUNTIME_PACKAGE": str(source),
+        "KIDDOS_RUNTIME_SYSTEM_ROOT": str(system),
         "KIDDOS_RUNTIME_MANIFEST": str(manifest),
         "KIDDOS_BOOT_DIAGNOSTICS": "/bin/true",
+        "KIDDOS_RUNTIME_ENV_FILE": str(scratch / "runtime-overrides.env"),
+        "KIDDOS_RUNTIME_UPDATE_ROOT": str(scratch / "authorized-updates"),
+        "KIDDOS_RUNTIME_UPDATE_MANIFEST": str(
+            scratch / "storage/.config/kiddos/runtime-overrides.json"
+        ),
     })
     features = run(
         ["python3", SCRIPT_DIR / "system/kiddos-runtime-integrity.py", "--features"],
@@ -2191,12 +2175,46 @@ def build_runtime_inventory_test(rootfs: Path, scratch: Path) -> None:
     if features != "authorized-runtime-updates-v1":
         raise ValueError("packaged runtime verifier lacks persistent update support")
     run(["python3", SCRIPT_DIR / "system/kiddos-runtime-integrity.py"], env=env)
-    entries = json.loads(manifest.read_text(encoding="utf-8"))["files"]
-    victim = live / entries[0]["path"]
-    victim.write_bytes(b"corrupted runtime test")
+    update_manifest = Path(env["KIDDOS_RUNTIME_UPDATE_MANIFEST"])
+    update_manifest.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    update_manifest.parent.chmod(0o700)
+    update_payload = b"authorized-pass10-ui"
+    update_target = (Path(env["KIDDOS_RUNTIME_UPDATE_ROOT"]) /
+                     "pass10-test/.kiddos/kiddos-ui")
+    update_target.parent.mkdir(parents=True, exist_ok=True)
+    update_target.write_bytes(update_payload)
+    update_target.chmod(0o755)
+    update_manifest.write_text(json.dumps({
+        "version": 1,
+        "generation": "pass10-test",
+        "files": [{
+            "path": ".kiddos/kiddos-ui",
+            "sha256": hashlib.sha256(update_payload).hexdigest(),
+            "size": len(update_payload),
+            "mode": 0o755,
+        }],
+    }), encoding="ascii")
+    update_manifest.chmod(0o600)
     run(["python3", SCRIPT_DIR / "system/kiddos-runtime-integrity.py"], env=env)
-    if sha256(victim) != entries[0]["sha256"]:
-        raise ValueError("runtime repair did not restore the test file")
+    runtime_env_file = Path(env["KIDDOS_RUNTIME_ENV_FILE"])
+    if str(update_target) not in runtime_env_file.read_text(encoding="ascii"):
+        raise ValueError("authorized SYSTEM UI override was not selected")
+    update_target.write_bytes(b"tampered-pass10-ui")
+    run(["python3", SCRIPT_DIR / "system/kiddos-runtime-integrity.py"], env=env)
+    if runtime_env_file.exists():
+        raise ValueError("corrupt authorized UI override did not fall back to SYSTEM")
+
+    entries = json.loads(manifest.read_text(encoding="utf-8"))["files"]
+    victim = system / entries[0]["system_path"]
+    victim.write_bytes(b"corrupted runtime test")
+    result = subprocess.run(
+        ["python3", SCRIPT_DIR / "system/kiddos-runtime-integrity.py"],
+        env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    if result.returncode == 0 or "failed integrity validation" not in result.stderr:
+        raise ValueError("corrupted immutable SYSTEM runtime file was not detected")
+    if sha256(victim) == entries[0]["sha256"]:
+        raise ValueError("corrupt SYSTEM runtime file unexpectedly changed during validation")
     run(["python3", SCRIPT_DIR / "tests/runtime-integrity-updates-test.py"],
         env=env)
 
@@ -2217,14 +2235,12 @@ def write_manifest(out: Path, image: Path, compressed: Path,
     input_hashes = {
         "stock": sha256(STOCK), "dtb": sha256(DTB), "aircrack": sha256(AIRCRACK),
         "ui": sha256(UI), "hardware": sha256(HARDWARE),
+        "game_control_overlay": sha256(GAME_OVERLAY),
         "boot_logo_source": sha256(ROOT / "firmware/branding/kiddos-boot-logo.png"),
         "boot_logo_png": sha256(out / "branding/kiddos-boot-logo-720.png"),
         "boot_logo_bmp": sha256(out / "branding/kiddos-boot-logo-720.bmp"),
     }
-    if TEST_GAME_OVERLAY:
-        input_hashes["experimental_game_overlay"] = TEST_GAME_OVERLAY_HASH
     lines = [
-        f"experimental_game_overlay={str(TEST_GAME_OVERLAY).lower()}",
         ("product=KiddOS Green development 2026-12-13"
          if development_intermediate else "product=KiddOS compact expandable release"),
         f"image_variant={'compact-expandable-development' if development_intermediate else 'compact-expandable-release'}",
@@ -2521,17 +2537,11 @@ def build(output_arg: Path, *, development_intermediate: bool = False,
                     create_games_tree(rootfs, storage_tree, games_tree, branding)
                     create_wireless_state(storage_tree, AIRCRACK)
                     verify_storage_defaults(storage_tree)
-                    inventory = runtime_manifest(games_tree, build_dir / "runtime-package")
-                    verify_runtime_inventory(
-                        games_tree, inventory, build_dir / "runtime-package")
                     shutil.copyfile(stock_kernel, kernel)
                     require_hash(kernel, "kernel")
                     root_inventory = prepare_rootfs(rootfs, storage_tree, games_tree, branding)
-                    if root_inventory != inventory:
-                        raise ValueError("SYSTEM and GAMES runtime inventories diverged")
-                    verify_runtime_inventory(
-                        games_tree, root_inventory,
-                        rootfs / "usr/share/kiddos-release/runtime/roms")
+                    inventory = root_inventory
+                    verify_runtime_inventory(rootfs, root_inventory)
                     verify_storage_defaults(storage_tree)
                     verify_systemd_inventory(rootfs)
                     validate_units(rootfs)
@@ -2717,6 +2727,8 @@ def build(output_arg: Path, *, development_intermediate: bool = False,
                     )
                     shutil.copyfile(SCRIPT_DIR / "OWNED-BOOT-ARCHITECTURE.md",
                                     out / "architecture.md")
+                    shutil.copyfile(SCRIPT_DIR / "RUNTIME-ARCHITECTURE.md",
+                                    out / "runtime-architecture.md")
                     shutil.copyfile(SCRIPT_DIR / "BOOT-DEPENDENCY-AUDIT.md",
                                     out / "boot-dependency-audit.md")
                     shutil.copyfile(SCRIPT_DIR / "retrieve-boot-diagnostics.sh",

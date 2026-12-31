@@ -3,6 +3,7 @@
 
 #include "UI.hpp"
 #include "SelectHoldOverlay.hpp"
+#include "RoundedRectCoverage.hpp"
 #include "../services/ThemeSettingsStore.hpp"
 #include "ArtworkGrid.hpp"
 #include "HomeHeaderLayout.hpp"
@@ -13,20 +14,23 @@
 
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstring>
 #include <cmath>
+#include <chrono>
 #include <string>
+#include <thread>
 #include <time.h>
 
 #include "../services/GameCatalog.hpp"
 #include "../services/BatteryService.hpp"
 #include "../services/WifiService.hpp"
 #include "../services/WifiPowerPreferenceStore.hpp"
+#include "../services/RuntimePaths.hpp"
 #include "../services/MovieCatalog.hpp"
 #include "../services/TVShowCatalog.hpp"
 
-static const char* BASE = "/storage/roms/.kiddos";
 static const char* FONT = "/storage/.config/emulationstation/themes/rp-pocket/art/fonts/Cabin-Bold.ttf";
 
 static void logUIStartupTiming(bool enabled, const char* phase) {
@@ -40,20 +44,6 @@ static void logUIStartupTiming(bool enabled, const char* phase) {
         phase, milliseconds);
 }
 
-
-static bool roundedRectContains(float px, float py,
-                                float x, float y, float w, float h,
-                                float radius) {
-    const float qx = std::fabs(px - (x + w * 0.5f)) -
-                     (w * 0.5f - radius);
-    const float qy = std::fabs(py - (y + h * 0.5f)) -
-                     (h * 0.5f - radius);
-    const float ox = std::max(qx, 0.0f);
-    const float oy = std::max(qy, 0.0f);
-    const float distance = std::min(std::max(qx, qy), 0.0f) +
-                           std::sqrt(ox * ox + oy * oy);
-    return distance <= radius;
-}
 
 static SDL_Texture* createHomeSelectionFrame(SDL_Renderer* renderer) {
     constexpr int width = 358;
@@ -88,10 +78,10 @@ static SDL_Texture* createHomeSelectionFrame(SDL_Renderer* renderer) {
                 for (int sx = 0; sx < samples; ++sx) {
                     const float px = x + (sx + 0.5f) / samples;
                     const float py = y + (sy + 0.5f) / samples;
-                    const bool outer =
-                        roundedRectContains(px, py, 0, 0, 358, 320, 26);
-                    const bool inner =
-                        roundedRectContains(px, py, 10, 10, 338, 300, 16);
+                    const bool outer = KiddosUI::roundedRectContains(
+                        px, py, 0, 0, 358, 320, 26);
+                    const bool inner = KiddosUI::roundedRectContains(
+                        px, py, 10, 10, 338, 300, 16);
                     if (outer && !inner) ++coverage;
                 }
             }
@@ -119,19 +109,19 @@ static SDL_Texture* createHomeSelectionFrame(SDL_Renderer* renderer) {
 }
 
 static bool loadControllerIcons(UI& ui) {
-    const char* movePath =
-        "/storage/roms/.kiddos-ui-assets/arrows-move.png";
-    const char* selectPath =
-        "/storage/roms/.kiddos-ui-assets/circle-letter-a.png";
+    const std::string movePath =
+        KiddosServices::RuntimePaths::uiAsset("arrows-move.png");
+    const std::string selectPath =
+        KiddosServices::RuntimePaths::uiAsset("circle-letter-a.png");
 
-    ui.controllerMoveIcon = IMG_LoadTexture(ui.renderer, movePath);
+    ui.controllerMoveIcon = IMG_LoadTexture(ui.renderer, movePath.c_str());
     if (!ui.controllerMoveIcon) {
         std::fprintf(stderr, "KiddOS: Could not load MOVE icon: %s\\n",
                      IMG_GetError());
         return false;
     }
 
-    ui.controllerSelectIcon = IMG_LoadTexture(ui.renderer, selectPath);
+    ui.controllerSelectIcon = IMG_LoadTexture(ui.renderer, selectPath.c_str());
     if (!ui.controllerSelectIcon) {
         std::fprintf(stderr, "KiddOS: Could not load SELECT icon: %s\\n",
                      IMG_GetError());
@@ -143,18 +133,18 @@ static bool loadControllerIcons(UI& ui) {
 }
 
 static bool loadHomeIcons(UI& ui) {
-    const char* paths[4] = {
-        "/storage/roms/.kiddos-ui-assets/games.png",
-        "/storage/roms/.kiddos-ui-assets/movies.png",
-        "/storage/roms/.kiddos-ui-assets/music.png",
-        "/storage/roms/.kiddos-ui-assets/tv-shows.png"
+    const std::array<std::string, 4> paths = {
+        KiddosServices::RuntimePaths::uiAsset("games.png"),
+        KiddosServices::RuntimePaths::uiAsset("movies.png"),
+        KiddosServices::RuntimePaths::uiAsset("music.png"),
+        KiddosServices::RuntimePaths::uiAsset("tv-shows.png")
     };
 
     for (int i = 0; i < 4; ++i) {
-        ui.homeIcons[i] = IMG_LoadTexture(ui.renderer, paths[i]);
+        ui.homeIcons[i] = IMG_LoadTexture(ui.renderer, paths[i].c_str());
         if (!ui.homeIcons[i]) {
             std::fprintf(stderr, "KiddOS: Home icon %s failed to load: %s\n",
-                         paths[i], IMG_GetError());
+                         paths[i].c_str(), IMG_GetError());
             return false;
         }
         SDL_SetTextureColorMod(ui.homeIcons[i], 255, 255, 255);
@@ -164,9 +154,9 @@ static bool loadHomeIcons(UI& ui) {
 }
 
 static void loadPlatformIcons(UI& ui) {
-    constexpr const char* path =
-        "/storage/roms/.kiddos-ui-assets/platform-icons.png";
-    ui.platformIcons = IMG_LoadTexture(ui.renderer, path);
+    const std::string path =
+        KiddosServices::RuntimePaths::uiAsset("platform-icons.png");
+    ui.platformIcons = IMG_LoadTexture(ui.renderer, path.c_str());
     int width = 0;
     int height = 0;
     if (!ui.platformIcons ||
@@ -222,95 +212,83 @@ void drawTextAt(SDL_Renderer* r, TTF_Font* font,
 
 void destroyText(Text& t);
 void updateWifiStatus(UI& ui) {
-    const KiddosServices::WifiReading reading =
-        KiddosServices::readWifiStatus();
-
-    const auto& previous = ui.wifi.lastReading;
-    const bool changed = !ui.wifi.statusProbeLogged ||
-        reading.status != previous.status ||
-        reading.powerKnown != previous.powerKnown ||
-        reading.powered != previous.powered ||
-        reading.commandSucceeded != previous.commandSucceeded ||
-        reading.commandTimedOut != previous.commandTimedOut ||
-        reading.technologyFound != previous.technologyFound ||
-        reading.commandExitCode != previous.commandExitCode;
-    if (changed) {
-        const char* connection =
-            reading.status == WifiStatus::Connected ? "connected" :
-            reading.status == WifiStatus::Disconnected ? "disconnected" :
-                                                        "unknown";
-        KiddosServices::recordWifiDiagnostic(
-            std::string("status-probe exit=") +
-            std::to_string(reading.commandExitCode) +
-            " timed-out=" + (reading.commandTimedOut ? "1" : "0") +
-            " technology=" + (reading.technologyFound ? "present" : "missing") +
-            " power-known=" + (reading.powerKnown ? "1" : "0") +
-            " powered=" + (reading.powered ? "1" : "0") +
-            " connection=" + connection);
-    }
-    ui.wifi.lastReading = reading;
-    ui.wifi.statusProbeLogged = true;
-
-    ui.wifi.status = reading.status;
-    ui.wifi.powerKnown = reading.powerKnown;
-    if (reading.powerKnown)
-        ui.wifi.powered = reading.powered;
-    const KiddosServices::WifiInterfaceInfo interfaceInfo =
-        KiddosServices::readWifiInterfaceInfo();
-    ui.wifi.ipAddress = interfaceInfo.ipAddress;
-    ui.wifi.macAddress = interfaceInfo.macAddress;
+    ui.wifi.powerKnown = ui.wifi.session.actualPowerKnown;
+    ui.wifi.powered = ui.wifi.session.actualEnabled;
+    ui.wifi.ipAddress = ui.wifi.session.ipv4;
+    ui.wifi.status = ui.wifi.session.connection ==
+            KiddosServices::WifiConnectionPhase::Connected
+        ? WifiStatus::Connected
+        : ui.wifi.session.actualEnabled
+            ? WifiStatus::Disconnected : WifiStatus::Unknown;
 }
 
 bool loadWifiNetworks(UI& ui, bool scan) {
-    char helperPath[512];
-    std::snprintf(helperPath, sizeof(helperPath),
-                  "%s/wifi_helper.py", BASE);
-
-    const KiddosServices::WifiScanResult result =
-        KiddosServices::loadWifiNetworks(helperPath, scan);
-
-    if (!result.success()) {
-        switch (result.error) {
-            case KiddosServices::WifiScanError::StartFailed:
-                ui.wifi.listMessage = "COULD NOT START WI-FI HELPER";
-                break;
-            case KiddosServices::WifiScanError::HelperFailed:
-                ui.wifi.listMessage = "WI-FI HELPER FAILED";
-                break;
-            case KiddosServices::WifiScanError::ScanFailed:
-                ui.wifi.listMessage = "WI-FI SCAN FAILED";
-                break;
-            case KiddosServices::WifiScanError::None:
-                break;
-        }
+    if (ui.wifi.networkTask.pid > 0) return false;
+    if (scan && !ui.wifi.powered) {
+        ui.wifi.listMessage = "TURN WI-FI ON TO SCAN";
+        refreshWifiMenuText(ui);
         return false;
     }
-
-    ui.wifi.networks = result.networks;
-    ui.wifi.selectedRow = 0;
-    ui.wifi.scrollOffset = 0;
-    ui.wifi.listMessage = ui.wifi.networks.empty()
-        ? "NO NETWORKS FOUND"
-        : "";
-
+    const auto kind = scan ? KiddosServices::WifiTaskKind::Scan
+                           : KiddosServices::WifiTaskKind::List;
+    if (!KiddosServices::startWifiNetworkTask(
+            ui.wifi.networkTask,
+            KiddosServices::RuntimePaths::kSystemWifiHelper, kind)) {
+        ui.wifi.listMessage = "COULD NOT START NETWORK SCAN";
+        ui.wifi.session.scanFinished(false, false);
+        return false;
+    }
+    ui.wifi.networkTaskKind = kind;
+    if (scan) {
+        ui.wifi.session.scanStarted();
+        ui.wifi.scanAttempted = true;
+        ui.wifi.listMessage = "SCANNING FOR NETWORKS...";
+    } else {
+        ui.wifi.listMessage = "UPDATING NETWORKS...";
+    }
+    refreshWifiMenuText(ui);
     return true;
 }
 
 void startWifiConnection(UI& ui, const WifiNetwork& network,
-                                const std::string& password) {
+                         const std::string& password,
+                         KiddosServices::WifiConnectionSource source) {
     ui.wifi.needsPassword = false;
-
-    char helperPath[512];
-    std::snprintf(helperPath, sizeof(helperPath),
-                  "%s/wifi_helper.py", BASE);
-
-    if (!KiddosServices::startWifiConnection(
-            ui.wifi.connection, helperPath, network, password)) {
-        ui.wifi.listMessage = "COULD NOT START CONNECTION";
+    if (ui.wifi.connection.pid > 0) {
+        const bool currentIsAutomatic =
+            ui.wifi.session.source ==
+                KiddosServices::WifiConnectionSource::SavedAutomatic ||
+            ui.wifi.session.source ==
+                KiddosServices::WifiConnectionSource::AutoReconnect;
+        if ((source == KiddosServices::WifiConnectionSource::Manual ||
+             source == KiddosServices::WifiConnectionSource::ManualRetry) &&
+            currentIsAutomatic) {
+            ui.wifi.pendingManualConnect = true;
+            ui.wifi.pendingManualNetwork = network;
+            ui.wifi.pendingManualPassword = password;
+            KiddosServices::cancelWifiConnection(ui.wifi.connection);
+            ui.wifi.listMessage = "CANCELLING AUTOMATIC CONNECTION...";
+            refreshWifiMenuText(ui);
+        }
         return;
     }
+    if (!ui.wifi.session.beginConnection(network.name, network.path, source,
+                                         network.saved,
+                                         network.autoConnect)) return;
 
-    ui.wifi.listMessage = "CONNECTING...";
+    if (!KiddosServices::startWifiConnection(
+            ui.wifi.connection,
+            KiddosServices::RuntimePaths::kSystemWifiHelper,
+            network, password)) {
+        ui.wifi.listMessage = "COULD NOT START CONNECTION";
+        ui.wifi.session.connectionFailed(
+            KiddosServices::WifiFailureReason::Generic,
+            KiddosServices::WifiSessionModel::Clock::now());
+        return;
+    }
+    ui.wifi.listMessage = ui.wifi.session.detail(
+        KiddosServices::WifiSessionModel::Clock::now());
+    refreshWifiMenuText(ui);
 }
 
 void refreshWifiMenuText(UI& ui);
@@ -319,46 +297,62 @@ void pollWifiConnection(UI& ui) {
     const KiddosServices::WifiConnectionResult result =
         KiddosServices::pollWifiConnection(ui.wifi.connection);
 
-    if (result == KiddosServices::WifiConnectionResult::Running ||
-        result == KiddosServices::WifiConnectionResult::Idle)
+    if (result == KiddosServices::WifiConnectionResult::Running) {
+        const auto previous = ui.wifi.session.connection;
+        if (ui.wifi.connection.progress == "authenticating")
+            ui.wifi.session.connectionProgress(
+                KiddosServices::WifiConnectionPhase::Authenticating);
+        else if (ui.wifi.connection.progress == "obtaining-ip")
+            ui.wifi.session.connectionProgress(
+                KiddosServices::WifiConnectionPhase::ObtainingAddress);
+        else
+            ui.wifi.session.connectionProgress(
+                KiddosServices::WifiConnectionPhase::Connecting);
+        if (previous != ui.wifi.session.connection)
+            refreshWifiMenuText(ui);
+        return;
+    }
+    if (result == KiddosServices::WifiConnectionResult::Idle)
         return;
 
     if (result == KiddosServices::WifiConnectionResult::NeedsPassword) {
         ui.wifi.needsPassword = true;
-        ui.wifi.listMessage = "PASSWORD REQUIRED";
+        ui.wifi.session.connectionNeedsPassword();
+        ui.wifi.listMessage = "PASSWORD REQUIRED - SELECT NETWORK";
         return;
     }
-
-    const int selectedRow = ui.wifi.selectedRow;
-    const int scrollOffset = ui.wifi.scrollOffset;
-
-    updateWifiStatus(ui);
-    refreshWifiMenuText(ui);
-
-    char helperPath[512];
-    std::snprintf(helperPath, sizeof(helperPath),
-                  "%s/wifi_helper.py", BASE);
-
-    if (loadWifiNetworks(ui, false)) {
-        const int itemCount = 2 + static_cast<int>(ui.wifi.networks.size());
-        constexpr int visibleRows = 4;
-
-        ui.wifi.selectedRow = std::min(
-            selectedRow, std::max(0, itemCount - 1));
-        ui.wifi.scrollOffset = std::min(
-            scrollOffset, std::max(0, itemCount - visibleRows));
-
-        if (ui.wifi.selectedRow < ui.wifi.scrollOffset)
-            ui.wifi.scrollOffset = ui.wifi.selectedRow;
-        if (ui.wifi.selectedRow >= ui.wifi.scrollOffset + visibleRows)
-            ui.wifi.scrollOffset =
-                ui.wifi.selectedRow - visibleRows + 1;
+    using Result = KiddosServices::WifiConnectionResult;
+    using Reason = KiddosServices::WifiFailureReason;
+    if (result == Result::Connected) {
+        ui.wifi.session.connectionSucceeded(ui.wifi.session.ipv4);
+        ui.wifi.listMessage = ui.wifi.session.detail(
+            KiddosServices::WifiSessionModel::Clock::now());
+        (void)loadWifiNetworks(ui, false);
+    } else if (result == Result::Cancelled) {
+        ui.wifi.session.connectionCancelled();
+        if (ui.wifi.pendingManualConnect) {
+            const WifiNetwork pendingNetwork = ui.wifi.pendingManualNetwork;
+            std::string pendingPassword =
+                std::move(ui.wifi.pendingManualPassword);
+            ui.wifi.pendingManualConnect = false;
+            ui.wifi.pendingManualNetwork = {};
+            ui.wifi.pendingManualPassword.clear();
+            startWifiConnection(ui, pendingNetwork, pendingPassword,
+                KiddosServices::WifiConnectionSource::Manual);
+            std::fill(pendingPassword.begin(), pendingPassword.end(), '\0');
+            return;
+        }
+        ui.wifi.listMessage = "CONNECTION CANCELLED";
+    } else {
+        const Reason reason = result == Result::IncorrectPassword
+            ? Reason::IncorrectPassword : result == Result::TimedOut
+                ? Reason::TimedOut : Reason::Generic;
+        ui.wifi.session.connectionFailed(
+            reason, KiddosServices::WifiSessionModel::Clock::now());
+        ui.wifi.listMessage = ui.wifi.session.detail(
+            KiddosServices::WifiSessionModel::Clock::now());
     }
-
-    if (result == KiddosServices::WifiConnectionResult::Connected)
-        ui.wifi.listMessage = "CONNECTED";
-    else
-        ui.wifi.listMessage = "CONNECTION FAILED - TRY AGAIN";
+    refreshWifiMenuText(ui);
 }
 
 void cancelWifiConnection(UI& ui) {
@@ -391,48 +385,36 @@ void refreshWifiMenuText(UI& ui) {
     destroyText(ui.wifiConnectionLabel);
     destroyText(ui.wifiActionLabel);
 
-    const char* powerState = KiddosServices::wifiPowerDisplayLabel(
-        ui.wifi.pagePhase, ui.wifi.powerKnown, ui.wifi.powered);
-    const std::string power = std::string("WI-FI POWER: ") + powerState;
-    int signalStrength = -1;
-    for (const auto& network : ui.wifi.networks) {
-        if (network.state == "online" || network.state == "ready") {
-            signalStrength = network.strength;
-            break;
-        }
-    }
-    std::string connection =
-        ui.wifi.status == WifiStatus::Connected ? "CONNECTION: CONNECTED" :
-        ui.wifi.status == WifiStatus::Disconnected ? "CONNECTION: NOT CONNECTED" :
-                                                    "CONNECTION: UNKNOWN";
-    if (ui.wifi.status == WifiStatus::Connected && signalStrength >= 0)
-        connection += "   SIGNAL " + std::to_string(signalStrength) + "%";
+    const std::string power = "WI-FI POWER: " +
+        ui.wifi.session.compact(KiddosServices::WifiSessionModel::Clock::now());
+    std::string connection = ui.wifi.session.detail(
+        KiddosServices::WifiSessionModel::Clock::now());
     const bool changing = ui.wifi.pendingPowerRequest ||
         ui.wifi.powerChange.pid > 0 || ui.wifi.powerVerificationPending;
     const char* action = changing ? "WI-FI CHANGE IN PROGRESS..." :
-        ui.wifi.pagePhase == KiddosServices::WifiPagePhase::Initializing
+        ui.wifi.session.services == KiddosServices::WifiPagePhase::Initializing
             ? "A  ENABLE WI-FI WHEN READY" :
-        ui.wifi.pagePhase == KiddosServices::WifiPagePhase::Failed
+        ui.wifi.session.services == KiddosServices::WifiPagePhase::Failed
             ? "A  RETRY NETWORK STARTUP" :
         ui.wifi.commandError ? "WI-FI CHANGE FAILED - A TO RETRY" :
-        ui.wifi.pagePhase == KiddosServices::WifiPagePhase::Ready &&
-                !ui.wifi.powerKnown
+        ui.wifi.session.services == KiddosServices::WifiPagePhase::Ready &&
+                !ui.wifi.session.actualPowerKnown
             ? "A  RETRY NETWORK STARTUP" :
-        !ui.wifi.powerKnown ? "A  START WI-FI SERVICES" :
-        ui.wifi.powered ? "A  TURN WI-FI OFF" : "A  TURN WI-FI ON";
+        !ui.wifi.session.actualPowerKnown ? "A  START WI-FI SERVICES" :
+        ui.wifi.session.actualEnabled ? "A  TURN WI-FI OFF" : "A  TURN WI-FI ON";
 
     ui.wifiPowerLabel = makeText(ui.renderer, ui.labelFont, power.c_str(),
-        ui.wifi.pagePhase == KiddosServices::WifiPagePhase::Ready &&
-                ui.wifi.powerKnown && ui.wifi.powered ? green : muted);
+        ui.wifi.session.actualPowerKnown &&
+                ui.wifi.session.actualEnabled ? green : muted);
     ui.wifiConnectionLabel = makeText(ui.renderer, ui.labelFont,
-        connection.c_str(), ui.wifi.status == WifiStatus::Connected ? green : muted);
+        connection.c_str(),
+        ui.wifi.session.connection ==
+                KiddosServices::WifiConnectionPhase::Connected ? green : muted);
     ui.wifiActionLabel = makeText(ui.renderer, ui.labelFont, action,
         ui.wifi.commandError ? red : white);
 }
 
 void refreshWifiSettings(UI& ui) {
-    if (ui.wifi.pagePhase == KiddosServices::WifiPagePhase::Ready)
-        updateWifiStatus(ui);
     refreshWifiMenuText(ui);
 }
 
@@ -442,6 +424,7 @@ void failWifiStartup(UI& ui, const char* message) {
     KiddosServices::recordWifiDiagnostic(
         std::string("ui service-start failed message=") + message);
     ui.wifi.pagePhase = KiddosServices::WifiPagePhase::Failed;
+    ui.wifi.session.servicesFailed();
     ui.wifi.commandError = true;
     ui.wifi.serviceStatusDeadline = 0;
     ui.wifi.listMessage = message;
@@ -449,19 +432,39 @@ void failWifiStartup(UI& ui, const char* message) {
 }
 
 void failWifiPowerRequest(UI& ui, const char* message) {
+    const bool requestedPower = ui.wifi.pendingPowerEnabled;
+    const bool actualKnown = ui.wifi.session.actualPowerKnown;
+    const bool actualPower = ui.wifi.session.actualEnabled;
     KiddosServices::recordWifiDiagnostic(
-        std::string("ui radio-request failed message=") + message);
+        std::string("ui radio-request failed requested=") +
+        (requestedPower ? "on" : "off") + " actual-known=" +
+        (actualKnown ? "1" : "0") + " actual=" +
+        (actualPower ? "on" : "off") + " reason=" + message);
     ui.wifi.pendingPowerRequest = false;
     ui.wifi.powerCommandIssued = false;
     ui.wifi.powerVerificationPending = false;
     ui.wifi.commandError = true;
-    ui.wifi.listMessage = message;
+    ui.wifi.session.radioRequestFailedNow();
+    updateWifiStatus(ui);
+    if (!actualKnown) {
+        ui.wifi.listMessage = "WI-FI RADIO STATE UNKNOWN - PRESS A TO RETRY";
+    } else if (requestedPower) {
+        ui.wifi.listMessage = actualPower
+            ? "WI-FI IS ON - ENABLE REQUEST FAILED - PRESS A TO RETRY"
+            : "WI-FI IS OFF - ENABLE FAILED - PRESS A TO RETRY";
+    } else {
+        ui.wifi.listMessage = actualPower
+            ? "WI-FI IS ON - DISABLE FAILED - PRESS A TO RETRY"
+            : "WI-FI IS OFF - DISABLE REQUEST FAILED - PRESS A TO RETRY";
+    }
     refreshWifiMenuText(ui);
 }
 
 void beginWifiStartup(UI& ui) {
     KiddosServices::recordWifiDiagnostic("ui service-start callback begin");
     ui.wifi.pagePhase = KiddosServices::WifiPagePhase::Initializing;
+    ui.wifi.session.beginServices(ui.wifi.pendingPowerRequest &&
+                                  ui.wifi.pendingPowerEnabled);
     ui.wifi.powerKnown = false;
     ui.wifi.commandError = false;
     ui.wifi.serviceStatusDeadline = 0;
@@ -493,13 +496,56 @@ void finishWifiPowerRequest(UI& ui) {
     ui.wifi.commandError = false;
     ui.wifi.listMessage = requestedPower ? "WI-FI ENABLED" : "WI-FI DISABLED";
     ui.status.lastPoll = 0;
-    (void)loadWifiNetworks(ui, requestedPower);
+    ui.wifi.session.requestPower(requestedPower);
+    if (!requestedPower) {
+        ui.wifi.scanAttempted = false;
+        std::fill(ui.wifi.pendingManualPassword.begin(),
+                  ui.wifi.pendingManualPassword.end(), '\0');
+        ui.wifi.pendingManualPassword.clear();
+        ui.wifi.pendingManualNetwork = {};
+        ui.wifi.pendingManualConnect = false;
+        KiddosServices::cancelWifiConnection(ui.wifi.connection);
+        KiddosServices::cancelWifiNetworkTask(ui.wifi.networkTask);
+        ui.wifi.networkTaskKind = KiddosServices::WifiTaskKind::None;
+    } else if (ui.wifi.powered) {
+        (void)loadWifiNetworks(ui, true);
+    }
     refreshWifiMenuText(ui);
+}
+
+bool finishWifiPowerFromObservation(UI& ui, const char* source) {
+    if (!ui.wifi.pendingPowerRequest ||
+        !ui.wifi.session.radioRequestSatisfied())
+        return false;
+    KiddosServices::recordWifiDiagnostic(
+        std::string("radio-verification matched source=") + source);
+    // ConnMan has already published the requested Powered value. Its CLI can
+    // lag that notification while waiting for disconnect cleanup; stop waiting
+    // on the wrapper and make the UI reflect the observed radio immediately.
+    KiddosServices::cancelWifiOperation(ui.wifi.powerChange);
+    ui.wifi.powerCommandIssued = false;
+    finishWifiPowerRequest(ui);
+    return true;
+}
+
+void refreshWifiMonitorSnapshot(UI& ui) {
+    KiddosServices::WifiMonitor replacement;
+    if (!KiddosServices::startWifiMonitor(
+            replacement, KiddosServices::RuntimePaths::kSystemWifiHelper)) {
+        KiddosServices::recordWifiDiagnostic(
+            "radio-verification snapshot-start-failed");
+        return;
+    }
+    KiddosServices::cancelWifiMonitor(ui.wifi.monitor);
+    ui.wifi.monitor = std::move(replacement);
+    ui.wifi.monitorStarted = true;
+    KiddosServices::recordWifiDiagnostic(
+        "radio-verification requested-fresh-connman-snapshot");
 }
 
 void beginWifiPowerRequest(UI& ui) {
     if (!ui.wifi.pendingPowerRequest || ui.wifi.powerCommandIssued ||
-        ui.wifi.powerVerificationPending)
+        ui.wifi.powerVerificationPending || !ui.wifi.monitor.ready)
         return;
     if (ui.wifi.powerKnown &&
         ui.wifi.powered == ui.wifi.pendingPowerEnabled) {
@@ -526,7 +572,15 @@ void beginWifiPowerRequest(UI& ui) {
 void openWifiSettings(UI& ui) {
     if (ui.wifi.pagePhase == KiddosServices::WifiPagePhase::Ready) {
         refreshWifiSettings(ui);
-        (void)loadWifiNetworks(ui, false);
+        if (!ui.wifi.monitorStarted) {
+            ui.wifi.monitorStarted = KiddosServices::startWifiMonitor(
+                ui.wifi.monitor,
+                KiddosServices::RuntimePaths::kSystemWifiHelper);
+            if (!ui.wifi.monitorStarted)
+                ui.wifi.listMessage = "WI-FI STATUS MONITOR UNAVAILABLE";
+        }
+        if (ui.wifi.networks.empty() && ui.wifi.networkTask.pid <= 0)
+            (void)loadWifiNetworks(ui, ui.wifi.powered);
         refreshWifiMenuText(ui);
         return;
     }
@@ -552,39 +606,208 @@ void pollWifiServices(UI& ui) {
                 return;
             }
             KiddosServices::recordWifiDiagnostic("ui service-start transaction succeeded");
-            ui.wifi.serviceStatusDeadline = now + 5000U;
-            ui.wifi.nextServiceStatusPoll = now;
-        }
-
-        if (ui.wifi.serviceStatusDeadline == 0 ||
-            !SDL_TICKS_PASSED(now, ui.wifi.nextServiceStatusPoll))
-            return;
-        updateWifiStatus(ui);
-        if (ui.wifi.powerKnown) {
             ui.wifi.pagePhase = KiddosServices::WifiPagePhase::Ready;
             ui.wifi.serviceStatusDeadline = 0;
-            ui.wifi.commandError = false;
-            if (!ui.wifi.pendingPowerRequest)
-                (void)loadWifiNetworks(ui, false);
+            ui.wifi.monitorStarted = KiddosServices::startWifiMonitor(
+                ui.wifi.monitor,
+                KiddosServices::RuntimePaths::kSystemWifiHelper);
+            if (!ui.wifi.monitorStarted) {
+                failWifiStartup(ui, "WI-FI STATUS UNAVAILABLE - PRESS A TO RETRY");
+                return;
+            }
             refreshWifiMenuText(ui);
-            beginWifiPowerRequest(ui);
-        } else if (SDL_TICKS_PASSED(now, ui.wifi.serviceStatusDeadline)) {
-            failWifiStartup(ui,
-                "WI-FI RADIO NOT READY - PRESS A TO RETRY");
-            return;
-        } else {
-            ui.wifi.nextServiceStatusPoll = now + 250U;
         }
     }
 
-    if (ui.wifi.pagePhase != KiddosServices::WifiPagePhase::Ready)
-        return;
+    if (ui.wifi.monitor.pid > 0) {
+        KiddosServices::WifiObservation observation;
+        const auto result = KiddosServices::pollWifiMonitor(
+            ui.wifi.monitor, observation);
+        if (result == KiddosServices::WifiMonitorResult::Ready) {
+            ui.wifi.pagePhase = KiddosServices::WifiPagePhase::Ready;
+            ui.wifi.session.servicesReady();
+            const bool previousPowerKnown = ui.wifi.session.actualPowerKnown;
+            const bool previousPower = ui.wifi.session.actualEnabled;
+            ui.wifi.session.observeRadio(observation.powerKnown,
+                                         observation.powered);
+            if (observation.powerKnown &&
+                (!previousPowerKnown || previousPower != observation.powered))
+                KiddosServices::recordWifiDiagnostic(
+                    std::string("radio-observation source=monitor-ready powered=") +
+                    (observation.powered ? "on" : "off"));
+            if (!ui.wifi.pendingPowerRequest)
+                ui.wifi.session.requestPower(observation.powered);
+            const bool observationActive = observation.connectionState == "online" ||
+                observation.connectionState == "ready" ||
+                observation.connectionState == "configuration" ||
+                observation.connectionState == "association";
+            if (!observation.servicePath.empty() &&
+                (observationActive ||
+                 ui.wifi.session.servicePath == observation.servicePath) &&
+                (ui.wifi.session.source == KiddosServices::WifiConnectionSource::None ||
+                 ui.wifi.session.servicePath == observation.servicePath)) {
+                ui.wifi.session.servicePath = observation.servicePath;
+                ui.wifi.session.networkName = observation.networkName;
+                ui.wifi.session.savedNetwork = observation.saved;
+                ui.wifi.session.autoConnect = observation.autoConnect;
+            }
+            if (observationActive &&
+                ui.wifi.session.source == KiddosServices::WifiConnectionSource::None &&
+                ui.wifi.session.savedNetwork && ui.wifi.session.autoConnect &&
+                ui.wifi.session.requestedEnabled)
+                ui.wifi.session.source =
+                    KiddosServices::WifiConnectionSource::SavedAutomatic;
+            ui.wifi.session.observeConnection(observation.connectionState,
+                observation.supplicantState, observation.ipv4,
+                KiddosServices::WifiSessionModel::Clock::now());
+            ui.wifi.monitorStarted = true;
+            updateWifiStatus(ui);
+            if ((ui.wifi.powerCommandIssued ||
+                 ui.wifi.powerVerificationPending) &&
+                finishWifiPowerFromObservation(ui, "monitor-ready"))
+                return;
+            if (ui.wifi.networks.empty())
+                (void)loadWifiNetworks(ui, ui.wifi.powered);
+            beginWifiPowerRequest(ui);
+            refreshWifiMenuText(ui);
+        } else if (result == KiddosServices::WifiMonitorResult::Updated) {
+            const auto previous = ui.wifi.session.connection;
+            const bool previousPowerKnown = ui.wifi.session.actualPowerKnown;
+            const bool previousPower = ui.wifi.session.actualEnabled;
+            ui.wifi.session.observeRadio(observation.powerKnown,
+                                         observation.powered);
+            if (observation.powerKnown &&
+                (!previousPowerKnown || previousPower != observation.powered))
+                KiddosServices::recordWifiDiagnostic(
+                    std::string("radio-observation source=monitor-change powered=") +
+                    (observation.powered ? "on" : "off"));
+            if (!ui.wifi.pendingPowerRequest)
+                ui.wifi.session.requestPower(observation.powered);
+            const bool observationActive = observation.connectionState == "online" ||
+                observation.connectionState == "ready" ||
+                observation.connectionState == "configuration" ||
+                observation.connectionState == "association";
+            if (!observation.servicePath.empty() &&
+                (observationActive ||
+                 ui.wifi.session.servicePath == observation.servicePath) &&
+                (ui.wifi.session.source == KiddosServices::WifiConnectionSource::None ||
+                 ui.wifi.session.servicePath == observation.servicePath)) {
+                ui.wifi.session.servicePath = observation.servicePath;
+                ui.wifi.session.networkName = observation.networkName;
+                ui.wifi.session.savedNetwork = observation.saved;
+                ui.wifi.session.autoConnect = observation.autoConnect;
+            }
+            if (observationActive &&
+                ui.wifi.session.source == KiddosServices::WifiConnectionSource::None &&
+                ui.wifi.session.savedNetwork && ui.wifi.session.autoConnect &&
+                ui.wifi.session.requestedEnabled)
+                ui.wifi.session.source =
+                    KiddosServices::WifiConnectionSource::SavedAutomatic;
+            ui.wifi.session.observeConnection(observation.connectionState,
+                observation.supplicantState, observation.ipv4,
+                KiddosServices::WifiSessionModel::Clock::now());
+            if (previous == KiddosServices::WifiConnectionPhase::Connected &&
+                ui.wifi.session.connection ==
+                    KiddosServices::WifiConnectionPhase::Lost)
+                ui.wifi.listMessage = "CONNECTION LOST";
+            updateWifiStatus(ui);
+            if ((ui.wifi.powerCommandIssued ||
+                 ui.wifi.powerVerificationPending) &&
+                finishWifiPowerFromObservation(ui, "monitor-change"))
+                return;
+            if (ui.wifi.networks.empty() &&
+                     ui.wifi.networkTask.pid <= 0)
+                (void)loadWifiNetworks(ui, ui.wifi.powered);
+            refreshWifiMenuText(ui);
+        } else if (result == KiddosServices::WifiMonitorResult::Failed ||
+                   result == KiddosServices::WifiMonitorResult::Exited) {
+            KiddosServices::cancelWifiMonitor(ui.wifi.monitor);
+            ui.wifi.monitorStarted = false;
+            ui.wifi.commandError = true;
+            ui.wifi.session.servicesFailed();
+            if (ui.wifi.pagePhase == KiddosServices::WifiPagePhase::Initializing)
+                failWifiStartup(ui, "WI-FI STATUS UNAVAILABLE - PRESS A TO RETRY");
+            else
+                ui.wifi.listMessage = "WI-FI STATUS LOST - PRESS A TO RETRY";
+        }
+    }
 
-    if (ui.wifi.powerChange.pid > 0) {
+    if (ui.wifi.networkTask.pid > 0) {
+        std::vector<WifiNetwork> updatedNetworks;
+        const auto result = KiddosServices::pollWifiNetworkTask(
+            ui.wifi.networkTask, updatedNetworks);
+        if (result != KiddosServices::WifiTaskResult::Running &&
+            result != KiddosServices::WifiTaskResult::Idle) {
+            const auto completedKind = ui.wifi.networkTaskKind;
+            ui.wifi.networkTaskKind = KiddosServices::WifiTaskKind::None;
+            if (result == KiddosServices::WifiTaskResult::Succeeded) {
+                if (completedKind == KiddosServices::WifiTaskKind::Forget ||
+                    completedKind == KiddosServices::WifiTaskKind::Disconnect) {
+                    ui.wifi.listMessage = completedKind ==
+                            KiddosServices::WifiTaskKind::Forget
+                        ? "SAVED NETWORK FORGOTTEN" : "DISCONNECTED";
+                    (void)loadWifiNetworks(ui, false);
+                    refreshWifiMenuText(ui);
+                    return;
+                }
+                std::string selectedPath;
+                const int selectedIndex = ui.wifi.selectedRow - 2;
+                if (selectedIndex >= 0 && selectedIndex <
+                    static_cast<int>(ui.wifi.networks.size()))
+                    selectedPath = ui.wifi.networks[
+                        static_cast<std::size_t>(selectedIndex)].path;
+                ui.wifi.networks = std::move(updatedNetworks);
+                if (!selectedPath.empty()) {
+                    for (std::size_t index = 0;
+                         index < ui.wifi.networks.size(); ++index) {
+                        if (ui.wifi.networks[index].path == selectedPath) {
+                            ui.wifi.selectedRow = static_cast<int>(index) + 2;
+                            break;
+                        }
+                    }
+                }
+                if (completedKind == KiddosServices::WifiTaskKind::Scan) {
+                    ui.wifi.session.scanFinished(true,
+                                                 !ui.wifi.networks.empty());
+                    ui.wifi.listMessage = ui.wifi.networks.empty()
+                        ? "NO NETWORKS FOUND - SCAN AGAIN" : "SELECT A NETWORK";
+                    if (ui.wifi.session.requestedEnabled &&
+                        ui.wifi.session.connection ==
+                            KiddosServices::WifiConnectionPhase::Idle) {
+                        const auto saved = std::find_if(
+                            ui.wifi.networks.begin(), ui.wifi.networks.end(),
+                            [](const WifiNetwork& network) {
+                                return network.saved && network.autoConnect;
+                            });
+                        if (saved != ui.wifi.networks.end())
+                            startWifiConnection(ui, *saved, "",
+                                KiddosServices::WifiConnectionSource::SavedAutomatic);
+                    }
+                } else if (completedKind == KiddosServices::WifiTaskKind::List &&
+                           ui.wifi.session.requestedEnabled &&
+                           ui.wifi.powered && !ui.wifi.scanAttempted) {
+                    (void)loadWifiNetworks(ui, true);
+                }
+            } else {
+                ui.wifi.session.scanFinished(false, false);
+                ui.wifi.listMessage = result == KiddosServices::WifiTaskResult::TimedOut
+                    ? "NETWORK REQUEST TIMED OUT - RETRY"
+                    : result == KiddosServices::WifiTaskResult::Cancelled
+                        ? "REQUEST CANCELLED" : "NETWORK REQUEST FAILED - RETRY";
+            }
+            refreshWifiMenuText(ui);
+        }
+    }
+
+    if (ui.wifi.pagePhase == KiddosServices::WifiPagePhase::Ready &&
+        ui.wifi.powerChange.pid > 0) {
         const auto result = KiddosServices::pollWifiOperation(ui.wifi.powerChange);
         if (result == KiddosServices::WifiOperationResult::Running)
             return;
         if (result != KiddosServices::WifiOperationResult::Succeeded) {
+            if (finishWifiPowerFromObservation(ui,
+                    "command-exit-radio-already-matched"))
+                return;
             failWifiPowerRequest(ui, result ==
                 KiddosServices::WifiOperationResult::TimedOut
                     ? "WI-FI CHANGE TIMED OUT - PRESS A TO RETRY"
@@ -597,25 +820,36 @@ void pollWifiServices(UI& ui) {
             refreshWifiMenuText(ui);
             return;
         }
-        ui.wifi.powerVerificationPending = true;
-        ui.wifi.powerVerificationDeadline = now + 15000U;
-        ui.wifi.nextPowerStatusPoll = now;
-    }
-
-    if (ui.wifi.powerVerificationPending &&
-        SDL_TICKS_PASSED(now, ui.wifi.nextPowerStatusPoll)) {
-        updateWifiStatus(ui);
-        if (ui.wifi.powerKnown &&
-            ui.wifi.powered == ui.wifi.pendingPowerEnabled) {
+        if (ui.wifi.session.radioRequestSatisfied()) {
+            KiddosServices::recordWifiDiagnostic(
+                "radio-verification matched source=pre-exit-observation");
             finishWifiPowerRequest(ui);
             return;
         }
-        if (SDL_TICKS_PASSED(now, ui.wifi.powerVerificationDeadline)) {
-            failWifiPowerRequest(ui,
-                "WI-FI RADIO DID NOT RESPOND - PRESS A TO RETRY");
-            return;
-        }
-        ui.wifi.nextPowerStatusPoll = now + 250U;
+        ui.wifi.powerVerificationPending = true;
+        ui.wifi.powerVerificationDeadline = now + 15000U;
+        refreshWifiMonitorSnapshot(ui);
+    }
+
+    if (ui.wifi.powerVerificationPending &&
+        SDL_TICKS_PASSED(now, ui.wifi.powerVerificationDeadline)) {
+        failWifiPowerRequest(ui,
+            "WI-FI RADIO DID NOT RESPOND - PRESS A TO RETRY");
+    }
+
+    if (ui.wifi.session.retryDue(
+            KiddosServices::WifiSessionModel::Clock::now())) {
+        const auto target = std::find_if(ui.wifi.networks.begin(),
+            ui.wifi.networks.end(), [&](const WifiNetwork& network) {
+                return network.path == ui.wifi.session.servicePath;
+            });
+        if (target != ui.wifi.networks.end())
+            startWifiConnection(ui, *target, "",
+                KiddosServices::WifiConnectionSource::AutoReconnect);
+        else
+            ui.wifi.session.connectionFailed(
+                KiddosServices::WifiFailureReason::NetworkUnavailable,
+                KiddosServices::WifiSessionModel::Clock::now());
     }
 
     beginWifiPowerRequest(ui);
@@ -624,6 +858,24 @@ void pollWifiServices(UI& ui) {
 void cancelWifiServices(UI& ui) {
     KiddosServices::cancelWifiOperation(ui.wifi.serviceStartup);
     KiddosServices::cancelWifiOperation(ui.wifi.powerChange);
+    KiddosServices::cancelWifiNetworkTask(ui.wifi.networkTask);
+    KiddosServices::cancelWifiConnection(ui.wifi.connection);
+    const auto cleanupDeadline = std::chrono::steady_clock::now() +
+        std::chrono::milliseconds(350);
+    while ((ui.wifi.connection.pid > 0 || ui.wifi.networkTask.pid > 0) &&
+           std::chrono::steady_clock::now() < cleanupDeadline) {
+        (void)KiddosServices::pollWifiConnection(ui.wifi.connection);
+        (void)KiddosServices::pollWifiNetworkTask(
+            ui.wifi.networkTask, ui.wifi.networks);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    KiddosServices::cancelWifiMonitor(ui.wifi.monitor);
+    ui.wifi.monitorStarted = false;
+    std::fill(ui.wifi.pendingManualPassword.begin(),
+              ui.wifi.pendingManualPassword.end(), '\0');
+    ui.wifi.pendingManualPassword.clear();
+    ui.wifi.pendingManualNetwork = {};
+    ui.wifi.pendingManualConnect = false;
 }
 
 void toggleWifiPower(UI& ui) {
@@ -634,7 +886,8 @@ void toggleWifiPower(UI& ui) {
         return;
     }
     const auto action = KiddosServices::wifiToggleAction(
-        ui.wifi.pagePhase, ui.wifi.powerKnown, ui.wifi.powered);
+        ui.wifi.session.services, ui.wifi.session.actualPowerKnown,
+        ui.wifi.session.actualEnabled);
     const char* actionName =
         action == KiddosServices::WifiToggleAction::StartAndEnable
             ? "start-and-enable" :
@@ -644,12 +897,13 @@ void toggleWifiPower(UI& ui) {
             ? "enable" : "disable";
     KiddosServices::recordWifiDiagnostic(
         std::string("ui toggle callback action=") + actionName +
-        " phase=" + std::to_string(static_cast<int>(ui.wifi.pagePhase)) +
-        " power-known=" + (ui.wifi.powerKnown ? "1" : "0") +
-        " powered=" + (ui.wifi.powered ? "1" : "0"));
+        " phase=" + std::to_string(static_cast<int>(ui.wifi.session.services)) +
+        " power-known=" + (ui.wifi.session.actualPowerKnown ? "1" : "0") +
+        " powered=" + (ui.wifi.session.actualEnabled ? "1" : "0"));
     if (action == KiddosServices::WifiToggleAction::QueueEnable) {
         ui.wifi.pendingPowerRequest = true;
         ui.wifi.pendingPowerEnabled = true;
+        ui.wifi.session.requestPower(true);
         ui.wifi.commandError = false;
         ui.wifi.listMessage = "WI-FI WILL ENABLE WHEN READY...";
         refreshWifiMenuText(ui);
@@ -658,13 +912,40 @@ void toggleWifiPower(UI& ui) {
     if (action == KiddosServices::WifiToggleAction::StartAndEnable) {
         ui.wifi.pendingPowerRequest = true;
         ui.wifi.pendingPowerEnabled = true;
-        beginWifiStartup(ui);
+        if (ui.wifi.pagePhase == KiddosServices::WifiPagePhase::Ready) {
+            ui.wifi.session.requestPower(true);
+            if (ui.wifi.monitor.pid <= 0) {
+                ui.wifi.monitorStarted = KiddosServices::startWifiMonitor(
+                    ui.wifi.monitor,
+                    KiddosServices::RuntimePaths::kSystemWifiHelper);
+            }
+            if (!ui.wifi.monitorStarted) {
+                failWifiStartup(ui, "WI-FI STATUS UNAVAILABLE - PRESS A TO RETRY");
+                return;
+            }
+            if (ui.wifi.monitor.ready)
+                beginWifiPowerRequest(ui);
+        } else {
+            beginWifiStartup(ui);
+        }
         return;
     }
 
     ui.wifi.pendingPowerRequest = true;
     ui.wifi.pendingPowerEnabled =
         action == KiddosServices::WifiToggleAction::Enable;
+    ui.wifi.session.requestPower(ui.wifi.pendingPowerEnabled);
+    if (!ui.wifi.pendingPowerEnabled) {
+        std::fill(ui.wifi.pendingManualPassword.begin(),
+                  ui.wifi.pendingManualPassword.end(), '\0');
+        ui.wifi.pendingManualPassword.clear();
+        ui.wifi.pendingManualNetwork = {};
+        ui.wifi.pendingManualConnect = false;
+        ui.wifi.session.cancelRetry();
+        KiddosServices::cancelWifiConnection(ui.wifi.connection);
+        KiddosServices::cancelWifiNetworkTask(ui.wifi.networkTask);
+        ui.wifi.networkTaskKind = KiddosServices::WifiTaskKind::None;
+    }
     beginWifiPowerRequest(ui);
 }
 
@@ -673,9 +954,6 @@ void updateBattery(UI& ui) {
     if (ui.status.lastPoll != 0 && now - ui.status.lastPoll < 5000)
         return;
     ui.status.lastPoll = now;
-    if (ui.wifi.pagePhase == KiddosServices::WifiPagePhase::Ready)
-        updateWifiStatus(ui);
-
     const KiddosServices::BatteryReading reading =
         KiddosServices::readBattery();
     if (reading.capacityValid)
@@ -1193,33 +1471,61 @@ bool openUI(UI& ui, bool initializeLibraryArtwork, bool logStartupPhases) {
     }
     ui.palette = kiddosThemePalette(ui.themeIndex);
     ui.themeSelection = ui.themeIndex;
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK | SDL_INIT_EVENTS) != 0) {
+    logUIStartupTiming(logStartupPhases, "ui-theme-settings-ready");
+    logUIStartupTiming(logStartupPhases, "ui-sdl-init-start");
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         std::fprintf(stderr, "KiddOS: SDL init failed: %s\n", SDL_GetError());
         return false;
     }
-    if (!(IMG_Init(IMG_INIT_PNG) & IMG_INIT_PNG)) {
+    logUIStartupTiming(logStartupPhases, "ui-sdl-init-ready");
+    if (logStartupPhases) {
+        const char* videoDriver = SDL_GetCurrentVideoDriver();
+        std::fprintf(stderr, "KiddOS: boot-profile video-driver=%s\n",
+                     videoDriver ? videoDriver : "unknown");
+    }
+    logUIStartupTiming(logStartupPhases, "ui-joystick-init-start");
+    if (SDL_InitSubSystem(SDL_INIT_JOYSTICK) != 0) {
+        std::fprintf(stderr, "KiddOS: SDL joystick init failed: %s\n",
+                     SDL_GetError());
+        SDL_Quit();
+        return false;
+    }
+    logUIStartupTiming(logStartupPhases, "ui-joystick-init-ready");
+    logUIStartupTiming(logStartupPhases, "ui-img-png-init-start");
+    const int pngFlags = IMG_Init(IMG_INIT_PNG);
+    logUIStartupTiming(logStartupPhases, "ui-img-png-init-finish");
+    if (!(pngFlags & IMG_INIT_PNG)) {
         std::fprintf(stderr, "KiddOS: PNG init failed: %s\n", IMG_GetError());
         SDL_Quit();
         return false;
     }
-    if (!(IMG_Init(IMG_INIT_JPG) & IMG_INIT_JPG)) {
+    logUIStartupTiming(logStartupPhases, "ui-img-jpeg-init-start");
+    const int jpegFlags = IMG_Init(IMG_INIT_JPG);
+    logUIStartupTiming(logStartupPhases, "ui-img-jpeg-init-finish");
+    if (!(jpegFlags & IMG_INIT_JPG)) {
         std::fprintf(stderr, "KiddOS: JPEG artwork unavailable: %s\n", IMG_GetError());
     }
+    logUIStartupTiming(logStartupPhases, "ui-ttf-init-start");
     if (TTF_Init() != 0) {
         std::fprintf(stderr, "KiddOS: TTF init failed: %s\n", TTF_GetError());
         IMG_Quit();
         SDL_Quit();
         return false;
     }
+    logUIStartupTiming(logStartupPhases, "ui-ttf-init-finish");
     logUIStartupTiming(logStartupPhases, "ui-sdl-libraries-ready");
 
     SDL_JoystickEventState(SDL_ENABLE);
-    if (SDL_NumJoysticks() > 0) {
+    logUIStartupTiming(logStartupPhases, "ui-joystick-probe-start");
+    const int joystickCount = SDL_NumJoysticks();
+    if (joystickCount > 0) {
         ui.joystick = SDL_JoystickOpen(0);
         if (ui.joystick)
             std::printf("KiddOS: controller: %s\n", SDL_JoystickName(ui.joystick));
     }
+    logUIStartupTiming(logStartupPhases, "ui-joystick-probe-finish");
 
+    logUIStartupTiming(logStartupPhases, "ui-window-create-start");
     ui.window = SDL_CreateWindow("Retro KiddOS", SDL_WINDOWPOS_CENTERED,
         SDL_WINDOWPOS_CENTERED, 720, 720, SDL_WINDOW_SHOWN);
     if (!ui.window) {
@@ -1227,7 +1533,9 @@ bool openUI(UI& ui, bool initializeLibraryArtwork, bool logStartupPhases) {
         closeUI(ui);
         return false;
     }
+    logUIStartupTiming(logStartupPhases, "ui-window-ready");
 
+    logUIStartupTiming(logStartupPhases, "ui-renderer-create-start");
     ui.renderer = SDL_CreateRenderer(ui.window, -1, SDL_RENDERER_ACCELERATED);
     if (!ui.renderer)
         ui.renderer = SDL_CreateRenderer(ui.window, -1, SDL_RENDERER_SOFTWARE);
@@ -1256,39 +1564,15 @@ bool openUI(UI& ui, bool initializeLibraryArtwork, bool logStartupPhases) {
         std::fprintf(stderr, "KiddOS: Selection frame unavailable\\n");
     logUIStartupTiming(logStartupPhases, "ui-home-controls-ready");
 
-    const char* homeBadgePath =
-        "/storage/roms/.kiddos-ui-assets/kiddos-home-badge.png";
-    ui.homeBrandingBadgeSource = IMG_Load(homeBadgePath);
+    const std::string homeBadgePath =
+        KiddosServices::RuntimePaths::uiAsset("kiddos-home-badge.png");
+    ui.homeBrandingBadgeSource = IMG_Load(homeBadgePath.c_str());
     if (!ui.homeBrandingBadgeSource) {
         std::fprintf(stderr, "KiddOS: Home branding badge failed to load: %s\n",
                      IMG_GetError());
         closeUI(ui);
         return false;
     }
-
-    const char* parentIconPaths[9] = {
-        "/storage/roms/.kiddos-ui-assets/games.png",
-        "/storage/roms/.kiddos-ui-assets/movies.png",
-        "/storage/roms/.kiddos-ui-assets/music.png",
-        "/storage/roms/.kiddos-ui-assets/tv-shows.png",
-        "/storage/roms/.kiddos-ui-assets/settings.png",
-        "/storage/roms/.kiddos-ui-assets/settings.png",
-        "/storage/roms/.kiddos-ui-assets/settings.png",
-        "/storage/roms/.kiddos-ui-assets/lock.png",
-        "/storage/roms/.kiddos-ui-assets/settings.png"
-    };
-    for (int i = 0; i < 9; ++i) {
-        ui.parentMenuIcons[i] =
-            IMG_LoadTexture(ui.renderer, parentIconPaths[i]);
-        if (!ui.parentMenuIcons[i]) {
-            std::fprintf(stderr, "KiddOS: Parent menu icon %s failed: %s\n",
-                         parentIconPaths[i], IMG_GetError());
-            closeUI(ui);
-            return false;
-        }
-        SDL_SetTextureColorMod(ui.parentMenuIcons[i], 255, 255, 255);
-    }
-    logUIStartupTiming(logStartupPhases, "ui-parent-icons-ready");
 
     ui.headingFont = TTF_OpenFont(FONT, 38);
     ui.musicTitleFont = TTF_OpenFont(FONT, 30);
@@ -1414,5 +1698,36 @@ bool openUI(UI& ui, bool initializeLibraryArtwork, bool logStartupPhases) {
     std::fflush(stdout);
     applyUITheme(ui, ui.themeIndex);
     logUIStartupTiming(logStartupPhases, "ui-text-and-theme-ready");
+    return true;
+}
+
+bool ensureParentCenterIcons(UI& ui) {
+    if (!ui.renderer) return false;
+    const std::array<std::string, 9> paths = {
+        KiddosServices::RuntimePaths::uiAsset("games.png"),
+        KiddosServices::RuntimePaths::uiAsset("movies.png"),
+        KiddosServices::RuntimePaths::uiAsset("music.png"),
+        KiddosServices::RuntimePaths::uiAsset("tv-shows.png"),
+        KiddosServices::RuntimePaths::uiAsset("settings.png"),
+        KiddosServices::RuntimePaths::uiAsset("settings.png"),
+        KiddosServices::RuntimePaths::uiAsset("settings.png"),
+        KiddosServices::RuntimePaths::uiAsset("lock.png"),
+        KiddosServices::RuntimePaths::uiAsset("settings.png")
+    };
+    bool loaded = false;
+    for (int index = 0; index < 9; ++index) {
+        if (ui.parentMenuIcons[index]) continue;
+        ui.parentMenuIcons[index] = IMG_LoadTexture(
+            ui.renderer, paths[index].c_str());
+        if (!ui.parentMenuIcons[index]) {
+            std::fprintf(stderr, "KiddOS: Parent menu icon %s failed: %s\n",
+                         paths[index].c_str(), IMG_GetError());
+            return false;
+        }
+        SDL_SetTextureColorMod(ui.parentMenuIcons[index],
+            ui.palette.accent.r, ui.palette.accent.g, ui.palette.accent.b);
+        loaded = true;
+    }
+    if (loaded) logUIStartupTiming(true, "ui-parent-icons-ready");
     return true;
 }

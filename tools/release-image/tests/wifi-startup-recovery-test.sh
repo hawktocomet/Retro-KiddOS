@@ -59,9 +59,9 @@ grep -Fq 'radio-command request command=' \
     "$ROOT/device/working-ui/services/WifiService.cpp"
 grep -Fq 'wifi-control.log' \
     "$ROOT/device/working-ui/services/WifiService.cpp"
-grep -Fq 'wifiPowerDisplayLabel(' \
+grep -Fq 'ui.wifi.session.compact(' \
     "$ROOT/device/working-ui/ui/SharedHeader.cpp"
-grep -Fq 'wifiPowerDisplayLabel(' "$ROOT/device/working-ui/ui/UI.cpp"
+grep -Fq 'ui.wifi.session.detail(' "$ROOT/device/working-ui/ui/UI.cpp"
 ! grep -Fq 'if (!ui.wifi.powerKnown)' "$ROOT/device/working-ui/ui/UI.cpp"
 grep -Fq 'iptables.service' "$ROOT/device/working-ui/services/WifiService.cpp"
 grep -Fq 'startWifiServicesAsync' "$ROOT/device/working-ui/tests/wifi_service_test.cpp"

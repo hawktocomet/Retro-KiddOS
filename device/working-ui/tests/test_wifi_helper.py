@@ -171,11 +171,40 @@ class WifiConnectionPolicyTests(unittest.TestCase):
                 "security": ["psk"],
                 "state": "online",
                 "favorite": True,
+                "autoconnect": True,
             }])
         self.assertEqual(output.getvalue().strip().split("\t"), [
             "/net/connman/service/wifi_saved", "FAMILY WIFI", "83",
-            "secured", "online", "1",
+            "secured", "online", "1", "1",
         ])
+
+    def test_watch_state_is_sanitized_and_contains_no_credential_field(self):
+        record = wifi_helper.format_watch_state(
+            True, True,
+            {"state": "association", "name": "Family\tWiFi",
+             "path": "/net/connman/service/wifi_family", "strength": 62,
+             "favorite": True, "autoconnect": True, "ipv4": ""},
+            {"state": "authenticating", "scanning": False},
+        )
+        fields = record.split("\t")
+        self.assertEqual(len(fields), 13)
+        self.assertEqual(fields[0], "STATE")
+        self.assertEqual(fields[4], "association")
+        self.assertEqual(fields[5], "Family WiFi")
+        self.assertEqual(fields[11], "authenticating")
+        self.assertFalse(any("password" in value.lower() for value in fields))
+
+    def test_connman_service_sort_is_stable_for_same_rank(self):
+        services = [
+            {"path": "/net/connman/service/wifi_z", "name": "Zoo",
+             "strength": 70, "security": ["psk"], "state": "idle",
+             "favorite": True, "autoconnect": True},
+            {"path": "/net/connman/service/wifi_a", "name": "Alpha",
+             "strength": 70, "security": ["psk"], "state": "idle",
+             "favorite": True, "autoconnect": True},
+        ]
+        services = wifi_helper.sort_services(services)
+        self.assertEqual([item["name"] for item in services], ["Alpha", "Zoo"])
 
     def test_forget_removes_only_valid_selected_connman_service(self):
         service = mock.Mock()

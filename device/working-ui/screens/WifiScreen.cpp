@@ -10,6 +10,8 @@
 #include <vector>
 
 #include "../services/WifiService.hpp"
+#include "../ui/WifiPasswordKeyboard.hpp"
+#include "../ui/WifiScreenLayout.hpp"
 
 static void drawWifiRoundedRect(SDL_Renderer* r, const SDL_Rect& rect,
                                 int radius) {
@@ -34,19 +36,27 @@ void drawWifiSettings(UI& ui) {
     drawSimplePanel(ui);
     drawSharedHeader(ui, KiddosUI::HeaderContext::WifiSettings);
     drawText(r, ui.wifiHeading, 360, 112);
-    drawText(r, ui.wifiConnectionLabel, 360, 165);
+    if (ui.wifi.session.retryArmed) {
+        const std::string status = ui.wifi.session.detail(
+            KiddosServices::WifiSessionModel::Clock::now());
+        int statusWidth = 0;
+        TTF_SizeUTF8(ui.labelFont, status.c_str(), &statusWidth, nullptr);
+        drawTextAt(r, ui.labelFont, status,
+                   (720 - statusWidth) / 2, 165, ui.palette.muted);
+    } else {
+        drawText(r, ui.wifiConnectionLabel, 360, 165);
+    }
 
     const SDL_Color normal = ui.palette.text;
     const SDL_Color muted = ui.palette.muted;
-    constexpr int rowHeight = 102;
-    constexpr int visibleRows = 4;
-
-    for (int visible = 0; visible < visibleRows; ++visible) {
+    for (int visible = 0; visible < KiddosUI::kWifiListVisibleRows; ++visible) {
         const int index = ui.wifi.scrollOffset + visible;
         const int itemCount = 2 + static_cast<int>(ui.wifi.networks.size());
         if (index >= itemCount) break;
 
-        SDL_Rect row = {32, 210 + visible * rowHeight, 656, 94};
+        SDL_Rect row = {KiddosUI::kWifiListPanelX,
+            KiddosUI::kWifiListPanelY + visible * KiddosUI::kWifiListRowPitch,
+            KiddosUI::kWifiListPanelWidth, KiddosUI::kWifiListPanelHeight};
 
         if (index == ui.wifi.selectedRow)
             SDL_SetRenderDrawColor(r, ui.palette.selection.r, ui.palette.selection.g, ui.palette.selection.b, 255);
@@ -54,37 +64,77 @@ void drawWifiSettings(UI& ui) {
             SDL_SetRenderDrawColor(r, ui.palette.panel.r, ui.palette.panel.g, ui.palette.panel.b, 255);
         drawWifiRoundedRect(r, row, 9);
 
-        std::string label;
         if (index == 0) {
-            label = std::string("WI-FI POWER: ") +
-                    (ui.wifi.powered ? "ON" : "OFF");
+            const std::string radioState =
+                ui.wifi.session.actualPowerKnown
+                    ? ui.wifi.session.actualEnabled ? "ON" : "OFF"
+                : ui.wifi.session.services ==
+                    KiddosServices::WifiPagePhase::Initializing
+                    ? "INITIALIZING" : "UNAVAILABLE";
+            const std::string label = "WI-FI POWER: " + radioState;
+            int textWidth = 0;
+            TTF_SizeUTF8(ui.parentLibraryFont, label.c_str(), &textWidth,
+                         nullptr);
+            drawTextAt(r, ui.parentLibraryFont, label,
+                (720 - textWidth) / 2, row.y + (row.h - 24) / 2,
+                index == ui.wifi.selectedRow ? normal : muted);
         } else if (index == 1) {
-            label = "SCAN FOR NETWORKS";
+            const std::string label = "SCAN FOR NETWORKS";
+            int textWidth = 0;
+            TTF_SizeUTF8(ui.parentLibraryFont, label.c_str(), &textWidth,
+                         nullptr);
+            drawTextAt(r, ui.parentLibraryFont, label,
+                (720 - textWidth) / 2, row.y + (row.h - 24) / 2,
+                index == ui.wifi.selectedRow ? normal : muted);
         } else {
             const WifiNetwork& network = ui.wifi.networks[index - 2];
-            label = network.name + "   " +
-                    std::to_string(network.strength) + "%   " +
-                    (network.security == "open" ? "OPEN" : "SECURED");
-            label += network.saved ? "   SAVED" : "   AVAILABLE";
-            if (network.state == "online")
-                label += "   CONNECTED";
+            const auto measureName = [&](const std::string& value) {
+                int width = 0;
+                return TTF_SizeUTF8(ui.parentLibraryFont, value.c_str(),
+                                    &width, nullptr) == 0
+                    ? width : KiddosUI::kWifiListTextWidth + 1;
+            };
+            const std::string name = KiddosUI::fitUtf8Text(
+                network.name.empty() ? "Hidden network" : network.name,
+                KiddosUI::kWifiListTextWidth, measureName);
+
+            std::string detail = std::to_string(network.strength) +
+                "%   " + (network.security == "open" ? "OPEN" : "SECURED") +
+                (network.saved ? "   SAVED" :
+                    network.security == "open" ? "   OPEN NETWORK" :
+                                                   "   PASSWORD REQUIRED");
+            if (network.path == ui.wifi.session.servicePath &&
+                ui.wifi.session.connection ==
+                    KiddosServices::WifiConnectionPhase::Connecting)
+                detail += "   CONNECTING";
+            else if (network.path == ui.wifi.session.servicePath &&
+                     ui.wifi.session.connection ==
+                        KiddosServices::WifiConnectionPhase::RetryWaiting)
+                detail += "   RETRYING";
+            else if (network.state == "online")
+                detail += "   CONNECTED";
             else if (network.state == "ready")
-                label += "   CONNECTED";
-        }
+                detail += "   CONNECTED";
+            if (network.saved && network.autoConnect)
+                detail += "   AUTO CONNECT";
 
-        while (!label.empty()) {
-            int width = 0;
-            TTF_SizeUTF8(ui.parentLibraryFont, label.c_str(), &width, nullptr);
-            if (width <= 600) break;
-            label.resize(label.size() - 1);
+            const auto measureDetail = [&](const std::string& value) {
+                int width = 0;
+                return TTF_SizeUTF8(ui.footerFont, value.c_str(), &width,
+                                    nullptr) == 0
+                    ? width : KiddosUI::kWifiListTextWidth + 1;
+            };
+            detail = KiddosUI::fitUtf8Text(
+                detail, KiddosUI::kWifiListTextWidth, measureDetail);
+            const SDL_Color color =
+                index == ui.wifi.selectedRow ? normal : muted;
+            drawTextAt(r, ui.parentLibraryFont, name,
+                row.x + KiddosUI::kWifiListTextInset,
+                row.y + KiddosUI::kWifiListNameOffsetY, color);
+            drawTextAt(r, ui.footerFont, detail,
+                row.x + KiddosUI::kWifiListTextInset,
+                row.y + KiddosUI::kWifiListDetailOffsetY, color);
         }
-
-        int textHeight = 0;
-        TTF_SizeUTF8(ui.parentLibraryFont, label.c_str(), nullptr,
-                     &textHeight);
-        drawTextAt(r, ui.parentLibraryFont, label, row.x + 20,
-                   row.y + (row.h - textHeight) / 2,
-                   index == ui.wifi.selectedRow ? normal : muted);
     }
 
     std::string interfaceLine = "IP: " +
@@ -98,52 +148,34 @@ void drawWifiSettings(UI& ui) {
 
     if (!ui.wifi.listMessage.empty()) {
         int messageWidth = 0;
-        TTF_SizeUTF8(ui.footerFont, ui.wifi.listMessage.c_str(),
-                     &messageWidth, nullptr);
-        drawTextAt(r, ui.footerFont, ui.wifi.listMessage,
-                     (720 - messageWidth) / 2, 632, muted);
+        const std::string message = KiddosUI::fitUtf8Text(
+            ui.wifi.listMessage, 656,
+            [&](const std::string& value) {
+                return TTF_SizeUTF8(ui.footerFont, value.c_str(),
+                                    &messageWidth, nullptr) == 0
+                    ? messageWidth : 657;
+            });
+        TTF_SizeUTF8(ui.footerFont, message.c_str(), &messageWidth, nullptr);
+        drawTextAt(r, ui.footerFont, message,
+                   (720 - messageWidth) / 2,
+                   KiddosUI::kWifiListMessageY, muted);
     }
     drawTextAt(r, ui.footerFont,
-        "A CONNECT/POWER   X FORGET SAVED   UP/DOWN MOVE   B BACK",
-        72, 676, muted);
+        "A CONNECT/DISCONNECT/POWER   X FORGET SAVED   B BACK",
+        72, KiddosUI::kWifiListFooterY, muted);
     drawHardwareNotice(ui);
     SDL_RenderPresent(r);
 }
 
 static std::vector<std::vector<std::string>> wifiKeyboardRows(const UI& ui) {
-    std::vector<std::vector<std::string>> rows;
-    if (ui.wifi.keyboardSymbols) {
-        rows = {
-            {"1","2","3","4","5","6","7","8","9","0"},
-            {"@","#","$","%","&","-","+","(",")"},
-            {"!","?",":",";","'","\"",",",".","/"}
-        };
-    } else {
-        rows = {
-            {"q","w","e","r","t","y","u","i","o","p"},
-            {"a","s","d","f","g","h","j","k","l"},
-            {"z","x","c","v","b","n","m"}
-        };
-        if (ui.wifi.keyboardShift) {
-            for (auto& row : rows)
-                for (auto& key : row)
-                    for (char& ch : key)
-                        ch = static_cast<char>(ch - 'a' + 'A');
-        }
-    }
-    rows.push_back({"SHIFT","123","SPACE","BKSP","CLEAR","CONNECT"});
-    return rows;
+    return KiddosUI::wifiPasswordKeyboardRows(ui.wifi.keyboardSymbols,
+                                               ui.wifi.keyboardShift);
 }
 
 void moveWifiKeyboard(UI& ui, int dx, int dy) {
-    const auto rows = wifiKeyboardRows(ui);
-    ui.wifi.keyboardRow =
-        (ui.wifi.keyboardRow + dy + static_cast<int>(rows.size())) %
-        static_cast<int>(rows.size());
-    const int count = static_cast<int>(
-        rows[static_cast<size_t>(ui.wifi.keyboardRow)].size());
-    ui.wifi.keyboardCol =
-        std::max(0, std::min(ui.wifi.keyboardCol + dx, count - 1));
+    KiddosUI::moveWifiPasswordKeyboard(ui.wifi.keyboardRow,
+        ui.wifi.keyboardCol, dx, dy, ui.wifi.keyboardSymbols,
+        ui.wifi.keyboardShift);
 }
 
 bool activateWifiKeyboardKey(UI& ui) {
@@ -151,16 +183,15 @@ bool activateWifiKeyboardKey(UI& ui) {
     const auto& key = rows[static_cast<size_t>(ui.wifi.keyboardRow)]
                            [static_cast<size_t>(ui.wifi.keyboardCol)];
 
-    if (ui.wifi.keyboardRow == 3) {
+    if (ui.wifi.keyboardRow == KiddosUI::kWifiPasswordActionRow) {
         if (key == "SHIFT") {
             ui.wifi.keyboardShift = !ui.wifi.keyboardShift;
-        } else if (key == "123") {
-            ui.wifi.keyboardSymbols = !ui.wifi.keyboardSymbols;
-            ui.wifi.keyboardRow = ui.wifi.keyboardCol = 0;
+        } else if (key == "123" || key == "ABC") {
+            KiddosUI::toggleWifiPasswordKeyboardMode(
+                ui.wifi.keyboardSymbols, ui.wifi.keyboardRow,
+                ui.wifi.keyboardCol);
         } else if (key == "SPACE") {
             if (ui.wifi.password.size() < 63) ui.wifi.password.push_back(' ');
-        } else if (key == "BKSP") {
-            if (!ui.wifi.password.empty()) ui.wifi.password.pop_back();
         } else if (key == "CLEAR") {
             std::fill(ui.wifi.password.begin(), ui.wifi.password.end(), '\0');
             ui.wifi.password.clear();
@@ -211,14 +242,23 @@ void drawWifiPassword(UI& ui) {
 
     const auto rows = wifiKeyboardRows(ui);
     for (size_t row = 0; row < rows.size(); ++row) {
-        const bool actions = row == 3;
-        const int kw = actions ? 94 : 48;
-        const int kh = 46;
-        const int gap = 7;
-        const int total = static_cast<int>(rows[row].size()) * kw +
-                          (static_cast<int>(rows[row].size()) - 1) * gap;
-        const int x0 = (720 - total) / 2;
-        const int y = actions ? 430 : 205 + static_cast<int>(row) * 65;
+        const bool actions = row ==
+            static_cast<size_t>(KiddosUI::kWifiPasswordActionRow);
+        const int kw = actions ? KiddosUI::kWifiPasswordActionKeyWidth
+                               : KiddosUI::kWifiPasswordCharacterKeyWidth;
+        const int kh = actions ? KiddosUI::kWifiPasswordActionKeyHeight
+                               : KiddosUI::kWifiPasswordCharacterKeyHeight;
+        const int gap = actions ? KiddosUI::kWifiPasswordActionKeyGap
+                                : KiddosUI::kWifiPasswordCharacterKeyGap;
+        const int x0 = actions
+            ? KiddosUI::wifiPasswordActionRowX(
+                static_cast<int>(rows[row].size()))
+            : KiddosUI::wifiPasswordKeyRowX(
+                static_cast<int>(rows[row].size()));
+        const int y = actions ? KiddosUI::kWifiPasswordActionRowY
+            : KiddosUI::kWifiPasswordCharacterRowY +
+                static_cast<int>(row) *
+                    KiddosUI::kWifiPasswordCharacterRowPitch;
 
         for (size_t col = 0; col < rows[row].size(); ++col) {
             SDL_Rect rect{x0 + static_cast<int>(col) * (kw + gap), y, kw, kh};
@@ -236,7 +276,7 @@ void drawWifiPassword(UI& ui) {
             SDL_RenderDrawRect(r, &rect);
 
             const auto& label = rows[row][col];
-            TTF_Font* font = actions ? ui.footerFont : ui.labelFont;
+            TTF_Font* font = actions ? ui.footerFont : ui.headingFont;
             int tw = 0, th = 0;
             if (TTF_SizeUTF8(font, label.c_str(), &tw, &th) == 0)
                 drawTextAt(r, font, label,
@@ -246,7 +286,7 @@ void drawWifiPassword(UI& ui) {
     }
 
     centered(ui.footerFont,
-        "D-PAD MOVE   A SELECT   B DELETE/BACK   START CONNECT",
+        "D-PAD MOVE   A SELECT   B BACKSPACE/BACK   START CONNECT",
         555, muted);
     drawHardwareNotice(ui);
     SDL_RenderPresent(r);
